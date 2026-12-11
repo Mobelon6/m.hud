@@ -3,7 +3,7 @@
 Обязательные инструкции для всех моделей и участников разработки. Язык актуальных спецификаций — русский. Репозиторий Mobelon6/m.hud, исходная версия 0.2.519, ID модуля dio-combat-hud.
 
 ## Начало работы
-1. Прочитать этот файл, docs/PROGRESS.md, docs/PLAN.md, docs/REQUIREMENTS.md, docs/ARCHITECTURE.md, docs/DECISIONS.md, docs/QUALITY.md, docs/TESTING.md, docs/COMPATIBILITY.md, docs/INTERFACE.md и относящиеся к задаче docs/specs/. Для начального аудита прочитать также docs/audit/BASELINE.md и реестр настроек.
+1. Прочитать этот файл, docs/PROGRESS.md, docs/PLAN.md, docs/REQUIREMENTS.md, docs/ARCHITECTURE.md, docs/DECISIONS.md, docs/QUALITY.md, docs/TESTING.md, docs/COMPATIBILITY.md, docs/INTERFACE.md и относящиеся к задаче docs/specs/. Для начального аудита прочитать также docs/audit/BASELINE.md и реестр настроек. При работе над диагностикой: docs/audit/DIAGNOSTICS-API.md, docs/specs/DIAGNOSTICS-IMPLEMENTATION.md и docs/audit/DIAGNOSTICS-TEST-MATRIX.md.
 2. Проверить фактическую ветку, HEAD, последние коммиты и изменения относительно журнала. Не полагаться на историю чата. Сверить состояние задач с кодом и результатами проверок.
 3. Выбрать первый незавершённый доступный пункт плана. Не перескакивать без обоснования; при блокере записать его и перейти к независимой задаче, если это разрешено зависимостями.
 4. Историческая документация gpt/ полезна для понимания старого поведения, но при конфликте приоритет у актуальных согласованных спецификаций. Не считать старый changelog действующим требованием.
