@@ -4,3 +4,5 @@
 
 ## Проверка исходного архива (локально, не GitHub)
 SHA-256 ZIP: fdf0d666a68ade4ae40201aee3691b4f51d3c9fe5eb16b51a27f22c7022e62d1. 134 файла извлечены и сравнены побайтно с ZIP. Manifest: ID dio-combat-hud, версия 0.2.519; Foundry minimum 14, verified 14.368; DnD5e minimum 5.3.3, verified/maximum 6.0.5; socket=true, entry scripts/main.js. Node v22.16.0, команда node tests/run-all.cjs: PASS 54 consolidated regression suites, exit 0. Это исходный локальный архив, а не текущий HEAD; живой Foundry не запускался. 
+
+Подготовлен локальный m.hud-baseline-import.patch: применён в пустой тестовой Git-директории, все 134 файла совпали побайтно с исходным ZIP; только оригинальный README.md помещён в gpt/BASELINE-README.md, чтобы не перезаписывать навигацию проекта. Патч не применён к GitHub. 8 скриншотов собраны в отдельный m.hud-visual-references.zip, не опубликованы в публичном репозитории. После точного импорта перепроверить тесты на GitHub-состоянии и обновить журнал.
