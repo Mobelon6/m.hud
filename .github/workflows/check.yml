@@ -1,0 +1,45 @@
+name: Project checks
+on:
+  push:
+    paths:
+      - '.github/workflows/check.yml'
+      - 'tools/project.py'
+  workflow_dispatch:
+    inputs:
+      verify_baseline:
+        description: Check exact 0.2.519 baseline (before runtime edits only)
+        type: boolean
+        default: false
+      package:
+        description: Build and attach tested installation ZIP
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify unchanged original source
+        if: github.event_name == 'workflow_dispatch' && inputs.verify_baseline
+        run: python tools/project.py verify-baseline
+      - name: Validate source and regression suites
+        if: github.event_name != 'workflow_dispatch' || !inputs.package
+        run: python tools/project.py check
+      - name: Validate and create installation ZIP
+        if: github.event_name == 'workflow_dispatch' && inputs.package
+        run: python tools/project.py package
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.package
+        with:
+          name: dio-combat-hud
+          path: dist/*.zip
+          if-no-files-found: error

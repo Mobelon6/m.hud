@@ -1,0 +1,1534 @@
+{
+  "registrations": [
+    [
+      "dio-combat-hud",
+      "autoPlayer",
+      {
+        "name": "DIOHUD.Settings.AutoPlayer.Name",
+        "hint": "DIOHUD.Settings.AutoPlayer.Hint",
+        "scope": "client",
+        "config": false,
+        "type": "Boolean",
+        "default": false,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "syncCalendarWithRealTime",
+      {
+        "name": "DIOHUD.Settings.CalendarRealTimeSync.Name",
+        "hint": "DIOHUD.Settings.CalendarRealTimeSync.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": false,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "effectTimerMaxUnit",
+      {
+        "name": "DIOHUD.Settings.EffectTimerMaxUnit.Name",
+        "hint": "DIOHUD.Settings.EffectTimerMaxUnit.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "choices": {
+          "seconds": "DIOHUD.Status.Duration.Seconds",
+          "rounds": "DIOHUD.Status.Duration.Rounds",
+          "minutes": "DIOHUD.Status.Duration.Minutes",
+          "hours": "DIOHUD.Status.Duration.Hours",
+          "days": "DIOHUD.Status.Duration.Days",
+          "months": "DIOHUD.Status.Duration.Months",
+          "years": "DIOHUD.Status.Duration.Years"
+        },
+        "default": "years",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "timedEffectShiftRightClick",
+      {
+        "name": "DIOHUD.Settings.TimedEffectShiftRightClick.Name",
+        "hint": "DIOHUD.Settings.TimedEffectShiftRightClick.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "choices": {
+          "none": "DIOHUD.Settings.TimedEffectShiftRightClick.Choices.None",
+          "decrease": "DIOHUD.Settings.TimedEffectShiftRightClick.Choices.Decrease",
+          "delete": "DIOHUD.Settings.TimedEffectShiftRightClick.Choices.Delete"
+        },
+        "default": "decrease",
+        "onChange": false
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "deleteInstantRegionsAfterDamage",
+      {
+        "name": "DIOHUD.Settings.DeleteInstantRegionsAfterDamage.Name",
+        "hint": "DIOHUD.Settings.DeleteInstantRegionsAfterDamage.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": false,
+        "onChange": false
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "deleteRegionsOnSpellExpiry",
+      {
+        "name": "DIOHUD.Settings.DeleteRegionsOnSpellExpiry.Name",
+        "hint": "DIOHUD.Settings.DeleteRegionsOnSpellExpiry.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": false,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "keepLast",
+      {
+        "name": "DIOHUD.Settings.KeepLast.Name",
+        "hint": "DIOHUD.Settings.KeepLast.Hint",
+        "scope": "client",
+        "config": false,
+        "type": "Boolean",
+        "default": false,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "doubleClickPortraitSheet",
+      {
+        "name": "DIOHUD.Settings.DoubleClickPortraitSheet.Name",
+        "hint": "DIOHUD.Settings.DoubleClickPortraitSheet.Hint",
+        "scope": "client",
+        "config": false,
+        "type": "Boolean",
+        "default": true,
+        "onChange": false
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "actorPickerRecentCount",
+      {
+        "name": "DIOHUD.Settings.ActorPickerRecentCount.Name",
+        "hint": "DIOHUD.Settings.ActorPickerRecentCount.Hint",
+        "scope": "client",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 1,
+          "max": 20,
+          "step": 1
+        },
+        "default": 5,
+        "onChange": false
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "actorPickerBlacklist",
+      {
+        "name": "DIOHUD.Settings.ActorPickerBlacklist.Name",
+        "hint": "DIOHUD.Settings.ActorPickerBlacklist.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Object",
+        "default": [
+          "Group Map"
+        ],
+        "onChange": false
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "recentGMActorIds",
+      {
+        "name": "DIOHUD.Settings.ActorPickerRecentCount.Name",
+        "hint": "DIOHUD.Settings.ActorPickerRecentCount.Hint",
+        "scope": "client",
+        "config": false,
+        "type": "Object",
+        "default": [],
+        "onChange": false
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "hideOverlap",
+      {
+        "name": "DIOHUD.Settings.HideOverlap.Name",
+        "hint": "DIOHUD.Settings.HideOverlap.Hint",
+        "scope": "client",
+        "config": false,
+        "type": "Boolean",
+        "default": true,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "allowPlayerResourcePanel",
+      {
+        "name": "DIOHUD.Settings.AllowPlayerResourcePanel.Name",
+        "hint": "DIOHUD.Settings.AllowPlayerResourcePanel.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": false,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "allowPlayerHpSpEdit",
+      {
+        "name": "DIOHUD.Settings.AllowPlayerHpSpEdit.Name",
+        "hint": "DIOHUD.Settings.AllowPlayerHpSpEdit.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": false,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "replaceTokenHud",
+      {
+        "name": "DIOHUD.Settings.ReplaceTokenHud.Name",
+        "hint": "DIOHUD.Settings.ReplaceTokenHud.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": false,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "hideStandardTokenHudStatus",
+      {
+        "name": "DIOHUD.Settings.HideStandardTokenHudStatus.Name",
+        "hint": "DIOHUD.Settings.HideStandardTokenHudStatus.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": false,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "allowPlayerStealthPerceptionEdit",
+      {
+        "name": "DIOHUD.Settings.AllowPlayerStealthPerceptionEdit.Name",
+        "hint": "DIOHUD.Settings.AllowPlayerStealthPerceptionEdit.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": false,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "customAltTokenHud",
+      {
+        "name": "DIOHUD.Settings.AltTokenHud.Name",
+        "hint": "DIOHUD.Settings.AltTokenHud.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": false,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "altTokenHudPrimaryResourceName",
+      {
+        "name": "DIOHUD.Settings.AltTokenHud.PrimaryName",
+        "hint": "DIOHUD.Settings.AltTokenHud.ResourceNamesHint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "altTokenHudPrimaryResourceIcon",
+      {
+        "name": "DIOHUD.Settings.AltTokenHud.ChooseIcon",
+        "hint": "DIOHUD.Settings.AltTokenHud.ResourceVisualHint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "altTokenHudPrimaryResourceColor",
+      {
+        "name": "DIOHUD.Settings.AltTokenHud.Color",
+        "hint": "DIOHUD.Settings.AltTokenHud.ResourceVisualHint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "#b53a2f",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "altTokenHudSecondaryResourceName",
+      {
+        "name": "DIOHUD.Settings.AltTokenHud.SecondaryName",
+        "hint": "DIOHUD.Settings.AltTokenHud.ResourceNamesHint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "altTokenHudSecondaryResourceIcon",
+      {
+        "name": "DIOHUD.Settings.AltTokenHud.ChooseIcon",
+        "hint": "DIOHUD.Settings.AltTokenHud.ResourceVisualHint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "altTokenHudSecondaryResourceColor",
+      {
+        "name": "DIOHUD.Settings.AltTokenHud.Color",
+        "hint": "DIOHUD.Settings.AltTokenHud.ResourceVisualHint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "#6cb063",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "altTokenHudTertiaryResourceName",
+      {
+        "name": "DIOHUD.Settings.AltTokenHud.TertiaryName",
+        "hint": "DIOHUD.Settings.AltTokenHud.ResourceNamesHint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "altTokenHudTertiaryResourceIcon",
+      {
+        "name": "DIOHUD.Settings.AltTokenHud.ChooseIcon",
+        "hint": "DIOHUD.Settings.AltTokenHud.ResourceVisualHint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "altTokenHudTertiaryResourceColor",
+      {
+        "name": "DIOHUD.Settings.AltTokenHud.Color",
+        "hint": "DIOHUD.Settings.AltTokenHud.ResourceVisualHint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "#397bc1",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "targetDistanceIndicatorEnabled",
+      {
+        "name": "DIOHUD.Settings.Layout.targetDistanceIndicatorEnabled.Name",
+        "hint": "DIOHUD.Settings.Layout.targetDistanceIndicatorEnabled.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": true,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "rulerDragDistanceIndicatorEnabled",
+      {
+        "name": "DIOHUD.Settings.Layout.rulerDragDistanceIndicatorEnabled.Name",
+        "hint": "DIOHUD.Settings.Layout.rulerDragDistanceIndicatorEnabled.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": true,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "tokenDragDistanceIndicatorEnabled",
+      {
+        "name": "DIOHUD.Settings.Layout.tokenDragDistanceIndicatorEnabled.Name",
+        "hint": "DIOHUD.Settings.Layout.tokenDragDistanceIndicatorEnabled.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": true,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "tokenHoverDistanceIndicatorEnabled",
+      {
+        "name": "DIOHUD.Settings.Layout.tokenHoverDistanceIndicatorEnabled.Name",
+        "hint": "DIOHUD.Settings.Layout.tokenHoverDistanceIndicatorEnabled.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": true,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "movementRangeOverlay",
+      {
+        "name": "DIOHUD.Settings.MovementRangeOverlay.Name",
+        "hint": "DIOHUD.Settings.MovementRangeOverlay.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": true,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "movementRangeBorderColor",
+      {
+        "name": "DIOHUD.Settings.MovementRangeOverlay.BorderColor",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "#FFFFFF",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "movementRangeFillColor",
+      {
+        "name": "DIOHUD.Settings.MovementRangeOverlay.FillColor",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "#D8D8D8",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "movementRangeBorderOpacity",
+      {
+        "name": "DIOHUD.Settings.MovementRangeOverlay.BorderOpacity",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 0,
+          "max": 100,
+          "step": 1
+        },
+        "default": 30,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "movementRangeFillOpacity",
+      {
+        "name": "DIOHUD.Settings.MovementRangeOverlay.FillOpacity",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 0,
+          "max": 100,
+          "step": 1
+        },
+        "default": 50,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "movementRangeCornerSmoothing",
+      {
+        "name": "DIOHUD.Settings.MovementRangeOverlay.CornerSmoothing",
+        "hint": "DIOHUD.Settings.MovementRangeOverlay.CornerSmoothingHint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 0,
+          "max": 50,
+          "step": 1
+        },
+        "default": 14,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "traveledPathNodeSize",
+      {
+        "name": "DIOHUD.Settings.TraveledPathNodeSize.Name",
+        "hint": "DIOHUD.Settings.TraveledPathNodeSize.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 8,
+          "max": 32,
+          "step": 1
+        },
+        "default": 14,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "currentTurnIndicatorImage",
+      {
+        "name": "DIOHUD.Settings.CurrentTurnIndicatorImage.Name",
+        "hint": "DIOHUD.Settings.CurrentTurnIndicatorImage.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "modules/dio-combat-hud/assets/turn/current.svg",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "currentTurnIndicatorColor",
+      {
+        "name": "DIOHUD.Settings.CurrentTurnIndicatorColor.Name",
+        "hint": "DIOHUD.Settings.CurrentTurnIndicatorColor.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "#6cb063",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "nextTurnIndicatorImage",
+      {
+        "name": "DIOHUD.Settings.NextTurnIndicatorImage.Name",
+        "hint": "DIOHUD.Settings.NextTurnIndicatorImage.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "modules/dio-combat-hud/assets/turn/next.svg",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "nextTurnIndicatorColor",
+      {
+        "name": "DIOHUD.Settings.NextTurnIndicatorColor.Name",
+        "hint": "DIOHUD.Settings.NextTurnIndicatorColor.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "#deb378",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselEnabled",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.Enabled.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.Enabled.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": true,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselHideUiInZone",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.HideUiInZone.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.HideUiInZone.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": false,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselCameraFollowGM",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.CameraFollowGM.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.CameraFollowGM.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": false,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselCameraFollowPlayers",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.CameraFollowPlayers.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.CameraFollowPlayers.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": false,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselCameraAvoidHiddenPlayers",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.CameraAvoidHiddenPlayers.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.CameraAvoidHiddenPlayers.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": true,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselPlayerVisibilityMode",
+      {
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "showAll",
+        "onChange": false
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselHideNpcUntilTurn",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.HideNpcUntilTurn.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.HideNpcUntilTurn.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": false,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselHideUnseenUntilTurn",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.HideUnseenUntilTurn.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.HideUnseenUntilTurn.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": false,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselSkipDefeated",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.SkipDefeated.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.SkipDefeated.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": false,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselShowInitiativeToPlayers",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.ShowIndicatorValues.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.ShowIndicatorValues.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": true,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselInitiativePermissionLevel",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.InitiativePermissionLevel.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.InitiativePermissionLevel.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "choices": {
+          "NONE": "DIOHUD.Settings.CombatCarousel.InitiativePermissionLevel.None",
+          "LIMITED": "DIOHUD.Settings.CombatCarousel.InitiativePermissionLevel.Limited",
+          "OBSERVER": "DIOHUD.Settings.CombatCarousel.InitiativePermissionLevel.Observer",
+          "OWNER": "DIOHUD.Settings.CombatCarousel.InitiativePermissionLevel.Owner"
+        },
+        "default": "LIMITED",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselSavedRounds",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.SavedRounds.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.SavedRounds.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 1,
+          "max": 10,
+          "step": 1
+        },
+        "default": 1,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselImageSource",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.ImageSource.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.ImageSource.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "choices": {
+          "portrait": "DIOHUD.Settings.CombatCarousel.ImageSource.Portrait",
+          "token": "DIOHUD.Settings.CombatCarousel.ImageSource.Token"
+        },
+        "default": "portrait",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselPortraitSize",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.PortraitSize.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.PortraitSize.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 50,
+          "max": 200,
+          "step": 5
+        },
+        "default": 100,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselCurrentTurnScale",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.CurrentScale.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.CurrentScale.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 1,
+          "max": 2,
+          "step": 0.05
+        },
+        "default": 1.25,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselCurrentTurnBackdropColor",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.CurrentBackdropColor.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.CurrentBackdropColor.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "#6D4B27",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselParticipantHighlightColor",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.ParticipantHighlightColor.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.ParticipantHighlightColor.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "#DEB378",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselTurnTimerEnabled",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.TurnTimerEnabled.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.TurnTimerEnabled.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": true,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselTurnTimerSeconds",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.TurnTimerSeconds.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.TurnTimerSeconds.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 0,
+          "max": 3600,
+          "step": 1
+        },
+        "default": 60,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselTurnTimerSize",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.TurnTimerSize.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.TurnTimerSize.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 24,
+          "max": 120,
+          "step": 1
+        },
+        "default": 46,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselTurnTimerColor",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.TurnTimerColor.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.TurnTimerColor.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "#DEB378",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselTurnTimerFontColor",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.TurnTimerFontColor.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.TurnTimerFontColor.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "#F3EAD8",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselTurnTimerFontSize",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.TurnTimerFontSize.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.TurnTimerFontSize.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 8,
+          "max": 48,
+          "step": 1
+        },
+        "default": 16,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselTurnStartNotificationText",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.TurnStartText.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.TurnStartText.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "",
+        "onChange": false
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselTurnNotificationAlignment",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.TurnNotificationAlignment.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.TurnNotificationAlignment.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "choices": {
+          "left": "DIOHUD.Settings.CombatCarousel.TurnNotificationAlignment.Left",
+          "center": "DIOHUD.Settings.CombatCarousel.TurnNotificationAlignment.Center",
+          "right": "DIOHUD.Settings.CombatCarousel.TurnNotificationAlignment.Right"
+        },
+        "default": "center",
+        "onChange": false
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselTurnNotificationPermissionLevel",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.TurnNotificationPermissionLevel.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.TurnNotificationPermissionLevel.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "choices": {
+          "NONE": "DIOHUD.Settings.CombatCarousel.InitiativePermissionLevel.None",
+          "LIMITED": "DIOHUD.Settings.CombatCarousel.InitiativePermissionLevel.Limited",
+          "OBSERVER": "DIOHUD.Settings.CombatCarousel.InitiativePermissionLevel.Observer",
+          "OWNER": "DIOHUD.Settings.CombatCarousel.InitiativePermissionLevel.Owner"
+        },
+        "default": "OWNER",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselNextTurnNotificationText",
+      {
+        "name": "DIOHUD.Settings.CombatCarousel.NextTurnText.Name",
+        "hint": "DIOHUD.Settings.CombatCarousel.NextTurnText.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "",
+        "onChange": false
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "targetIndicatorImage",
+      {
+        "name": "DIOHUD.Settings.TargetIndicatorImage.Name",
+        "hint": "DIOHUD.Settings.TargetIndicatorImage.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "modules/dio-combat-hud/assets/target/target.svg",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "targetIndicatorColor",
+      {
+        "name": "DIOHUD.Settings.TargetIndicatorColor.Name",
+        "hint": "DIOHUD.Settings.TargetIndicatorColor.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "#ff3b30",
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "targetConfirmationVerticalPosition",
+      {
+        "name": "DIOHUD.Settings.TargetConfirmationHeight.Name",
+        "hint": "DIOHUD.Settings.TargetConfirmationHeight.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 15,
+          "max": 85,
+          "step": 1
+        },
+        "default": 76,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "subsystemSettingsV398Migrated",
+      {
+        "name": "Subsystem settings migration",
+        "scope": "world",
+        "config": false,
+        "type": "Boolean",
+        "default": false,
+        "onChange": false
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "scale",
+      {
+        "name": "DIOHUD.Settings.Scale.Name",
+        "hint": "DIOHUD.Settings.Scale.Hint",
+        "scope": "client",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 70,
+          "max": 130,
+          "step": 5
+        },
+        "default": 100,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "generalOffsetX",
+      {
+        "name": "DIOHUD.Settings.Layout.generalOffsetX.Name",
+        "hint": "DIOHUD.Settings.Layout.generalOffsetX.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 0,
+          "max": 3840,
+          "step": 1
+        },
+        "default": 16,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "generalOffsetY",
+      {
+        "name": "DIOHUD.Settings.Layout.generalOffsetY.Name",
+        "hint": "DIOHUD.Settings.Layout.generalOffsetY.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 0,
+          "max": 2160,
+          "step": 1
+        },
+        "default": 16,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "generalSize",
+      {
+        "name": "DIOHUD.Settings.Layout.generalSize.Name",
+        "hint": "DIOHUD.Settings.Layout.generalSize.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 50,
+          "max": 160,
+          "step": 5
+        },
+        "default": 100,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "effectSize",
+      {
+        "name": "DIOHUD.Settings.Layout.effectSize.Name",
+        "hint": "DIOHUD.Settings.Layout.effectSize.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 10,
+          "max": 40,
+          "step": 1
+        },
+        "default": 18,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "effectGap",
+      {
+        "name": "DIOHUD.Settings.Layout.effectGap.Name",
+        "hint": "DIOHUD.Settings.Layout.effectGap.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 0,
+          "max": 30,
+          "step": 1
+        },
+        "default": 2,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "actionsOffsetX",
+      {
+        "name": "DIOHUD.Settings.Layout.actionsOffsetX.Name",
+        "hint": "DIOHUD.Settings.Layout.actionsOffsetX.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": -1600,
+          "max": 1600,
+          "step": 1
+        },
+        "default": -140,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "actionsOffsetY",
+      {
+        "name": "DIOHUD.Settings.Layout.actionsOffsetY.Name",
+        "hint": "DIOHUD.Settings.Layout.actionsOffsetY.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": -900,
+          "max": 900,
+          "step": 1
+        },
+        "default": -145,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "actionsSize",
+      {
+        "name": "DIOHUD.Settings.Layout.actionsSize.Name",
+        "hint": "DIOHUD.Settings.Layout.actionsSize.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 50,
+          "max": 160,
+          "step": 5
+        },
+        "default": 100,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "actionCellSize",
+      {
+        "name": "DIOHUD.Settings.Layout.actionCellSize.Name",
+        "hint": "DIOHUD.Settings.Layout.actionCellSize.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 36,
+          "max": 96,
+          "step": 2
+        },
+        "default": 68,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "actionButtonsOffsetX",
+      {
+        "name": "DIOHUD.Settings.Layout.actionButtonsOffsetX.Name",
+        "hint": "DIOHUD.Settings.Layout.actionButtonsOffsetX.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": -800,
+          "max": 800,
+          "step": 1
+        },
+        "default": 72,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "actionButtonsOffsetY",
+      {
+        "name": "DIOHUD.Settings.Layout.actionButtonsOffsetY.Name",
+        "hint": "DIOHUD.Settings.Layout.actionButtonsOffsetY.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": -600,
+          "max": 600,
+          "step": 1
+        },
+        "default": -145,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "actionButtonsSize",
+      {
+        "name": "DIOHUD.Settings.Layout.actionButtonsSize.Name",
+        "hint": "DIOHUD.Settings.Layout.actionButtonsSize.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 50,
+          "max": 160,
+          "step": 5
+        },
+        "default": 100,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "spellsOffsetX",
+      {
+        "name": "DIOHUD.Settings.Layout.spellsOffsetX.Name",
+        "hint": "DIOHUD.Settings.Layout.spellsOffsetX.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": -1600,
+          "max": 1600,
+          "step": 1
+        },
+        "default": 198,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "spellsOffsetY",
+      {
+        "name": "DIOHUD.Settings.Layout.spellsOffsetY.Name",
+        "hint": "DIOHUD.Settings.Layout.spellsOffsetY.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": -900,
+          "max": 900,
+          "step": 1
+        },
+        "default": -82,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "spellsSize",
+      {
+        "name": "DIOHUD.Settings.Layout.spellsSize.Name",
+        "hint": "DIOHUD.Settings.Layout.spellsSize.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 50,
+          "max": 160,
+          "step": 5
+        },
+        "default": 100,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "spellCellSize",
+      {
+        "name": "DIOHUD.Settings.Layout.spellCellSize.Name",
+        "hint": "DIOHUD.Settings.Layout.spellCellSize.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 32,
+          "max": 84,
+          "step": 2
+        },
+        "default": 54,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "itemsOffsetX",
+      {
+        "name": "DIOHUD.Settings.Layout.itemsOffsetX.Name",
+        "hint": "DIOHUD.Settings.Layout.itemsOffsetX.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": -1600,
+          "max": 1600,
+          "step": 1
+        },
+        "default": 100,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "itemsOffsetY",
+      {
+        "name": "DIOHUD.Settings.Layout.itemsOffsetY.Name",
+        "hint": "DIOHUD.Settings.Layout.itemsOffsetY.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": -900,
+          "max": 900,
+          "step": 1
+        },
+        "default": -242,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "itemsSize",
+      {
+        "name": "DIOHUD.Settings.Layout.itemsSize.Name",
+        "hint": "DIOHUD.Settings.Layout.itemsSize.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Number",
+        "range": {
+          "min": 50,
+          "max": 160,
+          "step": 5
+        },
+        "default": 100,
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "layoutPresets",
+      {
+        "name": "DIOHUD.Settings.Presets.Name",
+        "hint": "DIOHUD.Settings.Presets.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "Object",
+        "default": {},
+        "onChange": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "activePreset",
+      {
+        "name": "DIOHUD.Settings.Presets.Selected",
+        "hint": "DIOHUD.Settings.Presets.Hint",
+        "scope": "world",
+        "config": false,
+        "type": "String",
+        "default": "preset1",
+        "onChange": true
+      }
+    ]
+  ],
+  "menus": [
+    [
+      "dio-combat-hud",
+      "mainHudMenu",
+      {
+        "name": "DIOHUD.Settings.MainHudMenu.Name",
+        "label": "DIOHUD.Settings.MainHudMenu.Label",
+        "hint": "DIOHUD.Settings.MainHudMenu.Hint",
+        "icon": "fa-solid fa-dice-d20",
+        "type": "DioHUDMainHudSettingsConfig",
+        "restricted": false
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "tokenHudMenu",
+      {
+        "name": "DIOHUD.Settings.TokenHudMenu.Name",
+        "label": "DIOHUD.Settings.TokenHudMenu.Label",
+        "hint": "DIOHUD.Settings.TokenHudMenu.Hint",
+        "icon": "fa-solid fa-circle-nodes",
+        "type": "DioHUDTokenHudSettingsConfig",
+        "restricted": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "infoCardsMenu",
+      {
+        "name": "DIOHUD.Settings.InfoCards.Menu.Name",
+        "label": "DIOHUD.Settings.InfoCards.Menu.Label",
+        "hint": "DIOHUD.Settings.InfoCards.Menu.Hint",
+        "icon": "fa-solid fa-message",
+        "type": "DioHUDInfoCardSettingsConfig",
+        "restricted": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "sceneOverlayMenu",
+      {
+        "name": "DIOHUD.Settings.SceneOverlayMenu.Name",
+        "label": "DIOHUD.Settings.SceneOverlayMenu.Label",
+        "hint": "DIOHUD.Settings.SceneOverlayMenu.Hint",
+        "icon": "fa-solid fa-layer-group",
+        "type": "DioHUDSceneOverlaySettingsConfig",
+        "restricted": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "combatCarouselMenu",
+      {
+        "name": "DIOHUD.Settings.CombatCarouselMenu.Name",
+        "label": "DIOHUD.Settings.CombatCarouselMenu.Label",
+        "hint": "DIOHUD.Settings.CombatCarouselMenu.Hint",
+        "icon": "fa-solid fa-images",
+        "type": "DioHUDCombatCarouselSettingsConfig",
+        "restricted": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "targetingMenu",
+      {
+        "name": "DIOHUD.Settings.TargetingMenu.Name",
+        "label": "DIOHUD.Settings.TargetingMenu.Label",
+        "hint": "DIOHUD.Settings.TargetingMenu.Hint",
+        "icon": "fa-solid fa-crosshairs",
+        "type": "DioHUDTargetingSettingsConfig",
+        "restricted": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "lifecycleMenu",
+      {
+        "name": "DIOHUD.Settings.LifecycleMenu.Name",
+        "label": "DIOHUD.Settings.LifecycleMenu.Label",
+        "hint": "DIOHUD.Settings.LifecycleMenu.Hint",
+        "icon": "fa-solid fa-hourglass-half",
+        "type": "DioHUDLifecycleSettingsConfig",
+        "restricted": true
+      }
+    ],
+    [
+      "dio-combat-hud",
+      "presets",
+      {
+        "name": "DIOHUD.Settings.Presets.Name",
+        "label": "DIOHUD.Settings.Presets.Label",
+        "hint": "DIOHUD.Settings.Presets.Hint",
+        "icon": "fa-solid fa-sliders",
+        "type": "DioHUDLayoutPresetsConfig",
+        "restricted": true
+      }
+    ]
+  ],
+  "characterFlags": {
+    "dioAmbidextrous": {
+      "name": "DIOHUD.Ambidextrous.Name",
+      "hint": "DIOHUD.Ambidextrous.Hint",
+      "section": "DND5E.Feats"
+    }
+  }
+}
