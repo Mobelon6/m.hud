@@ -1,0 +1,976 @@
+{
+  "DIOHUD": {
+    "Settings": {
+      "AutoPlayer": {
+        "Name": "Automatically show HUD for players",
+        "Hint": "When entering the world, automatically open the HUD for the character assigned to the user's profile."
+      },
+      "KeepLast": {
+        "Name": "Keep the last actor",
+        "Hint": "Do not close the HUD when token control is released."
+      },
+      "HideOverlap": {
+        "Name": "Hide overlapping interface elements",
+        "Hint": "Hides the core macro hotbar and persistent HUD surfaces intersecting Dio Combat HUD."
+      },
+      "AllowPlayerResourcePanel": {
+        "Name": "Allow players to use the resource panel",
+        "Hint": "Allows players to open the HP/SP adjustment panel for actors they own."
+      },
+      "DoubleClickPortraitSheet": {
+        "Name": "Double-click portrait opens actor sheet",
+        "Hint": "When enabled, double left-clicking a portrait in solo or multi-token HUD opens that actor sheet."
+      },
+      "ActorPickerRecentCount": {
+        "Name": "Characters in actor picker",
+        "Hint": "How many recently selected GM actors/NPCs are shown in the GM actor picker. Actors owned by player profiles are excluded."
+      },
+      "ActorPickerBlacklist": {
+        "Name": "Actor picker blacklist",
+        "Label": "Blacklist",
+        "Hint": "Excludes actors from the actor-picker grid by exact full-name match.",
+        "WindowHint": "Enter one exact actor name per line. Matching uses the full name after trimming leading and trailing whitespace. Group Map is excluded by default.",
+        "Save": "Save",
+        "Saved": "Blacklist saved."
+      },
+      "Scale": {
+        "Name": "HUD scale",
+        "Hint": "HUD size in percent."
+      },
+      "Layout": {
+        "generalOffsetX": {
+          "Name": "General — X offset",
+          "Hint": "Shared canvas position from the left edge at 100% interface scale."
+        },
+        "generalOffsetY": {
+          "Name": "General — Y offset",
+          "Hint": "Shared canvas position from the bottom edge at 100% interface scale."
+        },
+        "generalSize": {
+          "Name": "General — size",
+          "Hint": "Scale of the whole composition, additionally multiplied by each client's Foundry UI scale."
+        },
+        "effectSize": {
+          "Name": "Effects — size",
+          "Hint": "Diameter of the circular active-effect and condition icons in logical pixels."
+        },
+        "effectGap": {
+          "Name": "Effects — spacing",
+          "Hint": "Free edge-to-edge spacing between neighbouring effect icons around the orbit, in logical pixels."
+        },
+        "actionsOffsetX": {
+          "Name": "Actions — X offset",
+          "Hint": "Panel center offset from the shared canvas center."
+        },
+        "actionsOffsetY": {
+          "Name": "Actions — Y offset",
+          "Hint": "Panel center offset from the shared canvas center."
+        },
+        "actionsSize": {
+          "Name": "Actions — size",
+          "Hint": "Actions panel scale."
+        },
+        "actionCellSize": {
+          "Name": "Actions — cell size",
+          "Hint": "Square cell side in logical pixels."
+        },
+        "actionButtonsOffsetX": {
+          "Name": "Action buttons — X offset",
+          "Hint": "Center offset of the A/B/R/S button group from the center of the Actions panel."
+        },
+        "actionButtonsOffsetY": {
+          "Name": "Action buttons — Y offset",
+          "Hint": "Center offset of the A/B/R/S button group from the center of the Actions panel."
+        },
+        "actionButtonsSize": {
+          "Name": "Action buttons — size",
+          "Hint": "Action page button scale."
+        },
+        "spellsOffsetX": {
+          "Name": "Spells — X offset",
+          "Hint": "Panel center offset from the shared canvas center."
+        },
+        "spellsOffsetY": {
+          "Name": "Spells — Y offset",
+          "Hint": "Panel center offset from the shared canvas center."
+        },
+        "spellCellSize": {
+          "Name": "Spells — cell size",
+          "Hint": "Square cell side; the grid always uses three columns."
+        },
+        "spellsSize": {
+          "Name": "Spells — size",
+          "Hint": "Scale of the whole spells panel."
+        },
+        "itemsOffsetX": {
+          "Name": "Items — X offset",
+          "Hint": "Panel center offset from the shared canvas center."
+        },
+        "itemsOffsetY": {
+          "Name": "Items — Y offset",
+          "Hint": "Panel center offset from the shared canvas center."
+        },
+        "itemsSize": {
+          "Name": "Items — size",
+          "Hint": "Items panel scale."
+        },
+        "itemQuantityIndicatorSize": {
+          "Name": "Items — quantity indicator size",
+          "Hint": "Scale of the circular item quantity indicators in the Items panel."
+        },
+        "spellButtonsOffsetX": {
+          "Name": "Spell buttons — X offset",
+          "Hint": "Center offset of the spell-level button group from the center of the Spells panel."
+        },
+        "spellButtonsOffsetY": {
+          "Name": "Spell buttons — Y offset",
+          "Hint": "Center offset of the spell-level button group from the center of the Spells panel."
+        },
+        "spellButtonsSize": {
+          "Name": "Spell buttons — size",
+          "Hint": "Scale of the spell-level buttons."
+        },
+        "effectBackplateOpacity": {
+          "Name": "Effect backplates — opacity",
+          "Hint": "Opacity of the segmented backplates behind effect and status icon groups, in percent."
+        },
+        "effectBackplateColor": {
+          "Name": "Effect backplates — color",
+          "Hint": "Color of the segmented backplates behind effect and status icon groups."
+        },
+        "portraitBackingOpacity": {
+          "Name": "Portrait backing — opacity",
+          "Hint": "Opacity of the large blurred backing behind the main hex portrait, in percent."
+        },
+        "portraitBackingColor": {
+          "Name": "Portrait backing — color",
+          "Hint": "Color of the large blurred backing behind the main hex portrait."
+        },
+        "portraitFacetWidth": {
+          "Name": "Portrait grid — line width",
+          "Hint": "Thickness of the internal facet-grid lines over the portrait, in pixels."
+        },
+        "handIconColor": {
+          "Name": "Hand icons — color",
+          "Hint": "Color of the main-hand and off-hand icons."
+        },
+        "statusButtonColor": {
+          "Name": "Status selector — color",
+          "Hint": "Color of the top status selector button."
+        },
+        "initiativeButtonColor": {
+          "Name": "Initiative / death — color",
+          "Hint": "Color of the upper-left initiative or death-save button."
+        },
+        "rollsButtonColor": {
+          "Name": "Rolls — color",
+          "Hint": "Color of the upper-right rolls button."
+        },
+        "shieldColor": {
+          "Name": "Shield — color",
+          "Hint": "Fill and outline color of the AC shield."
+        },
+        "acColor": {
+          "Name": "AC — color",
+          "Hint": "Color of the AC number inside the shield."
+        },
+        "multiSectorColor": {
+          "Name": "Multi-token center backdrop — color",
+          "Hint": "Color of the circular backdrop beneath the central multi-token command button."
+        },
+        "coneGradientStart": {
+          "Name": "Gradient start",
+          "Hint": "Radial position from the apex: the cone is fully transparent before this point. 0% is the apex; 100% is the cone inner arc."
+        },
+        "coneOpaqueStart": {
+          "Name": "Opaque boundary",
+          "Hint": "Radial position from the apex where the cone reaches full opacity. It remains opaque from there to the inner arc."
+        },
+        "coneGradientSharpness": {
+          "Name": "Gradient sharpness",
+          "Hint": "Transition shape between the two boundaries. 0% is linear; 100% is a very sharp transition around the middle of the selected interval."
+        },
+        "corner1OuterColor": {
+          "Name": "Corner 1 — outer arc",
+          "Hint": "Color of corner 1 thin outer arc."
+        },
+        "corner1InnerColor": {
+          "Name": "Corner 1 — inner arc",
+          "Hint": "Color of corner 1 thick inner arc."
+        },
+        "corner1SolidColor": {
+          "Name": "Corner 1 — solid cone",
+          "Hint": "Color of corner 1 solid cone."
+        },
+        "corner2OuterColor": {
+          "Name": "Corner 2 — outer arc",
+          "Hint": "Color of corner 2 thin outer arc."
+        },
+        "corner2InnerColor": {
+          "Name": "Corner 2 — inner arc",
+          "Hint": "Color of corner 2 thick inner arc."
+        },
+        "corner2SolidColor": {
+          "Name": "Corner 2 — solid cone",
+          "Hint": "Color of corner 2 solid cone."
+        },
+        "corner3OuterColor": {
+          "Name": "Corner 3 — outer arc",
+          "Hint": "Color of corner 3 thin outer arc."
+        },
+        "corner3InnerColor": {
+          "Name": "Corner 3 — inner arc",
+          "Hint": "Color of corner 3 thick inner arc."
+        },
+        "corner3SolidColor": {
+          "Name": "Corner 3 — solid cone",
+          "Hint": "Color of corner 3 solid cone."
+        },
+        "corner4OuterColor": {
+          "Name": "Corner 4 — outer arc",
+          "Hint": "Color of corner 4 thin outer arc."
+        },
+        "corner4InnerColor": {
+          "Name": "Corner 4 — inner arc",
+          "Hint": "Color of corner 4 thick inner arc."
+        },
+        "corner4SolidColor": {
+          "Name": "Corner 4 — solid cone",
+          "Hint": "Color of corner 4 solid cone."
+        },
+        "corner5OuterColor": {
+          "Name": "Corner 5 — outer arc",
+          "Hint": "Color of corner 5 thin outer arc."
+        },
+        "corner5InnerColor": {
+          "Name": "Corner 5 — inner arc",
+          "Hint": "Color of corner 5 thick inner arc."
+        },
+        "corner5SolidColor": {
+          "Name": "Corner 5 — solid cone",
+          "Hint": "Color of corner 5 solid cone."
+        },
+        "corner6OuterColor": {
+          "Name": "Corner 6 — outer arc",
+          "Hint": "Color of corner 6 thin outer arc."
+        },
+        "corner6InnerColor": {
+          "Name": "Corner 6 — inner arc",
+          "Hint": "Color of corner 6 thick inner arc."
+        },
+        "corner6SolidColor": {
+          "Name": "Corner 6 — solid cone",
+          "Hint": "Color of corner 6 solid cone."
+        },
+        "coneGradientDirection": {
+          "Name": "Gradient direction",
+          "Hint": "Direction of the opacity transition along the cone radius.",
+          "Inward": "Inward",
+          "Outward": "Outward"
+        },
+        "multiSectorGradientStart": {
+          "Name": "Backdrop gradient start",
+          "Hint": "Distance from the center of the circular backdrop, in pixels, where its transparency fade begins."
+        },
+        "multiSectorOpaqueStart": {
+          "Name": "Backdrop opaque boundary",
+          "Hint": "Distance from the center of the circular backdrop, in pixels, where its transparency transition ends."
+        },
+        "multiSectorGradientSharpness": {
+          "Name": "Backdrop gradient sharpness",
+          "Hint": "Changes the character of the circular backdrop fade without changing its depth."
+        },
+        "multiSectorGradientDirection": {
+          "Name": "Backdrop gradient direction",
+          "Hint": "Direction of the radial transparency change across the circular central backdrop.",
+          "Inward": "Inward (edge → center)",
+          "Outward": "Outward (center → edge)"
+        },
+        "moneyOffsetX": {
+          "Name": "Money — X offset",
+          "Hint": "Horizontal offset from the lower-left corner of the Actions panel."
+        },
+        "moneyOffsetY": {
+          "Name": "Money — Y offset",
+          "Hint": "Vertical offset from the lower-left corner of the Actions panel. Positive values move upward."
+        },
+        "moneySize": {
+          "Name": "Money — size",
+          "Hint": "Money panel scale relative to the Actions panel. At 100% their widths match."
+        },
+        "reachabilityAreaColor": {
+          "Name": "Reachability area color",
+          "Hint": "Color of the circular guide showing the maximum Region/Measured Template placement range from the source token."
+        },
+        "targetDistanceIndicatorEnabled": {
+          "Name": "Enable target distance indicator",
+          "Hint": "Shows the distance above tokens within reach while selecting targets or placing a Region/Measured Template."
+        },
+        "targetDistanceIndicatorColor": {
+          "Name": "Target distance indicator color",
+          "Hint": "Text color for distance labels above reachable tokens."
+        },
+        "targetDistanceIndicatorSize": {
+          "Name": "Target distance indicator size",
+          "Hint": "Scale of distance labels above tokens, in percent."
+        },
+        "rulerDragDistanceIndicatorEnabled": {
+          "Name": "Ruler drag",
+          "Hint": "When enabled, while measuring with the ruler the distance from its leading point to all visible tokens is calculated and displayed above them."
+        },
+        "tokenDragDistanceIndicatorEnabled": {
+          "Name": "Token drag",
+          "Hint": "When enabled, while dragging a token the distance from it to all visible tokens is calculated and displayed above them."
+        },
+        "tokenHoverDistanceIndicatorEnabled": {
+          "Name": "Token hover",
+          "Hint": "When enabled, hovering a token displays its distance from the selected token. Holding Alt displays distances above all visible tokens except the selected token. Nothing is shown when no token is selected."
+        },
+        "movementRangeBorderColor": {
+          "Name": "Movement range — outline color",
+          "Hint": "Outline color of the reachable movement field."
+        },
+        "movementRangeFillColor": {
+          "Name": "Movement range — fill color",
+          "Hint": "Fill color of the reachable movement field."
+        },
+        "movementRangeBorderOpacity": {
+          "Name": "Movement range — outline opacity",
+          "Hint": "Movement range outline opacity in percent."
+        },
+        "movementRangeFillOpacity": {
+          "Name": "Movement range — fill opacity",
+          "Hint": "Movement range fill opacity in percent."
+        },
+        "movementRangeCornerSmoothing": {
+          "Name": "Movement range — corner smoothing",
+          "Hint": "Visual rounding strength for movement-range boundaries."
+        },
+        "targetConfirmationVerticalPosition": {
+          "Name": "Target window — vertical position",
+          "Hint": "Vertical position of the target-confirmation window center as a percentage of screen height."
+        },
+        "altTokenHudPrimaryResourceColor": {
+          "Name": "Alt HUD — primary resource color",
+          "Hint": "Color of the primary resource in the token info card."
+        },
+        "altTokenHudSecondaryResourceColor": {
+          "Name": "Alt HUD — secondary resource color",
+          "Hint": "Color of the secondary resource in the token info card."
+        },
+        "altTokenHudTertiaryResourceColor": {
+          "Name": "Alt HUD — tertiary resource color",
+          "Hint": "Color of the tertiary resource in the token info card."
+        }
+      },
+      "Presets": {
+        "Name": "Presets",
+        "Label": "Open presets",
+        "Hint": "Presets for visual parameters: sizes, positions, spacing, geometry, icons, colors, and opacity for the HUD and scene overlays.",
+        "Selected": "Selected preset",
+        "Preset": "Preset",
+        "Save": "Save",
+        "Saved": "Preset saved.",
+        "Groups": {
+          "general": "General position and scale",
+          "effects": "Effects and conditions",
+          "actions": "Actions panel",
+          "actionButtons": "Action buttons",
+          "spells": "Spells panel",
+          "spellButtons": "Spell-level buttons",
+          "items": "Items panel",
+          "effectBackplates": "Effect backplates",
+          "portraitBacking": "Portrait backing",
+          "portraitGrid": "Portrait grid",
+          "cornerColors": "Six corner colors",
+          "buttonColors": "Button and AC colors",
+          "coneGradient": "Solid cone opacity",
+          "multiSectorGradient": "Multi-token center backdrop opacity",
+          "money": "Money panel",
+          "sceneOverlay": "Scene Overlay — appearance and position",
+          "altTokenHudVisuals": "Alt info cards — resource icons and colors"
+        },
+        "Corner": "Corner",
+        "OuterArc": "Outer arc",
+        "InnerArc": "Inner arc",
+        "SolidCone": "Solid cone",
+        "CornerOrderHint": "1 is the top corner; 2–6 continue clockwise.",
+        "ConeApex": "Apex — 0%",
+        "ConeInnerArc": "Inner boundary — 100%",
+        "MultiBackdropCenter": "Center — 0%",
+        "MultiBackdropEdge": "Edge — 100%"
+      },
+      "ReplaceTokenHud": {
+        "Name": "Replace the standard Token HUD menu",
+        "Hint": "Replaces the standard Token HUD layout with an adaptive circular menu around the token. Extra controls added by other modules are automatically included in the ring, while control size, spacing, and radius are recalculated from the current menu contents and displayed token size. Primary, secondary, and tertiary tracked-resource editors are hidden; elevation remains available."
+      },
+      "HideStandardTokenHudStatus": {
+        "Name": "Hide the standard Status button from the HUD",
+        "Hint": "Hides Foundry’s standard status-selection button in the Token HUD without hiding other native or third-party controls."
+      },
+      "TokenHudMenu": {
+        "Name": "Token Menu Settings",
+        "Label": "Token Menu Settings",
+        "Hint": "Functional settings for replacing the standard Token HUD. Visual settings for other subsystems are configured in Presets.",
+        "Save": "Save",
+        "Saved": "Token menu settings saved."
+      },
+      "AllowPlayerHpSpEdit": {
+        "Name": "Allow players to edit HP and SP",
+        "Hint": "Allows players to directly edit current HP and SP values in the solo HUD for actors they own."
+      },
+      "AllowPlayerStealthPerceptionEdit": {
+        "Name": "Allow players to edit Stealth and Perception",
+        "Hint": "Allows actor owners to click the numeric Stealth or Perception value in the radial Token HUD and enter it manually. RMB reset of an active value back to passive is available to the owner regardless of this setting. Roll results hidden from that player are displayed as “?” and do not reveal the value."
+      },
+      "AltTokenHud": {
+        "Name": "Enable custom Alt Token HUD",
+        "Hint": "While Alt is held, replaces the standard token highlight presentation: the live token image receives a disposition-coloured alpha-silhouette outline and permitted name, resources, and statistics are shown in a screen-stable callout card. The same silhouette outline is shown when hovering any token. Token name/resource display settings and current-user permissions are respected.",
+        "Primary": "Primary resource",
+        "Secondary": "Secondary resource",
+        "Tertiary": "Tertiary resource",
+        "PrimaryName": "Primary resource name",
+        "SecondaryName": "Secondary resource name",
+        "TertiaryName": "Tertiary resource name",
+        "AutoName": "Automatic",
+        "ResourceNamesHint": "An empty field shows no textual resource name. Icon and color are configured independently for each semantic slot and do not shift when an adjacent resource is absent.",
+        "LegendaryActions": "Legendary actions",
+        "LegendaryResistances": "Legendary resistances",
+        "NoName": "No name",
+        "ChooseIcon": "Choose resource icon",
+        "NoIcon": "No icon",
+        "Color": "Bar color",
+        "ResourceVisualHint": "The icon and color apply only to the corresponding Alt Token HUD resource slot."
+      },
+      "InfoCards": {
+        "Menu": {
+          "Name": "Token Callout Cards",
+          "Label": "Callout card settings",
+          "Hint": "Card names and resources follow the placed Token’s name/bar display modes and configured bar attributes. Permitted health is shown as a bar; only the GM and Actor owners see current and maximum HP. Other details require GM or Observer access to the Actor.",
+          "Saved": "Callout card settings saved."
+        },
+        "General": "General",
+        "Resources": "Card resources",
+        "ActivePresetHint": "Resource icons and colors belong to active visual preset #{preset}; resource names are shared world settings."
+      },
+      "TargetConfirmationHeight": {
+        "Name": "Target selection window height",
+        "Hint": "Vertical position of the target-selection HUD center on screen. 15% is near the top and 85% near the bottom; the panel size does not change."
+      },
+      "MovementRangeOverlay": {
+        "Name": "Reachable movement range overlay",
+        "Hint": "When exactly one token is controlled, highlights grid cells reachable with the remaining distance of the selected movement type. The field follows actual adjacent spaces and accounts for walls, visible token obstacles, and movement cost.",
+        "BorderColor": "Movement range outline color",
+        "FillColor": "Movement range fill color",
+        "BorderOpacity": "Movement range outline opacity",
+        "FillOpacity": "Movement range fill opacity",
+        "CornerSmoothing": "Movement range corner smoothing",
+        "CornerSmoothingHint": "0% preserves hard grid corners; higher values increasingly round the outer contour and hole boundaries, up to 50% of a grid cell."
+      },
+      "TraveledPathNodeSize": {
+        "Name": "Route node size",
+        "Hint": "Controls the size of route stop circles and the font used for cumulative-distance labels."
+      },
+      "CalendarRealTimeSync": {
+        "Name": "Synchronize calendar clock with real time",
+        "Hint": "When enabled, outside combat and while the game is unpaused, Foundry world time advances 1:1 with real time. Pausing stops automatic advancement. During an active combat, real time is not used: the D&D5e combat clock advances world time normally (1 round = 6 seconds). When disabled, world time changes only through normal Foundry actions such as manual time advancement and combat progression."
+      },
+      "DeleteInstantRegionsAfterDamage": {
+        "Name": "Delete instant regions after damage roll",
+        "Hint": "For areas with an Instant duration, deletes the created area after the same activity finishes its damage roll."
+      },
+      "DeleteRegionsOnSpellExpiry": {
+        "Name": "Delete regions when spell duration expires",
+        "Hint": "For every spell with a finite duration, creates a separate caster Active Effect “Maintenance: [name]”. Linked area UUIDs are stored on that effect and deleted when it expires or is deleted. Concentration spells use a separate maintenance effect in addition to the native concentration effect."
+      },
+      "Submenus": {
+        "Save": "Save"
+      },
+      "MainHudMenu": {
+        "Name": "Main HUD",
+        "Label": "Main HUD settings",
+        "Hint": "Behavior settings for the main Combat HUD. Visual sizes, positions, and colors are configured in Presets.",
+        "WorldGroup": "World settings and player permissions",
+        "Saved": "Main HUD settings saved."
+      },
+      "SceneOverlayMenu": {
+        "Name": "Scene Overlay",
+        "Label": "Scene Overlay settings",
+        "Hint": "Functional settings for elements drawn over the scene. Callout cards now have their own menu; movement range, distance/turn indicators, and traveled-route node size are configured here.",
+        "Movement": "Movement range",
+        "Distance": "Distance indicators",
+        "Saved": "Scene Overlay settings saved.",
+        "TurnIndicators": "Turn indicators"
+      },
+      "LifecycleMenu": {
+        "Name": "Time, Effects, and Regions",
+        "Label": "Time, Effects, and Regions",
+        "Hint": "Rules for time and the lifecycle of temporary effects and spell-created areas.",
+        "Saved": "Time, effect, and region settings saved."
+      },
+      "EffectTimerMaxUnit": {
+        "Name": "Maximum effect timer unit",
+        "Hint": "Sets the upper duration boundary registered for automatic countdown and expiry. The selected unit and all smaller units are processed; longer effects keep their configured duration but are not automatically counted down or expired. For example, Month includes seconds, rounds, minutes, hours, days, and months."
+      },
+      "TimedEffectShiftRightClick": {
+        "Name": "Shift+RMB on an effect with duration",
+        "Hint": "Controls Shift+right-click for effects with adjustable duration. “Decrease duration”: regular RMB removes/ends the effect, Shift+RMB decreases duration by 1 unit. “Delete effect”: Shift+RMB removes/ends the effect, regular RMB decreases duration. “Do nothing”: Shift+RMB does nothing and regular RMB removes/ends the effect.",
+        "Choices": {
+          "None": "Do nothing",
+          "Decrease": "Decrease duration",
+          "Delete": "Delete effect"
+        }
+      },
+      "CombatCarouselMenu": {
+        "Name": "Combat Carousel",
+        "Label": "Combat Carousel settings",
+        "Hint": "Settings for the combatant portrait carousel attached to the top of the screen.",
+        "Saved": "Combat Carousel settings saved."
+      },
+      "CombatCarousel": {
+        "Enabled": {
+          "Name": "Enable carousel",
+          "Hint": "Show the Combat Carousel whenever the active combat has combatants."
+        },
+        "HideUiInZone": {
+          "Name": "Hide UI in carousel area",
+          "Hint": "While the carousel exists, hide only the portions of Foundry UI that fall beneath its screen area. The interface is fully restored when the carousel disappears."
+        },
+        "SavedRounds": {
+          "Name": "Rounds retained in carousel",
+          "Hint": "Number of most recent rounds, including the current round, retained and shown in carousel history during the current combat. Range: 1–10."
+        },
+        "ImageSource": {
+          "Name": "Carousel image",
+          "Hint": "Choose whether each combatant uses the Actor portrait or Token image.",
+          "Portrait": "Portrait",
+          "Token": "Token"
+        },
+        "PortraitSize": {
+          "Name": "Portrait size",
+          "Hint": "Base portrait size in percent. The result is additionally scaled by each user’s Foundry interface scale."
+        },
+        "CurrentScale": {
+          "Name": "Current-turn portrait scale",
+          "Hint": "Size multiplier for the combatant whose turn is currently active."
+        },
+        "CurrentBackdropColor": {
+          "Name": "Current combatant highlight",
+          "Hint": "Color of the outer outline and glow around the portrait of the combatant whose turn is active. The color is applied only to the current combatant."
+        },
+        "ParticipantHighlightColor": {
+          "Name": "Combatant highlight color",
+          "Hint": "Portrait highlight color used on hover and retained after left-clicking a combatant in the carousel."
+        },
+        "InitiativePermissionLevel": {
+          "Name": "Minimum permission level",
+          "Hint": "Minimum Actor permission level required for a player to see numeric carousel indicator values.",
+          "None": "None",
+          "Limited": "Limited",
+          "Observer": "Observer",
+          "Owner": "Owner"
+        },
+        "CameraFollowGM": {
+          "Name": "Camera follows new combatant for GM",
+          "Hint": "When the combat turn changes, move the GM camera to the new active combatant token."
+        },
+        "CameraFollowPlayers": {
+          "Name": "Camera follows new combatant for players",
+          "Hint": "When the combat turn changes, move player cameras to the new active combatant token."
+        },
+        "CameraAvoidHiddenPlayers": {
+          "Name": "Do not move player camera to hidden combatants",
+          "Hint": "When player camera following is enabled, do not pan to a combatant whose Token is not visible to that player."
+        },
+        "PlayerVisibilityMode": {
+          "Name": "Player combatant visibility",
+          "Hint": "Controls which combatants are withheld from player carousels until that combatant reaches its first initiative turn.",
+          "NpcUntilTurn": "Hide NPC combatants until their initiative turn",
+          "UnseenUntilTurn": "Hide combatants the player cannot see until their initiative turn",
+          "ShowAll": "Do not hide combatants from players"
+        },
+        "SkipDefeated": {
+          "Name": "Skip defeated combatants (0 HP)",
+          "Hint": "When combat advances to a combatant whose current HP is 0 or lower, automatically continue to the next combatant with positive HP. Carousel turn/round controls use the same rule."
+        },
+        "ShowIndicatorValues": {
+          "Name": "Show indicator values",
+          "Hint": "Shows carousel numeric indicator values (initiative, current HP, temporary HP, and AC) to players when they have at least the selected permission level for the corresponding Actor. The GM is not restricted."
+        },
+        "HideNpcUntilTurn": {
+          "Name": "Hide NPCs until their initiative",
+          "Hint": "Hides NPC portraits from player carousels until that NPC reaches its first turn. Player characters are not hidden by this setting."
+        },
+        "HideUnseenUntilTurn": {
+          "Name": "Hide unseen participants until their initiative",
+          "Hint": "Until their first turn, hides participants whose Token is not visible to that player. This works independently from the NPC hiding setting."
+        },
+        "TimerGroup": "Turn timer and notifications",
+        "TurnTimerEnabled": {
+          "Name": "Enable turn timer",
+          "Hint": "Shows the current-turn timer and automatically advances combat when it expires. When disabled, no timer is created and no time-based automatic turn advance occurs; turn notifications continue to work independently."
+        },
+        "TurnTimerSeconds": {
+          "Name": "Turn timer value",
+          "Hint": "Initial turn timer value in seconds. A value of 0 also disables the countdown even when Enable turn timer is checked."
+        },
+        "TurnTimerSize": {
+          "Name": "Timer size",
+          "Hint": "Diameter of the timer double ring. The result is additionally scaled by each user’s Foundry interface scale."
+        },
+        "TurnTimerColor": {
+          "Name": "Timer color",
+          "Hint": "Color of the outer and inner timer rings."
+        },
+        "TurnTimerFontColor": {
+          "Name": "Timer font color",
+          "Hint": "Color of the numeric timer value."
+        },
+        "TurnTimerFontSize": {
+          "Name": "Timer font size",
+          "Hint": "Size of the numeric timer value. It is additionally scaled by the user interface scale."
+        },
+        "TurnNotificationPermissionLevel": {
+          "Name": "Current/next turn notification permission level",
+          "Hint": "A player always receives notifications for the character assigned to their user profile. In addition, notifications are shown for Actors on which the player has at least the selected permission level. The GM does not receive notifications merely because of Actor permissions; a character explicitly assigned to the GM profile still qualifies."
+        },
+        "TurnStartText": {
+          "Name": "Turn-start notification text",
+          "Hint": "Text of the current-turn notice shown to eligible players. Line breaks are preserved. If the user is the designated controller of the active timer, the check button starts it; otherwise the button closes the notice."
+        },
+        "TurnNotificationAlignment": {
+          "Name": "Notification line alignment",
+          "Hint": "Text alignment for multi-line current-turn and next-turn notifications.",
+          "Left": "Left",
+          "Center": "Center",
+          "Right": "Right"
+        },
+        "NextTurnText": {
+          "Name": "Next-turn notification text",
+          "Hint": "Text of the brief notice shown when an eligible player's assigned character or an Actor meeting the permission threshold is next. With the timer enabled it appears after the current timer starts; with the timer disabled it appears when the current turn begins. Line breaks are preserved."
+        }
+      },
+      "TargetingMenu": {
+        "Name": "Targeting",
+        "Label": "Configure",
+        "Hint": "Settings for target selection and target-indicator presentation.",
+        "Saved": "Targeting settings saved."
+      },
+      "TargetIndicatorImage": {
+        "Name": "Target indicator image",
+        "Hint": "Image used by Dio Combat HUD in place of the current user’s standard target arrows. The default file is stored under the module assets/target/ directory."
+      },
+      "TargetIndicatorColor": {
+        "Name": "Target indicator color",
+        "Hint": "Tint applied to the target indicator image. White or monochrome images produce the most predictable result."
+      },
+      "CurrentTurnIndicatorImage": {
+        "Name": "Current turn indicator",
+        "Hint": "Image displayed on the token whose combat turn is currently active. The default file is stored under the module assets/turn/ directory."
+      },
+      "CurrentTurnIndicatorColor": {
+        "Name": "Current turn indicator color",
+        "Hint": "Tint applied to the current-turn indicator image. White or monochrome images produce the most predictable result."
+      },
+      "NextTurnIndicatorImage": {
+        "Name": "Next turn indicator",
+        "Hint": "Image displayed on the token whose combat turn is next. The default file is stored under the module assets/turn/ directory."
+      },
+      "NextTurnIndicatorColor": {
+        "Name": "Next turn indicator color",
+        "Hint": "Tint applied to the next-turn indicator image. White or monochrome images produce the most predictable result."
+      }
+    },
+    "Action": {
+      "Main": "Actions",
+      "Bonus": "Bonus",
+      "Reaction": "Reactions",
+      "Special": "Special"
+    },
+    "Roll": {
+      "Abilities": "Abilities",
+      "Skills": "Skills",
+      "Tools": "Tools",
+      "Check": "Check",
+      "Save": "Save",
+      "Title": "Rolls",
+      "AbilitiesTooltip": "Abilities / Saving Throws",
+      "SkillsTools": "Skills / Tools"
+    },
+    "Initiative": "Initiative",
+    "DeathSave": "Roll death save",
+    "HP": "HP",
+    "AC": "AC",
+    "SP": "SP",
+    "SpellSlots": "Spell slots",
+    "MainHand": "Main hand",
+    "OffHand": "Off hand",
+    "Empty": "Empty",
+    "Blocked": "Occupied by a two-handed weapon",
+    "Actions": "Actions",
+    "Spells": "Spells",
+    "Items": "Items",
+    "Resources": "Special resources",
+    "Add": "Add",
+    "Configure": "Configure",
+    "NoCandidates": "No matching entries",
+    "Cantrips": "Cantrips",
+    "OwnerOnly": "Any actor owner can configure the HUD.",
+    "Unavailable": "Action unavailable",
+    "Error": "The action could not be completed. Details were logged to the console.",
+    "Level": "level",
+    "TotalLevel": "Level {level}",
+    "Race": "race",
+    "Equipment": "Equipment",
+    "SpellLevel": "Spell level",
+    "NextSpellLevel": "Next spell level",
+    "NoToolProficiencies": "No tool proficiencies",
+    "ToolRollUnavailable": "No system roll or matching tool item is available for this proficiency.",
+    "Activation": "Activation",
+    "Range": "Range",
+    "Target": "Target",
+    "Duration": "Duration",
+    "ToHit": "To hit",
+    "Damage": "Damage",
+    "Movement": "Movement speeds",
+    "Exhaustion": {
+      "Title": "Exhaustion",
+      "ModernRolls": "Penalty to d20 tests: −{penalty}.",
+      "ModernSpeed": "Speed is reduced by {penalty} feet.",
+      "Death": "The character dies at the maximum exhaustion level.",
+      "Legacy1": "1: disadvantage on ability checks.",
+      "Legacy2": "2: speed is halved.",
+      "Legacy3": "3: disadvantage on attacks and saving throws.",
+      "Legacy4": "4: hit point maximum is halved.",
+      "Legacy5": "5: speed becomes 0.",
+      "Legacy6": "6: death."
+    },
+    "Information": "Information",
+    "NoDescription": "No description is available.",
+    "Unarmed": {
+      "Main": "Unarmed Strike",
+      "Offhand": "Offhand Unarmed Strike"
+    },
+    "Ambidextrous": {
+      "Name": "Ambidextrous",
+      "Hint": "Add the positive ability modifier to damage when attacking with the offhand weapon. Without this option, normal offhand damage rules apply."
+    },
+    "ActivationTypes": {
+      "Action": "Action",
+      "Bonus": "Bonus Action",
+      "Reaction": "Reaction",
+      "Special": "Special"
+    },
+    "StatAdjust": {
+      "Zero": "Set to zero",
+      "Down": "Decrease",
+      "Amount": "Adjustment amount",
+      "Up": "Increase",
+      "Full": "Restore to full",
+      "TempDown": "Decrease temporary HP",
+      "TempZero": "Clear temporary HP",
+      "TempUp": "Increase temporary HP"
+    },
+    "MovementUndo": "Undo movement",
+    "TempHP": "Temporary HP",
+    "Status": {
+      "Title": "Statuses",
+      "LeftApply": "Left click: apply",
+      "RightRemove": "Right click: remove",
+      "Empty": "No statuses available",
+      "ShiftDuration": "Shift+Left Click: set duration",
+      "Duration": {
+        "Value": "Duration",
+        "Unit": "Time unit",
+        "Apply": "Apply with duration",
+        "Seconds": "second",
+        "Turns": "turn",
+        "Minutes": "minute",
+        "Hours": "hour",
+        "Days": "day",
+        "Months": "month",
+        "Years": "year",
+        "Rounds": "round"
+      }
+    },
+    "Close": "Close",
+    "InspirationCounter": {
+      "Tooltip": "Inspiration: {value}. Left click: spend 1; right click: adjust.",
+      "Increase": "Add 1 Inspiration",
+      "Decrease": "Remove 1 Inspiration",
+      "Empty": "No Inspiration points are available.",
+      "EffectMissing": "The “Inspiration” status effect was not found among configured statuses. The counter was not changed.",
+      "EffectAlreadyActive": "The “Inspiration” status effect is already active. The counter was not changed.",
+      "Label": "Inspiration"
+    },
+    "MultiToken": {
+      "ReturnGroup": "Return to group"
+    },
+    "ActorPicker": {
+      "Open": "Choose actor",
+      "Empty": "No available actors",
+      "GroupRequiresTokens": "Creating a group requires controllable tokens on the current scene: {names}"
+    },
+    "TokenHud": {
+      "Elevation": {
+        "Label": "Elevation",
+        "Increase": "Increase elevation by the entered amount",
+        "Decrease": "Decrease elevation by the entered amount",
+        "Amount": "Elevation adjustment amount"
+      },
+      "SkillRoll": "Roll: {skill}"
+    },
+    "IdentityTooltip": {
+      "Alignment": "Alignment",
+      "Height": "Height",
+      "Weight": "Weight",
+      "Carrying": "Carrying Capacity",
+      "PushPull": "Push/Drag",
+      "LongJump": "Long Jump",
+      "HighJump": "High Jump",
+      "Running": "running start"
+    },
+    "TargetConfirmation": {
+      "Title": "Target Confirmation",
+      "Controls": "Target confirmation controls",
+      "Roll": "Roll",
+      "Cancel": "Cancel",
+      "Clear": "Clear all targets",
+      "Undo": "Undo the last target or filter change",
+      "Targets": "Targets",
+      "SelectTargets": "Select a target on the scene",
+      "PlaceArea": "Confirm the action, then place its area on the scene",
+      "TooManyTargets": "Too many targets",
+      "OutOfRange": "The placement point is outside the activity range.",
+      "PlacementHint": "Out of range · choose a point inside the circle",
+      "FilterGroup": "Target filters",
+      "FilterAll": "All targets",
+      "FilterAllies": "Allies only",
+      "FilterEnemies": "Enemies only",
+      "IncludeUnconscious": "Unconscious targets",
+      "WrapsCorners": "Wraps around corners"
+    },
+    "EquipmentMenu": {
+      "Equip": "Equip",
+      "Unequip": "Unequip",
+      "Attune": "Attune",
+      "Unattune": "Unattune",
+      "Empty": "No equippable items"
+    },
+    "Money": {
+      "Title": "Money",
+      "Modifiers": "Money adjustment",
+      "Add": "Add the entered amount",
+      "Subtract": "Subtract the entered amount",
+      "Insufficient": "Not enough money to subtract the entered amount.",
+      "Reset": "Reset modifier values",
+      "Consolidate": "Consolidate into larger denominations",
+      "Wallet": "Wallet",
+      "WalletUnassigned": "No wallet assigned",
+      "SetWallet": "Assign container as wallet",
+      "UnsetWallet": "Unassign container as wallet"
+    },
+    "RegionLifecycle": {
+      "MaintenancePrefix": "Maintenance",
+      "MaintenanceFallback": "spell area",
+      "MaintenanceDescription": "Service effect tracking the spell duration. Linked areas exist while this effect remains active."
+    },
+    "Cast": {
+      "Prefix": "Cast",
+      "ConcentrationUnavailable": "Cannot start casting: native DnD5e concentration is unavailable for this actor.",
+      "ActivityUnavailable": "Casting finished, but its original activity is no longer available.",
+      "Failed": "Unable to finish casting.",
+      "DelayedCreation": "Summon placement, areas, and other action results are available only after the long cast finishes."
+    },
+    "CombatCarousel": {
+      "AriaLabel": "Combatant carousel",
+      "Round": "Round {round}",
+      "InitiativeShort": "initiative",
+      "RollInitiative": "Roll initiative",
+      "InitiativeRemoteHint": "Shift+LMB: open the initiative dialog for the active owner.",
+      "StartCombat": "Start combat",
+      "PreviousTurn": "Previous combatant",
+      "NextTurn": "Next combatant",
+      "PreviousRound": "Go to the start of the current or previous round",
+      "NextRound": "Go to the start of the next round",
+      "EndCombat": "End combat and clear combatants",
+      "EditInitiative": "Edit initiative",
+      "EditHP": "Edit current HP",
+      "EditTempHP": "Edit temporary HP",
+      "RemoveFromCombat": "Remove from combat",
+      "RerollInitiative": "Reroll initiative",
+      "TurnStartDefault": "Your turn",
+      "NextTurnDefault": "You are next",
+      "StartTurnTimer": "Start turn timer",
+      "TurnTimer": "Turn timer",
+      "EndTurn": "End turn",
+      "ActionEconomy": {
+        "Action": "Action",
+        "Bonus": "Bonus action",
+        "Reaction": "Reaction",
+        "Available": "available",
+        "Spent": "spent"
+      }
+    },
+    "AttackKind": {
+      "Label": "Attack kind",
+      "Action": "Action",
+      "Bonus": "Bonus action",
+      "Hint": "The HUD slot sets only the initial choice, which can be changed before rolling. Action uses normal damage. Bonus Action uses offhand damage: an automatically added positive ability modifier is omitted unless a feature permits it."
+    },
+    "Transform": {
+      "Title": "Transformation approval",
+      "Form": "Form",
+      "Apply": "Transform",
+      "Cancel": "Decline",
+      "Preparing": "Waiting for the use to finish",
+      "Pending": "Waiting for GM approval",
+      "Processing": "Applying",
+      "Applied": "Transformation applied",
+      "Cancelled": "Transformation declined or cancelled",
+      "Failed": "Transformation did not fully complete",
+      "Revert": "Revert transformation",
+      "Reverted": "Transformation reverted",
+      "NoTargets": "No transformation targets were selected.",
+      "NoForm": "The selected transformation form is unavailable.",
+      "NoMessage": "A usage chat card is required for transformation approval.",
+      "NoGM": "No active GM. The transformation is waiting for a GM to connect.",
+      "OtherGM": "The first active GM handles approval.",
+      "NoConcentration": "This use did not create its concentration. Transformation was not applied.",
+      "Expired": "The use or its concentration has already ended.",
+      "MissingDocument": "The caster, form or transformation activity is no longer available.",
+      "TargetChanged": "The target was deleted or its transformation changed since the use.",
+      "SceneRequired": "Open the linked token’s scene on the active GM client and retry approval.",
+      "RevertFailed": "The system could not revert the transformation.",
+      "TransformFailed": "The system did not return a confirmed transformation.",
+      "Timer": "Transformation maintenance",
+      "SharedForm": "This transformed form is used by other linked tokens. Select all its tokens or revert the shared form first."
+    },
+    "Transition": {
+      "Title": "GM approval",
+      "Apply": "Confirm action",
+      "Cancel": "Cancel request",
+      "pending": "Waiting for GM approval",
+      "processing": "Applying action",
+      "applied": "Applied",
+      "failed": "Failed — review any changes before a new action",
+      "cancelled": "Request cancelled",
+      "summon": "Summon",
+      "enchant": "Enchant item",
+      "effects": "Apply effects",
+      "damage": "Apply damage / healing",
+      "area": "Create spell area",
+      "SourcePermission": "The requester must control the source actor and remain connected.",
+      "SourceChanged": "The source activity, message or selected configuration has changed.",
+      "TargetChanged": "A saved target no longer exists or now has a different actor.",
+      "ConcentrationEnded": "The source concentration has ended.",
+      "Unsupported": "This system version does not expose the required operation.",
+      "SceneRequired": "The GM must open the saved summoning scene before confirming.",
+      "NoGM": "No active GM. The request will wait in chat; you can cancel it.",
+      "Multiplier": "Multiplier",
+      "Ignore": "Ignore",
+      "Downgrade": "Downgrade immunity"
+    }
+  },
+  "DIOHUD.AreaElevation": "Elevation"
+}

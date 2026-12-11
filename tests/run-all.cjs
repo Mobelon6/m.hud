@@ -1,0 +1,68 @@
+'use strict';
+
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+
+const root = path.resolve(__dirname, '..');
+const suites = [
+  'transformation-behavior.cjs',
+  'transition-behavior.cjs',
+  'compatibility-504-behavior.cjs',
+  'effect-source-lifecycle.cjs',
+  'hud-opening-behavior.cjs',
+  'multitoken-focus-behavior.cjs',
+  'target-selection-lifecycle.cjs',
+  'spell-points-resource.cjs',
+  'dnd5e-area-compatibility.cjs',
+  'area-preview-targeting.cjs',
+  'area-volume-behavior.cjs',
+  'area-cell-coverage.cjs',
+  'overlay-performance-behavior.cjs',
+  'entry-module-load-behavior.cjs',
+  'dnd5e-summon-import-behavior.cjs',
+  'compatibility-regression.cjs',
+  'settings-regression.cjs',
+  'combat-carousel-regression.cjs',
+  'carousel-sidebar-visibility.cjs',
+  'combat-carousel-turn-control-regression.cjs',
+  'turn-timer-interactions.cjs',
+  'combat-carousel-resources-regression.cjs',
+  'architecture-regression.cjs',
+  'subsystem-boundaries-regression.cjs',
+  'main-hud-regression.cjs',
+  'group-multitoken-regression.cjs',
+  'initiative-combatant-behavior.cjs',
+  'inventory-equipment-regression.cjs',
+  'wallet-container-regression.cjs',
+  'panels-regression.cjs',
+  'container-progressive-slots.cjs',
+  'activity-candidates-behavior.cjs',
+  'hand-area-use-behavior.cjs',
+  'attack-kind-behavior.cjs',
+  'timed-cast-behavior.cjs',
+  'timed-cast-dialog-controls.cjs',
+  'effects-regression.cjs',
+  'time-regions-regression.cjs',
+  'calendar-sync-behavior.cjs',
+  'movement-regression.cjs',
+  'movement-ruler-participants-regression.cjs',
+  'movement-ruler-visual-regression.cjs',
+  'spatial-ui-regression.cjs',
+  'players-hotbar-native-layout-regression.cjs',
+  'native-interface-dock-behavior.cjs',
+  'targeting-regression.cjs',
+  'target-preflight-behavior.cjs',
+  'spell-range-enforcement.cjs',
+  'token-hud-regression.cjs',
+  'alt-token-hud-regression.cjs',
+  'info-cards-behavior.cjs',
+  'info-card-layout-behavior.cjs',
+  'stealthy-regression.cjs',
+  'actor-picker-regression.cjs'
+];
+
+for (const suite of suites) {
+  execFileSync(process.execPath, [path.join(__dirname, suite)], { cwd: root, stdio: 'inherit' });
+}
+
+console.log(`PASS: ${suites.length} consolidated regression suites.`);

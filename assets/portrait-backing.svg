@@ -1,0 +1,162 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="560" viewBox="-60 -60 560 560">
+<!-- Each side fades over 40 HUD pixels: full at -10, half at +10 (movement center), zero at +30. -->
+<defs>
+<linearGradient id="fade0" gradientUnits="userSpaceOnUse" x1="318.13553002" y1="40.59795894" x2="297.95482333" y2="75.13401369">
+<stop offset="0.00" stop-color="black" stop-opacity="0.000000"/>
+<stop offset="0.05" stop-color="black" stop-opacity="0.007250"/>
+<stop offset="0.10" stop-color="black" stop-opacity="0.028000"/>
+<stop offset="0.15" stop-color="black" stop-opacity="0.060750"/>
+<stop offset="0.20" stop-color="black" stop-opacity="0.104000"/>
+<stop offset="0.25" stop-color="black" stop-opacity="0.156250"/>
+<stop offset="0.30" stop-color="black" stop-opacity="0.216000"/>
+<stop offset="0.35" stop-color="black" stop-opacity="0.281750"/>
+<stop offset="0.40" stop-color="black" stop-opacity="0.352000"/>
+<stop offset="0.45" stop-color="black" stop-opacity="0.425250"/>
+<stop offset="0.50" stop-color="black" stop-opacity="0.500000"/>
+<stop offset="0.55" stop-color="black" stop-opacity="0.574750"/>
+<stop offset="0.60" stop-color="black" stop-opacity="0.648000"/>
+<stop offset="0.65" stop-color="black" stop-opacity="0.718250"/>
+<stop offset="0.70" stop-color="black" stop-opacity="0.784000"/>
+<stop offset="0.75" stop-color="black" stop-opacity="0.843750"/>
+<stop offset="0.80" stop-color="black" stop-opacity="0.896000"/>
+<stop offset="0.85" stop-color="black" stop-opacity="0.939250"/>
+<stop offset="0.90" stop-color="black" stop-opacity="0.972000"/>
+<stop offset="0.95" stop-color="black" stop-opacity="0.992750"/>
+<stop offset="1.00" stop-color="black" stop-opacity="1.000000"/>
+</linearGradient>
+<mask id="side0" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="-60" y="-60" width="560" height="560" style="mask-type:alpha"><rect x="-60" y="-60" width="560" height="560" fill="url(#fade0)"/></mask>
+<linearGradient id="fade1" gradientUnits="userSpaceOnUse" x1="416.00000000" y1="220.00000000" x2="376.00000000" y2="220.00000000">
+<stop offset="0.00" stop-color="black" stop-opacity="0.000000"/>
+<stop offset="0.05" stop-color="black" stop-opacity="0.007250"/>
+<stop offset="0.10" stop-color="black" stop-opacity="0.028000"/>
+<stop offset="0.15" stop-color="black" stop-opacity="0.060750"/>
+<stop offset="0.20" stop-color="black" stop-opacity="0.104000"/>
+<stop offset="0.25" stop-color="black" stop-opacity="0.156250"/>
+<stop offset="0.30" stop-color="black" stop-opacity="0.216000"/>
+<stop offset="0.35" stop-color="black" stop-opacity="0.281750"/>
+<stop offset="0.40" stop-color="black" stop-opacity="0.352000"/>
+<stop offset="0.45" stop-color="black" stop-opacity="0.425250"/>
+<stop offset="0.50" stop-color="black" stop-opacity="0.500000"/>
+<stop offset="0.55" stop-color="black" stop-opacity="0.574750"/>
+<stop offset="0.60" stop-color="black" stop-opacity="0.648000"/>
+<stop offset="0.65" stop-color="black" stop-opacity="0.718250"/>
+<stop offset="0.70" stop-color="black" stop-opacity="0.784000"/>
+<stop offset="0.75" stop-color="black" stop-opacity="0.843750"/>
+<stop offset="0.80" stop-color="black" stop-opacity="0.896000"/>
+<stop offset="0.85" stop-color="black" stop-opacity="0.939250"/>
+<stop offset="0.90" stop-color="black" stop-opacity="0.972000"/>
+<stop offset="0.95" stop-color="black" stop-opacity="0.992750"/>
+<stop offset="1.00" stop-color="black" stop-opacity="1.000000"/>
+</linearGradient>
+<mask id="side1" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="-60" y="-60" width="560" height="560" style="mask-type:alpha"><rect x="-60" y="-60" width="560" height="560" fill="url(#fade1)"/></mask>
+<linearGradient id="fade2" gradientUnits="userSpaceOnUse" x1="318.13553002" y1="399.40204106" x2="297.95482333" y2="364.86598631">
+<stop offset="0.00" stop-color="black" stop-opacity="0.000000"/>
+<stop offset="0.05" stop-color="black" stop-opacity="0.007250"/>
+<stop offset="0.10" stop-color="black" stop-opacity="0.028000"/>
+<stop offset="0.15" stop-color="black" stop-opacity="0.060750"/>
+<stop offset="0.20" stop-color="black" stop-opacity="0.104000"/>
+<stop offset="0.25" stop-color="black" stop-opacity="0.156250"/>
+<stop offset="0.30" stop-color="black" stop-opacity="0.216000"/>
+<stop offset="0.35" stop-color="black" stop-opacity="0.281750"/>
+<stop offset="0.40" stop-color="black" stop-opacity="0.352000"/>
+<stop offset="0.45" stop-color="black" stop-opacity="0.425250"/>
+<stop offset="0.50" stop-color="black" stop-opacity="0.500000"/>
+<stop offset="0.55" stop-color="black" stop-opacity="0.574750"/>
+<stop offset="0.60" stop-color="black" stop-opacity="0.648000"/>
+<stop offset="0.65" stop-color="black" stop-opacity="0.718250"/>
+<stop offset="0.70" stop-color="black" stop-opacity="0.784000"/>
+<stop offset="0.75" stop-color="black" stop-opacity="0.843750"/>
+<stop offset="0.80" stop-color="black" stop-opacity="0.896000"/>
+<stop offset="0.85" stop-color="black" stop-opacity="0.939250"/>
+<stop offset="0.90" stop-color="black" stop-opacity="0.972000"/>
+<stop offset="0.95" stop-color="black" stop-opacity="0.992750"/>
+<stop offset="1.00" stop-color="black" stop-opacity="1.000000"/>
+</linearGradient>
+<mask id="side2" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="-60" y="-60" width="560" height="560" style="mask-type:alpha"><rect x="-60" y="-60" width="560" height="560" fill="url(#fade2)"/></mask>
+<linearGradient id="fade3" gradientUnits="userSpaceOnUse" x1="121.86446998" y1="399.40204106" x2="142.04517667" y2="364.86598631">
+<stop offset="0.00" stop-color="black" stop-opacity="0.000000"/>
+<stop offset="0.05" stop-color="black" stop-opacity="0.007250"/>
+<stop offset="0.10" stop-color="black" stop-opacity="0.028000"/>
+<stop offset="0.15" stop-color="black" stop-opacity="0.060750"/>
+<stop offset="0.20" stop-color="black" stop-opacity="0.104000"/>
+<stop offset="0.25" stop-color="black" stop-opacity="0.156250"/>
+<stop offset="0.30" stop-color="black" stop-opacity="0.216000"/>
+<stop offset="0.35" stop-color="black" stop-opacity="0.281750"/>
+<stop offset="0.40" stop-color="black" stop-opacity="0.352000"/>
+<stop offset="0.45" stop-color="black" stop-opacity="0.425250"/>
+<stop offset="0.50" stop-color="black" stop-opacity="0.500000"/>
+<stop offset="0.55" stop-color="black" stop-opacity="0.574750"/>
+<stop offset="0.60" stop-color="black" stop-opacity="0.648000"/>
+<stop offset="0.65" stop-color="black" stop-opacity="0.718250"/>
+<stop offset="0.70" stop-color="black" stop-opacity="0.784000"/>
+<stop offset="0.75" stop-color="black" stop-opacity="0.843750"/>
+<stop offset="0.80" stop-color="black" stop-opacity="0.896000"/>
+<stop offset="0.85" stop-color="black" stop-opacity="0.939250"/>
+<stop offset="0.90" stop-color="black" stop-opacity="0.972000"/>
+<stop offset="0.95" stop-color="black" stop-opacity="0.992750"/>
+<stop offset="1.00" stop-color="black" stop-opacity="1.000000"/>
+</linearGradient>
+<mask id="side3" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="-60" y="-60" width="560" height="560" style="mask-type:alpha"><rect x="-60" y="-60" width="560" height="560" fill="url(#fade3)"/></mask>
+<linearGradient id="fade4" gradientUnits="userSpaceOnUse" x1="24.00000000" y1="220.00000000" x2="64.00000000" y2="220.00000000">
+<stop offset="0.00" stop-color="black" stop-opacity="0.000000"/>
+<stop offset="0.05" stop-color="black" stop-opacity="0.007250"/>
+<stop offset="0.10" stop-color="black" stop-opacity="0.028000"/>
+<stop offset="0.15" stop-color="black" stop-opacity="0.060750"/>
+<stop offset="0.20" stop-color="black" stop-opacity="0.104000"/>
+<stop offset="0.25" stop-color="black" stop-opacity="0.156250"/>
+<stop offset="0.30" stop-color="black" stop-opacity="0.216000"/>
+<stop offset="0.35" stop-color="black" stop-opacity="0.281750"/>
+<stop offset="0.40" stop-color="black" stop-opacity="0.352000"/>
+<stop offset="0.45" stop-color="black" stop-opacity="0.425250"/>
+<stop offset="0.50" stop-color="black" stop-opacity="0.500000"/>
+<stop offset="0.55" stop-color="black" stop-opacity="0.574750"/>
+<stop offset="0.60" stop-color="black" stop-opacity="0.648000"/>
+<stop offset="0.65" stop-color="black" stop-opacity="0.718250"/>
+<stop offset="0.70" stop-color="black" stop-opacity="0.784000"/>
+<stop offset="0.75" stop-color="black" stop-opacity="0.843750"/>
+<stop offset="0.80" stop-color="black" stop-opacity="0.896000"/>
+<stop offset="0.85" stop-color="black" stop-opacity="0.939250"/>
+<stop offset="0.90" stop-color="black" stop-opacity="0.972000"/>
+<stop offset="0.95" stop-color="black" stop-opacity="0.992750"/>
+<stop offset="1.00" stop-color="black" stop-opacity="1.000000"/>
+</linearGradient>
+<mask id="side4" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="-60" y="-60" width="560" height="560" style="mask-type:alpha"><rect x="-60" y="-60" width="560" height="560" fill="url(#fade4)"/></mask>
+<linearGradient id="fade5" gradientUnits="userSpaceOnUse" x1="121.86446998" y1="40.59795894" x2="142.04517667" y2="75.13401369">
+<stop offset="0.00" stop-color="black" stop-opacity="0.000000"/>
+<stop offset="0.05" stop-color="black" stop-opacity="0.007250"/>
+<stop offset="0.10" stop-color="black" stop-opacity="0.028000"/>
+<stop offset="0.15" stop-color="black" stop-opacity="0.060750"/>
+<stop offset="0.20" stop-color="black" stop-opacity="0.104000"/>
+<stop offset="0.25" stop-color="black" stop-opacity="0.156250"/>
+<stop offset="0.30" stop-color="black" stop-opacity="0.216000"/>
+<stop offset="0.35" stop-color="black" stop-opacity="0.281750"/>
+<stop offset="0.40" stop-color="black" stop-opacity="0.352000"/>
+<stop offset="0.45" stop-color="black" stop-opacity="0.425250"/>
+<stop offset="0.50" stop-color="black" stop-opacity="0.500000"/>
+<stop offset="0.55" stop-color="black" stop-opacity="0.574750"/>
+<stop offset="0.60" stop-color="black" stop-opacity="0.648000"/>
+<stop offset="0.65" stop-color="black" stop-opacity="0.718250"/>
+<stop offset="0.70" stop-color="black" stop-opacity="0.784000"/>
+<stop offset="0.75" stop-color="black" stop-opacity="0.843750"/>
+<stop offset="0.80" stop-color="black" stop-opacity="0.896000"/>
+<stop offset="0.85" stop-color="black" stop-opacity="0.939250"/>
+<stop offset="0.90" stop-color="black" stop-opacity="0.972000"/>
+<stop offset="0.95" stop-color="black" stop-opacity="0.992750"/>
+<stop offset="1.00" stop-color="black" stop-opacity="1.000000"/>
+</linearGradient>
+<mask id="side5" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="-60" y="-60" width="560" height="560" style="mask-type:alpha"><rect x="-60" y="-60" width="560" height="560" fill="url(#fade5)"/></mask>
+</defs>
+<g mask="url(#side0)">
+<g mask="url(#side1)">
+<g mask="url(#side2)">
+<g mask="url(#side3)">
+<g mask="url(#side4)">
+<g mask="url(#side5)">
+<rect x="-60" y="-60" width="560" height="560" fill="black" fill-opacity="1"/>
+</g>
+</g>
+</g>
+</g>
+</g>
+</g>
+</svg>
