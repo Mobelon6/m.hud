@@ -10,6 +10,7 @@ const suites = [
   'transition-connection-behavior.cjs',
   'diagnostics-core-behavior.cjs',
   'diagnostics-client-behavior.cjs',
+  'diagnostics-delivery-behavior.cjs',
   'compatibility-504-behavior.cjs',
   'effect-source-lifecycle.cjs',
   'hud-opening-behavior.cjs',
