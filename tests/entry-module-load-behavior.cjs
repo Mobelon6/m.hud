@@ -5,7 +5,7 @@ const { pathToFileURL } = require('node:url');
 const { spawnSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
-const mainUrl = pathToFileURL(path.join(root, 'scripts', 'main.js')).href;
+const entries = require('../module.json').esmodules.map(file => pathToFileURL(path.join(root, file)).href);
 
 const source = String.raw`
 const callbacks = new Map();
@@ -42,7 +42,10 @@ globalThis.ResizeObserver = class { observe() {} disconnect() {} };
 globalThis.requestAnimationFrame = () => 1;
 globalThis.cancelAnimationFrame = () => {};
 
-await import(${JSON.stringify(mainUrl)});
+const entries = ${JSON.stringify(entries)};
+const { diagnostics } = await import(entries[0]);
+if (!diagnostics?.snapshot().events.some(event => event.event === "diagnostics.bootstrap")) throw new Error("Diagnostics must start independently before HUD");
+for (const url of entries.slice(1)) await import(url);
 for (const fn of callbacks.get('init') ?? []) await fn();
 for (const key of ['autoPlayer', 'keepLast', 'customAltTokenHud']) {
   if (!registrations.some(([moduleId, registered]) => moduleId === 'dio-combat-hud' && registered === key)) throw new Error('Missing init setting: ' + key);
@@ -50,6 +53,9 @@ for (const key of ['autoPlayer', 'keepLast', 'customAltTokenHud']) {
 if (registrations.some(([,key]) => /altTokenHudNonOwner|altTokenHudHealthEstimate/.test(key))) throw new Error('Obsolete card setting registered');
 if (menus.length < 1) throw new Error('Expected Dio settings menus to register during init');
 if (!moduleRecord.api) throw new Error('Expected Dio module API to be installed during init');
+if (!registrations.some(([moduleId, key]) => moduleId === 'dio-combat-hud' && key === 'diagnosticsExtended')) throw new Error('Expected diagnostics setting registration');
+if (!diagnostics.snapshot().events.some(event => event.event === 'foundry.init')) throw new Error('Expected diagnostics init lifecycle event');
+diagnostics.dispose();
 console.log('PASS: entry module imports and completes init registration.');
 `;
 

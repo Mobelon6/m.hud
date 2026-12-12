@@ -21,6 +21,7 @@
     ]
   },
   "esmodules": [
+    "scripts/diagnostics/bootstrap.js",
     "scripts/main.js"
   ],
   "styles": [

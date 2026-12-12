@@ -12,3 +12,5 @@ GitHub Actions Project checks: workflow_dispatch и изменения tools/pro
 Регрессия входа/выхода: tests/transition-connection-behavior.cjs входит в run-all; проверяет отсутствие полных обходов мира и чата при неизменном ответственном GM и восстановление при передаче ответственности. Живой сценарий сравнения 0.2.519/0.2.520 см. PROGRESS.md; счётчики операций не равны измерению времени фриза.
 
 D1: `node tests/diagnostics-core-behavior.cjs` — независимое ядро, 94 утверждения и burst 2000 ошибок/2000 событий; входит в run-all. Фактические результаты и незакрытые части — docs/audit/DIAGNOSTICS-TEST-MATRIX.md. Синтетическая redaction не доказывает приватность транспорта и хранения. Не считать отсутствие runtime-подключения игровой проверкой.
+
+D2: `node tests/diagnostics-client-behavior.cjs` (73 mock assertions), `node tests/entry-module-load-behavior.cjs` (оба manifest entry), D1 и существующие settings/architecture regression — PASS. Новое world setting и bootstrap добавлены в манифест и соответствующие тесты; исторический снимок 95 регистраций 0.2.519 не переписывается. Живая проверка D2 и gate D3 обязательны; см. матрицу.

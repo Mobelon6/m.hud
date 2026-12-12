@@ -38,3 +38,13 @@ Node.js 22.16.0, `node tests/diagnostics-core-behavior.cjs`, 94 утвержде
 | D-16 | PASS unit (локальная часть), mock/live NOT RUN | extendedOnly и метрики включаются/выключаются, агрегаты, предел числа метрик; адресация GM ещё не реализована |
 
 Дополнительно: частичное окружение, сохранность ранних записей, сортировка/лимиты пакетов, изоляция JSON snapshot и client ID. D-06–D-15, D-17–D-19 пока NOT RUN; D-16 не закрыт целиком. D2–D5 и игровой gate обязательны.
+
+## Фактические результаты D2 (12.12.2026)
+Node.js 22.16.0, tests/diagnostics-client-behavior.cjs: PASS 73 assertions, exit 0. tests/entry-module-load-behavior.cjs: PASS (порядок импорта по манифесту в Node mock, init штатного HUD и диагностики); D1: PASS 94 assertions + burst; settings-regression.cjs и architecture-regression.cjs: PASS. Syntax/JSON изменённых файлов проверены. Полный runner/CI, реальный браузер и Foundry не запускались.
+| ID | Статус | Фактический охват |
+|---|---|---|
+| D-02 | PASS mock дополнительно к D1 | Один Error через console+Foundry+browser |
+| D-06 | PASS mock, browser NOT RUN | Повторная установка, receiver/args/return/throw штатного console, сбой collector, рекурсия, teardown с чужой обёрткой |
+| D-07 | PASS mock, live NOT RUN | Запись до init, сохранение при ready, отдельный entry и независимость от ошибки регистрации setting |
+| D-16 | PASS unit/mock, live NOT RUN | off/all/selected, адресация текущему userId, отключение метрик, существующие агрегаты, world setting metadata; GM UI/реальное распространение/права не проверены |
+Остальные статусы D1 без изменений. D-07 live (включая реальное падение основной инициализации), D-17, D-18 live и вся сетевая/файловая часть остаются открытыми. Сравнение счётчиков обходов в mock не является замером производительности в игре.

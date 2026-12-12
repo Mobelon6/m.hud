@@ -1,5 +1,11 @@
 {
   "DIOHUD": {
+    "Diagnostics": {
+      "Extended": {
+        "Name": "Extended diagnostics",
+        "Hint": "Record extra operation context and performance metrics for all or selected users. Basic error collection stays active. Managed by the GM diagnostics interface."
+      }
+    },
     "Settings": {
       "AutoPlayer": {
         "Name": "Automatically show HUD for players",
