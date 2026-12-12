@@ -917,8 +917,17 @@ export function createTransitionCompatibility({ moduleId, refreshHud = () => {} 
     Hooks.on("updateActor", actor => { forgetActor(actor.uuid); indexActor(actor); });
     Hooks.on("deleteActor", actor => forgetActor(actor.uuid));
     Hooks.on("canvasReady", () => { void serial(restore); });
+    // Connection changes only affect restoration when the designated GM changes.
+    // Normal player joins/leaves must not materialize Actors on every scene or
+    // scan chat history. Actor/effect hooks and canvasReady still handle changes.
+    let lastActiveGMId = activeGM()?.id ?? null;
     Hooks.on("userConnected", () => {
-      void serial(restore);
+      const nextActiveGMId = activeGM()?.id ?? null;
+      if (nextActiveGMId === lastActiveGMId) return;
+      lastActiveGMId = nextActiveGMId;
+      if (!game.user?.isGM) return;
+      if (responsible()) void serial(restore);
+      // Only a GM handover changes the approval permissions of existing cards.
       for (const card of list(game.messages)) {
         if (flag(card, ACTION)?.state === "pending" || flag(card, REQUEST)?.state === "pending") void ui.chat?.updateMessage?.(card);
       }

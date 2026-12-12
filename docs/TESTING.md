@@ -8,3 +8,5 @@ Python 3.10+ и Node.js 22. `python tools/project.py check`: JSON/manifest paths
 GitHub Actions Project checks: workflow_dispatch и изменения tools/project.py / workflow, не полная CI после каждой мелочи. Параметр package формирует проверенный артефакт; verify_baseline только до изменения исходников. При наличии результатов CI сохранять их ссылки в журнале. Локальная исходная проверка записана в docs/audit/BASELINE.md.
 
 Диагностика: отдельная матрица [D-01–D-19](audit/DIAGNOSTICS-TEST-MATRIX.md), включая сырой сетевой payload, прямое чтение файлов, смену GM, отказы и производительность. Проверка приватности только синтетическими маркерами в тестовом окружении. [Первый CI](https://github.com/Mobelon6/m.hud/actions/runs/48831842989) на cfe0bdd — check success, verify-baseline/package skipped.
+
+Регрессия входа/выхода: tests/transition-connection-behavior.cjs входит в run-all; проверяет отсутствие полных обходов мира и чата при неизменном ответственном GM и восстановление при передаче ответственности. Живой сценарий сравнения 0.2.519/0.2.520 см. PROGRESS.md; счётчики операций не равны измерению времени фриза.
