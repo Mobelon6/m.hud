@@ -8,6 +8,7 @@ const suites = [
   'transformation-behavior.cjs',
   'transition-behavior.cjs',
   'transition-connection-behavior.cjs',
+  'diagnostics-core-behavior.cjs',
   'compatibility-504-behavior.cjs',
   'effect-source-lifecycle.cjs',
   'hud-opening-behavior.cjs',

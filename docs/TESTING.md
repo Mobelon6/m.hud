@@ -10,3 +10,5 @@ GitHub Actions Project checks: workflow_dispatch и изменения tools/pro
 Диагностика: отдельная матрица [D-01–D-19](audit/DIAGNOSTICS-TEST-MATRIX.md), включая сырой сетевой payload, прямое чтение файлов, смену GM, отказы и производительность. Проверка приватности только синтетическими маркерами в тестовом окружении. [Первый CI](https://github.com/Mobelon6/m.hud/actions/runs/48831842989) на cfe0bdd — check success, verify-baseline/package skipped.
 
 Регрессия входа/выхода: tests/transition-connection-behavior.cjs входит в run-all; проверяет отсутствие полных обходов мира и чата при неизменном ответственном GM и восстановление при передаче ответственности. Живой сценарий сравнения 0.2.519/0.2.520 см. PROGRESS.md; счётчики операций не равны измерению времени фриза.
+
+D1: `node tests/diagnostics-core-behavior.cjs` — независимое ядро, 94 утверждения и burst 2000 ошибок/2000 событий; входит в run-all. Фактические результаты и незакрытые части — docs/audit/DIAGNOSTICS-TEST-MATRIX.md. Синтетическая redaction не доказывает приватность транспорта и хранения. Не считать отсутствие runtime-подключения игровой проверкой.
