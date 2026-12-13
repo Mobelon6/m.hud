@@ -20,3 +20,5 @@ D3a: `node tests/diagnostics-delivery-behavior.cjs` зарегистрирова
 D3b: tests/diagnostics-probes-behavior.cjs (33 V8 mock assertions на сервисе) добавлен в run-all; CJS/Node wrapper, actual Foundry/GUI и D3a integration ещё не выполнены. Живой сценарий с GM и двумя игроками: docs/audit/DIAGNOSTICS-PROBES.md. Не использовать реальные отчёты в пробах.
 
 D4a: tests/diagnostics-local-report-behavior.cjs и tests/diagnostics-local-panel-behavior.cjs входят в run-all (61 suite). Прямой V8: 31 + 30 assertions, actual D1 snapshot→D3a encode PASS; CJS/Node wrapper и UTF-8/реальный ZIP decoder ещё не запускались. UI проверялся моделью DOM/Foundry, не настоящим браузером. Следующий D5a — полный runner, проверки/исправления, тестовая сборка; D3/D4b не закрывать.
+
+D5a: package теперь вызывается при push изменений module.json/tools/project.py/check.yml, workflow_dispatch остаётся. check дополнительно декодирует диагностический ZIP через Python zipfile (CRC/UTF-8/5 JSON и содержимое), entry mock проверяет два меню и synthetic query handler. Результат CI фиксируется после фактического завершения.

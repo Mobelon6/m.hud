@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/check.yml'
       - 'tools/project.py'
+      - 'module.json'
   workflow_dispatch:
     inputs:
       verify_baseline:
@@ -32,13 +33,13 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.verify_baseline
         run: python tools/project.py verify-baseline
       - name: Validate source and regression suites
-        if: github.event_name != 'workflow_dispatch' || !inputs.package
+        if: github.event_name == 'workflow_dispatch' && !inputs.package
         run: python tools/project.py check
       - name: Validate and create installation ZIP
-        if: github.event_name == 'workflow_dispatch' && inputs.package
+        if: github.event_name == 'push' || inputs.package
         run: python tools/project.py package
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' && inputs.package
+        if: github.event_name == 'push' || inputs.package
         with:
           name: dio-combat-hud
           path: dist/*.zip

@@ -28,7 +28,7 @@ globalThis.game = {
   system: { id: 'dnd5e' },
   user: {}, users: []
 };
-globalThis.CONFIG = { ActiveEffect: {}, DND5E: { characterFlags: {} } };
+globalThis.CONFIG = { queries: {}, ActiveEffect: {}, DND5E: { characterFlags: {} } };
 globalThis.CONST = {};
 globalThis.canvas = {};
 globalThis.ui = { notifications: {} };
@@ -51,6 +51,10 @@ for (const key of ['autoPlayer', 'keepLast', 'customAltTokenHud']) {
   if (!registrations.some(([moduleId, registered]) => moduleId === 'dio-combat-hud' && registered === key)) throw new Error('Missing init setting: ' + key);
 }
 if (registrations.some(([,key]) => /altTokenHudNonOwner|altTokenHudHealthEstimate/.test(key))) throw new Error('Obsolete card setting registered');
+for (const key of ['diagnosticsProbeMenu', 'diagnosticsLocalMenu']) {
+  if (!menus.some(([moduleId, registered]) => moduleId === 'dio-combat-hud' && registered === key)) throw new Error('Missing diagnostic menu: ' + key);
+}
+if (typeof CONFIG.queries['dio-combat-hud.diagnosticProbe'] !== 'function') throw new Error('Missing synthetic query handler');
 if (menus.length < 1) throw new Error('Expected Dio settings menus to register during init');
 if (!moduleRecord.api) throw new Error('Expected Dio module API to be installed during init');
 if (!registrations.some(([moduleId, key]) => moduleId === 'dio-combat-hud' && key === 'diagnosticsExtended')) throw new Error('Expected diagnostics setting registration');

@@ -2,6 +2,7 @@
 """Dio Combat HUD: exact baseline import and repeatable local checks (stdlib only)."""
 import argparse
 import hashlib
+import io
 import json
 from pathlib import Path, PurePosixPath
 import subprocess
@@ -103,6 +104,40 @@ def import_baseline(root, archive):
     assert_baseline(repo_entries(root))
 
 
+def check_diagnostics_zip(root):
+    # Exercise the actual exporter and core with synthetic data; independently
+    # decode the resulting archive using Python's standard ZIP implementation.
+    if not (root / 'scripts/diagnostics/local-report.js').exists():
+        return
+    source = """
+import { createDiagnosticsCore } from './scripts/diagnostics/core.js';
+import { createLocalReportTools } from './scripts/diagnostics/local-report.js';
+const core = createDiagnosticsCore({ sessionId: 'zip-test', clientId: 'gm-test' });
+core.setIdentity({ worldId: 'test-world', userId: 'test-gm', role: 4 });
+core.setEnvironment({ partial: false, moduleVersion: '0.2.521', foundryVersion: '14.368',
+  systemId: 'dnd5e', systemVersion: '6.0.5', packages: [] });
+core.capture('Кириллица 🎲');
+core.recordEvent('synthetic');
+core.setExtended(true);
+core.measure('test', 12);
+const tools = createLocalReportTools();
+process.stdout.write(tools.zip(tools.reportFiles(core.snapshot()), s => new TextEncoder().encode(s)));
+"""
+    raw = subprocess.check_output(['node', '--input-type=module', '--eval', source], cwd=root)
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        require(archive.testzip() is None, 'Diagnostic ZIP CRC check failed')
+        names = {'manifest.json', 'environment.json', 'errors.json', 'events.json', 'performance.json'}
+        require(len(archive.namelist()) == len(names) and set(archive.namelist()) == names, 'Unexpected diagnostic ZIP entries')
+        data = {name: json.loads(archive.read(name).decode('utf-8')) for name in names}
+        require(data['manifest.json']['coverage'] == 'local-client-only' and
+                data['manifest.json']['otherClientsIncluded'] is False, 'Diagnostic archive coverage incorrect')
+        require(data['errors.json'][0]['error']['message'] == 'Кириллица 🎲', 'Diagnostic ZIP UTF-8 roundtrip failed')
+        require(data['events.json'][0]['event'] == 'synthetic', 'Diagnostic event missing')
+        require(data['performance.json'][0]['totalMs'] == 12, 'Diagnostic performance metric missing')
+        require(data['environment.json']['systemId'] == 'dnd5e', 'Diagnostic environment missing')
+    print('PASS: diagnostic ZIP independently decoded, five JSON files, UTF-8 and CRC', flush=True)
+
+
 def check(root):
     manifest = json.loads((root / 'module.json').read_text(encoding='utf-8'))
     require(manifest.get('id') == 'dio-combat-hud', 'Unexpected module ID')
@@ -121,6 +156,7 @@ def check(root):
         subprocess.run(['node', '--check', str(path)], check=True, cwd=root)
     print(f'PASS: manifest, JSON, JS syntax ({len(scripts)} source + {len(tests)} test files)', flush=True)
     subprocess.run(['node', 'tests/run-all.cjs'], cwd=root, check=True)
+    check_diagnostics_zip(root)
 
 
 def package(root, output):
