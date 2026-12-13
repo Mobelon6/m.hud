@@ -1,6 +1,18 @@
 {
   "DIOHUD": {
     "Diagnostics": {
+      "Probe": {
+        "Name": "Diagnostics — environment probe",
+        "Hint": "Synthetic markers only. Test directed delivery and writing/reading a separate test folder. No real reports are sent. Use a normal player for network testing and a second observer for privacy testing.",
+        "Player": "Active player",
+        "Marker": "Synthetic file UUID (can be entered again after reload)",
+        "Network": "Test delivery",
+        "Write": "Create test file",
+        "Read": "Test player access",
+        "Running": "Running probe…",
+        "Failed": "Probe failed",
+        "Cleanup": "After testing, manually remove only the created dio-diagnostics-probe-UUID folder on the server. Hiding a folder in FilePicker does not prove privacy. No result enables automatic report delivery."
+      },
       "Extended": {
         "Name": "Extended diagnostics",
         "Hint": "Record extra operation context and performance metrics for all or selected users. Basic error collection stays active. Managed by the GM diagnostics interface."

@@ -16,3 +16,5 @@ D1: `node tests/diagnostics-core-behavior.cjs` — независимое ядр
 D2: `node tests/diagnostics-client-behavior.cjs` (73 mock assertions), `node tests/entry-module-load-behavior.cjs` (оба manifest entry), D1 и существующие settings/architecture regression — PASS. Новое world setting и bootstrap добавлены в манифест и соответствующие тесты; исторический снимок 95 регистраций 0.2.519 не переписывается. Живая проверка D2 и gate D3 обязательны; см. матрицу.
 
 D3a: `node tests/diagnostics-delivery-behavior.cjs` зарегистрирован в run-all. 57 утверждений независимого протокола выполнены напрямую в V8, PASS; CJS/Node wrapper и дополнительное интеграционное утверждение на snapshot D1 пока NOT RUN. Не считать mock writeOnce доказательством безопасности или атомарной записи Foundry. Реальные probes и результаты — в матрице D-08–D-14.
+
+D3b: tests/diagnostics-probes-behavior.cjs (33 V8 mock assertions на сервисе) добавлен в run-all; CJS/Node wrapper, actual Foundry/GUI и D3a integration ещё не выполнены. Живой сценарий с GM и двумя игроками: docs/audit/DIAGNOSTICS-PROBES.md. Не использовать реальные отчёты в пробах.

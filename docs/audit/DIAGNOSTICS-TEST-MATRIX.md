@@ -58,3 +58,6 @@ Node.js 22.16.0, tests/diagnostics-client-behavior.cjs: PASS 73 assertions, exit
 | D-10 | PASS mock (протокол) | Нет GM, backoff, reconnect, lost ACK, сериализация/восстановление, смена GM и concurrent flush, раздельные вкладки в snapshot. Постоянное хранилище/два настоящих клиента NOT RUN |
 | D-13 | PASS mock (контракт) | Неподтверждённая запись сохраняет пакет, отказ lease и конфликт, повтор после потерянного ACK |
 D-08/D-11/D-12/D-14/D-15 и живые части D-09/D-10/D-13 не закрыты. Никаких реальных сокетов, файлов, браузерного постоянного хранилища или отправки отчётов в этом блоке. Следующий D3b, безопасные synthetic probes.
+
+## D3b (13.12.2026)
+PASS 33 утверждения V8 mock, createProbeService: проверка sender/schema/UUID, GM-only action, roundtrip, запись/чтение синтетического маркера, различие скрытого browse и доступного GET, отсутствие ложного вывода о приватности при 403. CJS/Node wrapper, probe menu, actual Foundry и browser NOT RUN. D-08/D-11/D-12/D-14 остаются live NOT RUN; D-09/D-13 mock дополнены, без production backend. Протокол живой проверки: [DIAGNOSTICS-PROBES.md](DIAGNOSTICS-PROBES.md).
