@@ -17,4 +17,4 @@ python tools/project.py package
 Оригинальная документация модуля: [gpt/BASELINE-README.md](gpt/BASELINE-README.md). Диагностические отчёты и оригинальные скриншоты игровых миров не публиковать.
 
 
-0.2.522 — исправление ошибки экспорта в настольном Foundry; native save picker и текстовый резерв. Статус проверки см. журнал.
+0.2.522 — исправление ошибки экспорта в настольном Foundry; native save picker и текстовый резерв. [CI №3](https://github.com/Mobelon6/m.hud/actions/runs/49104611938) 62/62 PASS; [актуальный тестовый ZIP внутри артефакта](https://github.com/Mobelon6/m.hud/actions/runs/49104611938/artifacts/16672660263). Реальное сохранение в настольном клиенте требует повторной проверки.
