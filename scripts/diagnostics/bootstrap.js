@@ -9,3 +9,9 @@ globalThis.Hooks?.once("init", () => {
   try { registerDiagnosticProbes(); }
   catch (error) { diagnostics.capture(error, { origin: "explicit", operation: "diagnostics.probeRegistration" }); }
 });
+
+import { registerLocalDiagnostics } from "./local-menu.js";
+globalThis.Hooks?.once("init", () => {
+  try { registerLocalDiagnostics(diagnostics); }
+  catch (error) { diagnostics.capture(error, { origin: "explicit", operation: "diagnostics.localMenuRegistration" }); }
+});

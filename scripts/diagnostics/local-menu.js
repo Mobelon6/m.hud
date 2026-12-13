@@ -1,0 +1,174 @@
+import { createLocalReportTools } from "./local-report.js";
+
+const MODULE = "dio-combat-hud";
+const MODE = "diagnosticsExtended";
+const registered = new WeakMap();
+
+export function registerLocalDiagnostics(diagnostics, host = globalThis) {
+  if (registered.has(host)) return registered.get(host);
+  const Base = host.foundry?.applications?.api?.ApplicationV2;
+  if (!Base) return null;
+  const tools = createLocalReportTools(), review = tools.createReview();
+  const isGM = () => host.game?.user?.isGM === true;
+  const t = key => host.game.i18n.localize("DIOHUD.Diagnostics.Local." + key);
+  let panel = null, timer = null, ready = false, rendering = false, rerender = false, autoFailed = false;
+  let lastShown = new Map(), selectedMode = null;
+  // Only render after ready and at most once per 300 ms burst. Closing an
+  // unacknowledged panel does not reopen it on duplicate hook observations.
+  function schedule() {
+    if (!ready || autoFailed || !isGM() || timer !== null) return;
+    if (rendering) { rerender = true; return; }
+    timer = host.setTimeout(() => {
+      timer = null;
+      if (!isGM() || autoFailed) return;
+      if (rendering) { rerender = true; return; }
+      const snapshot = diagnostics.snapshot();
+      if (!snapshot) return;
+      const rows = review.rows(snapshot);
+      const shouldOpen = rows.some(({record,unread}) => unread && (lastShown.get(record.recordId) ?? 0) < record.count);
+      if (!shouldOpen) return;
+      rendering = true;
+      // A broken UI must not produce an endless automatic error/render loop.
+      Promise.resolve().then(() => {
+        if (!isGM()) return;
+        if (!panel) panel = new LocalDiagnosticsPanel();
+        return panel.render({force: true});
+      }).catch(() => { autoFailed = true; }).finally(() => {
+        rendering = false;
+        if (rerender) { rerender = false; schedule(); }
+      });
+    }, 300);
+  }
+  class LocalDiagnosticsPanel extends Base {
+    constructor(...args) {
+      // Foundry's settings menu may construct the Application itself.
+      // Return the same instance for both automatic and manual opening.
+      super(...args);
+      if (panel) return panel;
+      panel = this;
+    }
+    static DEFAULT_OPTIONS = {
+      id: "dio-local-diagnostics", tag: "div", position: { width: 650, height: 620 },
+      window: { title: "DIOHUD.Diagnostics.Local.Name", resizable: true }
+    };
+    async _renderHTML() {
+      const root = host.document.createElement("section");
+      if (!isGM()) return root;
+      root.style.display = "flex"; root.style.flexDirection = "column"; root.style.gap = "8px";
+      const add = (tag, content, parent = root) => {
+        const node = host.document.createElement(tag); node.textContent = content;
+        parent.append(node); return node;
+      };
+      add("p", t("Scope"));
+      const modeGroup = add("fieldset", "");
+      add("legend", t("Mode"), modeGroup);
+      add("p", t("ModeHint"), modeGroup);
+      const current = host.game.settings.get(MODULE, MODE) ?? {mode:"off",userIds:[]};
+      const mode = add("select", "", modeGroup);
+      for (const [value,label] of [["off","Standard"],["all","All"],["selected","Selected"]]) add("option", t(label), mode).value = value;
+      // Preserve unfinished edits if an error arrives while configuring.
+      const chosenMode = selectedMode?.mode ?? current.mode;
+      mode.value = ["off","all","selected"].includes(chosenMode) ? chosenMode : "off";
+      const userList = add("div", "", modeGroup), inputs = [];
+      const chosenIds = selectedMode?.userIds ?? current.userIds;
+      const chosen = new Set(Array.isArray(chosenIds) ? chosenIds : []);
+      for (const user of host.game.users ?? []) {
+        const label = add("label", "", userList);
+        const box = add("input", "", label); box.type = "checkbox"; box.value = user.id;
+        box.checked = chosen.has(user.id); inputs.push(box);
+        add("span", user.name, label);
+      }
+      const remember = () => {
+        selectedMode = {mode:mode.value, userIds:inputs.filter(x=>x.checked).map(x=>x.value)};
+        userList.hidden = mode.value !== "selected";
+      };
+      mode.addEventListener("change", remember);
+      inputs.forEach(box=>box.addEventListener("change", remember));
+      userList.hidden = mode.value !== "selected";
+      const result = add("p", "");
+      const button = (parent, key, handler) => {
+        const b=add("button",t(key),parent); b.type="button";
+        b.addEventListener("click", async () => {
+          if (!isGM() || b.disabled) return;
+          b.disabled = true;
+          try { await handler(); }
+          catch { result.textContent = t("Failed"); }
+          finally { b.disabled = false; }
+        });
+        return b;
+      };
+      button(modeGroup,"Save",async()=>{
+        remember();
+        const value = selectedMode;
+        if (!["off","all","selected"].includes(value.mode)) throw Error("Invalid mode");
+        await host.game.settings.set(MODULE,MODE,value);
+        if (selectedMode === value) selectedMode = null;
+        result.textContent=t("Saved");
+      });
+      const actions=add("div","");
+      button(actions,"Export",()=>{
+        const snapshot=diagnostics.snapshot();
+        if (!snapshot) throw Error("No snapshot");
+        const encoder=new host.TextEncoder();
+        const archive=tools.zip(tools.reportFiles(snapshot), s=>encoder.encode(s));
+        const url=host.URL.createObjectURL(new host.Blob([archive],{type:"application/zip"}));
+        try {
+          const anchor=host.document.createElement("a");
+          anchor.href=url; anchor.download="dio-diagnostics-local-"+new Date().toISOString().replace(/[:.]/g,"-")+".zip";
+          host.document.body.append(anchor);
+          try { anchor.click(); } finally { anchor.remove(); }
+        } finally { host.setTimeout(()=>host.URL.revokeObjectURL(url),1000); }
+        result.textContent=t("Exported");
+      });
+      button(actions,"Refresh",()=>this.render({force:true}));
+      const snapshot=diagnostics.snapshot();
+      if (!snapshot) { add("p",t("Unavailable")); return root; }
+      const rows=review.rows(snapshot);
+      add("h3",t("Errors")+" ("+rows.filter(r=>r.unread).length+"/"+rows.length+")");
+      const list=add("div","");
+      list.style.overflowY="auto"; list.style.minHeight="120px"; list.style.flex="1";
+      if (!rows.length) add("p",t("Empty"),list);
+      for (const {record,unread} of rows) {
+        const item=add("details","",list);
+        const summary=add("summary",(unread?t("New"):t("Seen"))+" · "+record.source+" · ×"+record.count+" · "+record.error.message.slice(0,120),item);
+        summary.style.fontWeight=unread?"bold":"normal";
+        add("p",record.lastObservedAt+" · "+(record.userId??snapshot.identity?.userId??"unknown")+" / "+record.clientId,item);
+        add("p",record.error.message,item).style.overflowWrap="anywhere";
+        add("pre",record.error.stack,item).style.whiteSpace="pre-wrap";
+        if(unread)button(item,"Acknowledge",()=>{
+          if(review.acknowledge(diagnostics.snapshot(),record.recordId,record.count)) return this.render({force:true});
+        });
+      }
+      const losses=(snapshot.stats?.evictedOccurrences??0)+(snapshot.stats?.droppedErrors??0);
+      if(losses) add("p",t("Losses")+": "+losses);
+      // Mark only what was actually presented. New repetitions can reopen.
+      lastShown=new Map(rows.map(({record})=>[record.recordId,record.count]));
+      return root;
+    }
+    _replaceHTML(result,content) {
+      if (!isGM()) { content.replaceChildren(); return; }
+      content.replaceChildren(result);
+      autoFailed = false;
+    }
+  }
+  host.game.settings.registerMenu(MODULE,"diagnosticsLocalMenu",{
+    name:"DIOHUD.Diagnostics.Local.Name",label:"DIOHUD.Diagnostics.Local.Name",hint:"DIOHUD.Diagnostics.Local.Scope",
+    icon:"fa-solid fa-stethoscope",type:LocalDiagnosticsPanel,restricted:true
+  });
+  const start = () => {
+    if (ready) return;
+    ready=true;
+    diagnostics.subscribeErrors(schedule);
+    schedule();
+  };
+  host.Hooks.once("ready",start);
+  host.Hooks.on("updateUser",(user,changes)=>{
+    if(user?.id!==host.game?.user?.id || !changes || !("role" in changes))return;
+    if(!isGM()) { if(panel?.rendered) void panel.close(); selectedMode=null; }
+    else schedule();
+  });
+  if(host.game.ready)start();
+  const api=Object.freeze({ schedule });
+  registered.set(host,api);
+  return api;
+}

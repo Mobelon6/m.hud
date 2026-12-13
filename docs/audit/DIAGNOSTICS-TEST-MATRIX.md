@@ -61,3 +61,14 @@ D-08/D-11/D-12/D-14/D-15 и живые части D-09/D-10/D-13 не закры
 
 ## D3b (13.12.2026)
 PASS 33 утверждения V8 mock, createProbeService: проверка sender/schema/UUID, GM-only action, roundtrip, запись/чтение синтетического маркера, различие скрытого browse и доступного GET, отсутствие ложного вывода о приватности при 403. CJS/Node wrapper, probe menu, actual Foundry и browser NOT RUN. D-08/D-11/D-12/D-14 остаются live NOT RUN; D-09/D-13 mock дополнены, без production backend. Протокол живой проверки: [DIAGNOSTICS-PROBES.md](DIAGNOSTICS-PROBES.md).
+
+## D4a (13.12.2026)
+V8: PASS 31 утверждение local-report (ознакомление/count, manifest, ZIP headers/CRC standard vector, invalid path) + 30 local-panel (DOM/Foundry mock с точными загруженными из Git функциями); PASS дополнительная фактическая интеграция D1 snapshot→D3a encode. Node/CJS wrappers, реальный UTF-8 ZIP decoder, полный runner и live NOT RUN.
+| ID | Статус | Охват |
+|---|---|---|
+| D-06 | PASS mock дополнительно | Подписка/отписка, объединение callback, auto-render failure прекращает цикл |
+| D-14 | PASS mock локальное ознакомление; live NOT RUN | Count, новое повторение, сохранность ошибок; серверное удаление не реализовано |
+| D-15 | PASS unit/mock локальная часть | ZIP структура/CRC стандартного вектора, пять JSON, явный local-only manifest, browser download mock. UTF-8/реальный декодер и несколько клиентов NOT RUN |
+| D-16 | PASS mock локальный UI | GM mode и список пользователей, draft после refresh; реальные права/распространение NOT RUN |
+| D-19 | PASS mock локальный UI | Одно окно, новые ошибки, ручное закрытие, запрет UI игроку, смена роли; реальный DOM, отсутствие захвата ввода и multi-client NOT RUN |
+D3 gate остаётся открытым. Дальше D5a: полная автоматическая проверка и тестовый архив для безопасных живых проб.

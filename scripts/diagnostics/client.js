@@ -16,6 +16,8 @@ export function installDiagnostics(host = globalThis, createCore = createDiagnos
   const originalError = consoleObject?.error;
   const originalWarn = consoleObject?.warn;
   const disposers = [];
+  const errorListeners = new Set();
+  let notificationPending = false;
   let active = true, busy = false, warned = false, initialized = false, ready = false, registered = false, extended = false;
 
   // Contain only failures in diagnostics; never catch or replace game errors.
@@ -106,7 +108,21 @@ export function installDiagnostics(host = globalThis, createCore = createDiagnos
       disposers.push(() => target.removeEventListener?.(name, callback));
     });
   }
-  function capture(value, metadata) { return guard(() => core.capture(value, metadata)); }
+  function capture(value, metadata) {
+    const id = guard(() => core.capture(value, metadata));
+    if (id && errorListeners.size && !notificationPending) {
+      notificationPending = true;
+      // Do not render or clone a snapshot inside an error hook.
+      Promise.resolve().then(() => {
+        notificationPending = false;
+        if (!active) return;
+        for (const listener of errorListeners) {
+          try { listener(); } catch { /* UI failures must not recurse into collection. */ }
+        }
+      });
+    }
+    return id;
+  }
   function consoleValue(args) {
     // Prefer the actual Error identity across channels. Do not copy arbitrary
     // objects/argument arrays, format strings, or invoke their toString().
@@ -125,7 +141,7 @@ export function installDiagnostics(host = globalThis, createCore = createDiagnos
     function wrappedError(...args) {
       // Preserve receiver, arguments, return value and exceptions of console.
       try { return Reflect.apply(originalError, this, args); }
-      finally { guard(() => core.capture(consoleValue(args), { origin: "console" })); }
+      finally { if (active && !busy) capture(guard(() => consoleValue(args)), { origin: "console" }); }
     }
     consoleObject.error = wrappedError;
     disposers.push(() => { if (consoleObject.error === wrappedError) consoleObject.error = originalError; });
@@ -157,9 +173,15 @@ export function installDiagnostics(host = globalThis, createCore = createDiagnos
     recordEvent: (name, metadata) => guard(() => core.recordEvent(name, metadata)),
     measure: (name, durationMs) => guard(() => core.measure(name, durationMs)),
     snapshot: () => guard(() => core.snapshot()),
+    subscribeErrors(listener) {
+      if (!active || typeof listener !== "function") return () => {};
+      errorListeners.add(listener);
+      return () => errorListeners.delete(listener);
+    },
     dispose() {
       if (!active) return;
       active = false;
+      errorListeners.clear();
       for (const dispose of disposers.reverse()) {
         try { dispose(); } catch { /* Other modules may own the current wrapper. */ }
       }

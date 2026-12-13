@@ -1,6 +1,28 @@
 {
   "DIOHUD": {
     "Diagnostics": {
+      "Local": {
+        "Name": "Diagnostics — errors and report",
+        "Scope": "This client and page session only. Server storage and player reports are disabled pending security verification. Reload clears the volatile buffer.",
+        "Mode": "Diagnostics mode",
+        "ModeHint": "Basic collection is always active. Extended mode adds context and performance metrics for all or selected users.",
+        "Standard": "Standard",
+        "All": "Extended — all",
+        "Selected": "Extended — selected",
+        "Save": "Save mode",
+        "Saved": "Mode saved",
+        "Failed": "Operation failed",
+        "Export": "Export local ZIP",
+        "Exported": "Archive handed to browser for download",
+        "Refresh": "Refresh",
+        "Unavailable": "Snapshot unavailable",
+        "Errors": "Errors: new / total",
+        "Empty": "No errors recorded",
+        "New": "New",
+        "Seen": "Acknowledged",
+        "Acknowledge": "Acknowledge",
+        "Losses": "Error occurrences evicted or dropped from the buffer"
+      },
       "Probe": {
         "Name": "Diagnostics — environment probe",
         "Hint": "Synthetic markers only. Test directed delivery and writing/reading a separate test folder. No real reports are sent. Use a normal player for network testing and a second observer for privacy testing.",

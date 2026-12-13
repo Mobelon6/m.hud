@@ -18,3 +18,5 @@ D2: `node tests/diagnostics-client-behavior.cjs` (73 mock assertions), `node tes
 D3a: `node tests/diagnostics-delivery-behavior.cjs` зарегистрирован в run-all. 57 утверждений независимого протокола выполнены напрямую в V8, PASS; CJS/Node wrapper и дополнительное интеграционное утверждение на snapshot D1 пока NOT RUN. Не считать mock writeOnce доказательством безопасности или атомарной записи Foundry. Реальные probes и результаты — в матрице D-08–D-14.
 
 D3b: tests/diagnostics-probes-behavior.cjs (33 V8 mock assertions на сервисе) добавлен в run-all; CJS/Node wrapper, actual Foundry/GUI и D3a integration ещё не выполнены. Живой сценарий с GM и двумя игроками: docs/audit/DIAGNOSTICS-PROBES.md. Не использовать реальные отчёты в пробах.
+
+D4a: tests/diagnostics-local-report-behavior.cjs и tests/diagnostics-local-panel-behavior.cjs входят в run-all (61 suite). Прямой V8: 31 + 30 assertions, actual D1 snapshot→D3a encode PASS; CJS/Node wrapper и UTF-8/реальный ZIP decoder ещё не запускались. UI проверялся моделью DOM/Foundry, не настоящим браузером. Следующий D5a — полный runner, проверки/исправления, тестовая сборка; D3/D4b не закрывать.
