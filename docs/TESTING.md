@@ -28,3 +28,5 @@ D5a: [CI №2](https://github.com/Mobelon6/m.hud/actions/runs/49046545295) на 
 0.2.522: tests/diagnostics-save-local-behavior.cjs и расширенный panel mock проверяют локальную запись, отмену, отказ, Electron без blob, резерв текста. Реальный picker/desktop и download браузера проверить отдельно; успешный click не подтверждает файл.
 
 0.2.522: [CI №3](https://github.com/Mobelon6/m.hud/actions/runs/49104611938) PASS 62/62, 39 JS/64 CJS, независимый ZIP decoder и упаковка 52 файла PASS. [Артефакт](https://github.com/Mobelon6/m.hud/actions/runs/49104611938/artifacts/16672660263), SHA-256 588ee9a422b94d9bfa4d60e3f8e3e2b5d78660ac603153bd14a7e4294ace037a. Native picker/desktop живьём ещё не проверены.
+
+Первый живой отчёт 0.2.522 получен 13.12.2026: Python zipfile подтвердил CRC, пять ожидаемых JSON, корректный разбор и версию. Локальный экспорт успешен на одном клиенте; конкретная ветка сохранения (picker/download), отмена и текстовый резерв отдельно не проверены. Отсутствие записей ошибки при подключении не подтверждает отсутствие фриза. Далее synthetic probes; исходные отчёты не коммитить.
