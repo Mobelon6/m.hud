@@ -1,4 +1,5 @@
 import { createLocalReportTools } from "./local-report.js";
+import { saveLocalZip } from "./save-local.js";
 
 const MODULE = "dio-combat-hud";
 const MODE = "diagnosticsExtended";
@@ -106,19 +107,41 @@ export function registerLocalDiagnostics(diagnostics, host = globalThis) {
         result.textContent=t("Saved");
       });
       const actions=add("div","");
-      button(actions,"Export",()=>{
+      const backup=add("textarea","");
+      backup.readOnly=true; backup.hidden=true; backup.rows=8;
+      backup.setAttribute("aria-label",t("TextBackup"));
+      const showBackup = () => {
+        if (!isGM()) return;
+        const snapshot=diagnostics.snapshot();
+        if (!snapshot) throw Error("No snapshot");
+        // Preserve the same data as the five ZIP entries without requiring
+        // downloads, clipboard permission, a server path or a new session.
+        backup.value=JSON.stringify(tools.reportFiles(snapshot),null,2);
+        backup.hidden=false;
+        backup.focus(); backup.select();
+      };
+      button(actions,"TextBackup",()=>{
+        showBackup();
+        result.textContent=t("TextHint");
+      });
+      button(actions,"Export",async()=>{
         const snapshot=diagnostics.snapshot();
         if (!snapshot) throw Error("No snapshot");
         const encoder=new host.TextEncoder();
-        const archive=tools.zip(tools.reportFiles(snapshot), s=>encoder.encode(s));
-        const url=host.URL.createObjectURL(new host.Blob([archive],{type:"application/zip"}));
+        const archive=tools.zip(tools.reportFiles(snapshot),s=>encoder.encode(s));
+        const filename="dio-diagnostics-local-"+new Date().toISOString().replace(/[:.]/g,"-")+".zip";
         try {
-          const anchor=host.document.createElement("a");
-          anchor.href=url; anchor.download="dio-diagnostics-local-"+new Date().toISOString().replace(/[:.]/g,"-")+".zip";
-          host.document.body.append(anchor);
-          try { anchor.click(); } finally { anchor.remove(); }
-        } finally { host.setTimeout(()=>host.URL.revokeObjectURL(url),1000); }
-        result.textContent=t("Exported");
+          const status=await saveLocalZip(host,archive,filename,isGM);
+          if (!isGM()) return;
+          if (status==="saved") result.textContent=t("SavedFile");
+          else if (status==="requested") result.textContent=t("Exported");
+          else if (status==="cancelled") result.textContent=t("Cancelled");
+          else { showBackup(); result.textContent=t("TextHint"); }
+        } catch (error) {
+          if (!isGM()) return;
+          showBackup();
+          result.textContent=t("SaveFailed")+" "+t("TextHint");
+        }
       });
       button(actions,"Refresh",()=>this.render({force:true}));
       const snapshot=diagnostics.snapshot();

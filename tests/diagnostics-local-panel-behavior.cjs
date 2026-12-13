@@ -11,6 +11,7 @@ async function exercisePanel(registerLocalDiagnostics,installDiagnostics,createD
       append(node){this.children.push(node);node.parent=this;}
       replaceChildren(...nodes){this.children=[];nodes.forEach(n=>this.append(n))}
       addEventListener(name,fn){this.handlers[name]=fn;}
+      setAttribute(){} focus(){} select(){this.selected=true;}
       remove(){if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this)}
       click(){if(this.tagName==="a"){downloads++;return;}return this.handlers.click?.();}
     }
@@ -58,6 +59,11 @@ async function exercisePanel(registerLocalDiagnostics,installDiagnostics,createD
   eq(nodes().find(n=>n.tagName==="input"&&n.value==="p").checked,true);
   await find("button","Save").click();eq(gm.sets(),1);eq(gm.mode().userIds[0],"p");eq(gm.api.snapshot().extended,false);
   await find("button","Export").click();eq(gm.downloads(),1);
+  gm.host.navigator={userAgent:"Foundry Electron/40"};
+  await find("button","Export").click();eq(gm.downloads(),1,"no desktop blob request");
+  const backup=nodes().find(n=>n.tagName==="textarea");
+  eq(backup.hidden,false);eq(backup.selected,true);
+  eq(JSON.parse(backup.value)["errors.json"].includes("new error"),true);
   gm.host.game.user.isGM=false;gm.host.game.user.role=1;gm.emit("updateUser",gm.host.game.user,{role:1});await gm.settle();eq(panel.rendered,false);
   gm.api.capture("demoted");await gm.tick();eq(panel.rendered,false);
   const p=fixture(false);p.emit("init");p.emit("ready");p.api.capture("player failure");await p.tick();eq(p.renders(),0);

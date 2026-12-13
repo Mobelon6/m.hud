@@ -14,6 +14,7 @@ const suites = [
   'diagnostics-probes-behavior.cjs',
   'diagnostics-local-report-behavior.cjs',
   'diagnostics-local-panel-behavior.cjs',
+  'diagnostics-save-local-behavior.cjs',
   'compatibility-504-behavior.cjs',
   'effect-source-lifecycle.cjs',
   'hud-opening-behavior.cjs',
