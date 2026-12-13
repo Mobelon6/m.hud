@@ -1,5 +1,5 @@
 'use strict';
-async function exercisePanel(registerLocalDiagnostics,installDiagnostics,createDiagnosticsCore) {
+async function exercisePanel(registerLocalDiagnostics,installDiagnostics,createDiagnosticsCore,registerDiagnosticProbes) {
   let checks=0;
   const eq=(x,y,label)=>{if(!Object.is(x,y))throw Error((label??"equal")+": "+JSON.stringify(x)+" != "+JSON.stringify(y));checks++};
   function fixture(isGM) {
@@ -36,26 +36,41 @@ async function exercisePanel(registerLocalDiagnostics,installDiagnostics,createD
     return {host,api,panelApi,Panel,menus,timers,emit,settle,tick,downloads:()=>downloads,sets:()=>sets,renders:()=>renders,mode:()=>mode};
   }
   const gm=fixture(true);
+  eq(registerDiagnosticProbes(gm.host),true);
   eq(gm.menus.get("diagnosticsLocalMenu").restricted,true);
   eq(registerLocalDiagnostics(gm.api,gm.host),gm.panelApi);
   gm.api.capture("before ready");await gm.settle();eq(gm.timers.size,0);
   gm.emit("init");gm.emit("ready");await gm.tick();
-  eq(gm.renders(),1);
-  const panel=new gm.Panel();eq(panel.rendered,true);eq(new gm.Panel(),panel);
+  eq(gm.renders(),0,"startup errors never open the panel");
+  const panel=new gm.Panel();eq(panel.rendered,false);eq(new gm.Panel(),panel);
+  await panel.render({force:true});eq(panel.rendered,true);
   const nodes=()=>{const result=[];const walk=n=>{result.push(n);n.children.forEach(walk)};walk(panel.content);return result};
   const find=(tag,label)=>nodes().find(n=>n.tagName===tag&&n.textContent===label);
   const summaries=()=>nodes().filter(n=>n.tagName==="summary");
+  const Probe=gm.menus.get("diagnosticsProbeMenu").type;
+  const probe=new Probe();eq(probe.rendered,false);
+  await find("button","Probes").click();eq(probe.rendered,true);
+  const probeNodes=probe.content.children[0].children;
+  eq(probeNodes.find(n=>n.textContent==="Network").disabled,true);
+  eq(probeNodes.find(n=>n.textContent==="Write").disabled,false);
+  eq(probeNodes.find(n=>n.textContent==="Read").disabled,true);
+  await probe.close();
   eq(summaries().length,1);eq(summaries()[0].textContent.includes("before ready"),true);
   const ack=find("button","Acknowledge");await ack.click();
   eq(gm.api.snapshot().errors[0].count,1);eq(summaries()[0].textContent.startsWith("Seen"),true);
   await panel.close();await gm.tick();eq(panel.rendered,false);
-  gm.host.console.error("before ready");gm.host.console.error("before ready");await gm.settle();eq(gm.timers.size,1);
-  await gm.tick();eq(panel.rendered,true);eq(gm.api.snapshot().errors.some(r=>r.count===2),true);
-  await panel.close();await gm.tick();eq(panel.rendered,false,"no unconditional reopen");
+  const before=gm.renders();
+  for(let i=0;i<109;i++)gm.host.console.error("repeated combat error");
+  gm.api.capture("new group after closing");
+  await gm.tick();eq(gm.timers.size,0);eq(gm.renders(),before);
+  eq(panel.rendered,false);eq(gm.api.snapshot().errors.some(r=>r.count===109),true);
   await panel.render({force:true});
   const select=nodes().find(n=>n.tagName==="select");select.value="selected";select.handlers.change();
   const checkbox=nodes().find(n=>n.tagName==="input"&&n.value==="p");checkbox.checked=true;checkbox.handlers.change();
-  gm.api.capture("new error");await gm.tick();eq(nodes().find(n=>n.tagName==="select").value,"selected");
+  const beforeOpen=gm.renders();
+  gm.api.capture("new error");await gm.tick();eq(gm.renders(),beforeOpen);
+  eq(nodes().find(n=>n.tagName==="select"),select);
+  await find("button","Refresh").click();eq(nodes().find(n=>n.tagName==="select").value,"selected");
   eq(nodes().find(n=>n.tagName==="input"&&n.value==="p").checked,true);
   await find("button","Save").click();eq(gm.sets(),1);eq(gm.mode().userIds[0],"p");eq(gm.api.snapshot().extended,false);
   await find("button","Export").click();eq(gm.downloads(),1);
@@ -73,9 +88,6 @@ async function exercisePanel(registerLocalDiagnostics,installDiagnostics,createD
   notification.api.capture("a");notification.api.capture("b");await notification.settle();eq(updates,1);
   remove();notification.api.capture("c");await notification.settle();eq(updates,1);
   notification.api.dispose();
-  const failing=fixture(true);failing.emit("init");failing.emit("ready");
-  const broken=new failing.Panel();broken.render=()=>{throw Error("broken panel");};
-  failing.api.capture("a");await failing.tick();failing.api.capture("b");await failing.settle();eq(failing.timers.size,0,"failed auto render cannot loop");
   return checks;
 }
-(async()=>{ const {registerLocalDiagnostics}=await import('../scripts/diagnostics/local-menu.js');const {installDiagnostics}=await import('../scripts/diagnostics/client.js');const {createDiagnosticsCore}=await import('../scripts/diagnostics/core.js');console.log('PASS: diagnostics local panel, '+await exercisePanel(registerLocalDiagnostics,installDiagnostics,createDiagnosticsCore)+' assertions');})().catch(error=>{console.error(error);process.exitCode=1;});
+(async()=>{ const {registerLocalDiagnostics}=await import('../scripts/diagnostics/local-menu.js');const {installDiagnostics}=await import('../scripts/diagnostics/client.js');const {createDiagnosticsCore}=await import('../scripts/diagnostics/core.js');const {registerDiagnosticProbes}=await import('../scripts/diagnostics/probe-menu.js');console.log('PASS: diagnostics local panel, '+await exercisePanel(registerLocalDiagnostics,installDiagnostics,createDiagnosticsCore,registerDiagnosticProbes)+' assertions');})().catch(error=>{console.error(error);process.exitCode=1;});

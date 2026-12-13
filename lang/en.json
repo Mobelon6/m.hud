@@ -3,6 +3,9 @@
     "Diagnostics": {
       "Local": {
         "Name": "Diagnostics — errors and report",
+        "ManualHint": "Errors are collected in the background. Open the window manually; use Refresh to see new records.",
+        "Probes": "Environment probe",
+        "ProbesUnavailable": "Environment probe menu unavailable. Check the module version and error report.",
         "Scope": "This client and page session only. Server storage and player reports are disabled pending security verification. Reload clears the volatile buffer.",
         "Mode": "Diagnostics mode",
         "ModeHint": "Basic collection is always active. Extended mode adds context and performance metrics for all or selected users.",
@@ -38,6 +41,7 @@
         "Read": "Test player access",
         "Running": "Running probe…",
         "Failed": "Probe failed",
+        "NetworkUnavailable": "Query API unavailable. The synthetic file write test remains available.",
         "Cleanup": "After testing, manually remove only the created dio-diagnostics-probe-UUID folder on the server. Hiding a folder in FilePicker does not prove privacy. No result enables automatic report delivery."
       },
       "Extended": {

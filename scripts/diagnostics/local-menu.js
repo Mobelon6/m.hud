@@ -1,5 +1,6 @@
 import { createLocalReportTools } from "./local-report.js";
 import { saveLocalZip } from "./save-local.js";
+import { openDiagnosticProbes } from "./probe-menu.js";
 
 const MODULE = "dio-combat-hud";
 const MODE = "diagnosticsExtended";
@@ -12,34 +13,8 @@ export function registerLocalDiagnostics(diagnostics, host = globalThis) {
   const tools = createLocalReportTools(), review = tools.createReview();
   const isGM = () => host.game?.user?.isGM === true;
   const t = key => host.game.i18n.localize("DIOHUD.Diagnostics.Local." + key);
-  let panel = null, timer = null, ready = false, rendering = false, rerender = false, autoFailed = false;
-  let lastShown = new Map(), selectedMode = null;
-  // Only render after ready and at most once per 300 ms burst. Closing an
-  // unacknowledged panel does not reopen it on duplicate hook observations.
-  function schedule() {
-    if (!ready || autoFailed || !isGM() || timer !== null) return;
-    if (rendering) { rerender = true; return; }
-    timer = host.setTimeout(() => {
-      timer = null;
-      if (!isGM() || autoFailed) return;
-      if (rendering) { rerender = true; return; }
-      const snapshot = diagnostics.snapshot();
-      if (!snapshot) return;
-      const rows = review.rows(snapshot);
-      const shouldOpen = rows.some(({record,unread}) => unread && (lastShown.get(record.recordId) ?? 0) < record.count);
-      if (!shouldOpen) return;
-      rendering = true;
-      // A broken UI must not produce an endless automatic error/render loop.
-      Promise.resolve().then(() => {
-        if (!isGM()) return;
-        if (!panel) panel = new LocalDiagnosticsPanel();
-        return panel.render({force: true});
-      }).catch(() => { autoFailed = true; }).finally(() => {
-        rendering = false;
-        if (rerender) { rerender = false; schedule(); }
-      });
-    }, 300);
-  }
+  // Collect errors without opening, focusing or rebuilding a window during play.
+  let panel = null, selectedMode = null;
   class LocalDiagnosticsPanel extends Base {
     constructor(...args) {
       // Foundry's settings menu may construct the Application itself.
@@ -61,6 +36,7 @@ export function registerLocalDiagnostics(diagnostics, host = globalThis) {
         parent.append(node); return node;
       };
       add("p", t("Scope"));
+      add("p", t("ManualHint"));
       const modeGroup = add("fieldset", "");
       add("legend", t("Mode"), modeGroup);
       add("p", t("ModeHint"), modeGroup);
@@ -144,6 +120,9 @@ export function registerLocalDiagnostics(diagnostics, host = globalThis) {
         }
       });
       button(actions,"Refresh",()=>this.render({force:true}));
+      button(actions,"Probes",async()=>{
+        if (!await openDiagnosticProbes(host)) result.textContent=t("ProbesUnavailable");
+      });
       const snapshot=diagnostics.snapshot();
       if (!snapshot) { add("p",t("Unavailable")); return root; }
       const rows=review.rows(snapshot);
@@ -164,34 +143,22 @@ export function registerLocalDiagnostics(diagnostics, host = globalThis) {
       }
       const losses=(snapshot.stats?.evictedOccurrences??0)+(snapshot.stats?.droppedErrors??0);
       if(losses) add("p",t("Losses")+": "+losses);
-      // Mark only what was actually presented. New repetitions can reopen.
-      lastShown=new Map(rows.map(({record})=>[record.recordId,record.count]));
       return root;
     }
     _replaceHTML(result,content) {
       if (!isGM()) { content.replaceChildren(); return; }
       content.replaceChildren(result);
-      autoFailed = false;
     }
   }
   host.game.settings.registerMenu(MODULE,"diagnosticsLocalMenu",{
     name:"DIOHUD.Diagnostics.Local.Name",label:"DIOHUD.Diagnostics.Local.Name",hint:"DIOHUD.Diagnostics.Local.Scope",
     icon:"fa-solid fa-stethoscope",type:LocalDiagnosticsPanel,restricted:true
   });
-  const start = () => {
-    if (ready) return;
-    ready=true;
-    diagnostics.subscribeErrors(schedule);
-    schedule();
-  };
-  host.Hooks.once("ready",start);
   host.Hooks.on("updateUser",(user,changes)=>{
     if(user?.id!==host.game?.user?.id || !changes || !("role" in changes))return;
     if(!isGM()) { if(panel?.rendered) void panel.close(); selectedMode=null; }
-    else schedule();
   });
-  if(host.game.ready)start();
-  const api=Object.freeze({ schedule });
+  const api=Object.freeze({});
   registered.set(host,api);
   return api;
 }

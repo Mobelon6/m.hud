@@ -28,7 +28,7 @@ globalThis.game = {
   system: { id: 'dnd5e' },
   user: {}, users: []
 };
-globalThis.CONFIG = { queries: {}, ActiveEffect: {}, DND5E: { characterFlags: {} } };
+globalThis.CONFIG = { ActiveEffect: {}, DND5E: { characterFlags: {} } };
 globalThis.CONST = {};
 globalThis.canvas = {};
 globalThis.ui = { notifications: {} };
@@ -54,7 +54,10 @@ if (registrations.some(([,key]) => /altTokenHudNonOwner|altTokenHudHealthEstimat
 for (const key of ['diagnosticsProbeMenu', 'diagnosticsLocalMenu']) {
   if (!menus.some(([moduleId, registered]) => moduleId === 'dio-combat-hud' && registered === key)) throw new Error('Missing diagnostic menu: ' + key);
 }
-if (typeof CONFIG.queries['dio-combat-hud.diagnosticProbe'] !== 'function') throw new Error('Missing synthetic query handler');
+if (CONFIG.queries !== undefined) throw new Error('Probe must not invent a query registry');
+CONFIG.queries = {};
+for (const fn of callbacks.get('ready') ?? []) if (fn.name === 'tryQuery') await fn();
+if (typeof CONFIG.queries['dio-combat-hud.diagnosticProbe'] !== 'function') throw new Error('Missing deferred synthetic query handler');
 if (menus.length < 1) throw new Error('Expected Dio settings menus to register during init');
 if (!moduleRecord.api) throw new Error('Expected Dio module API to be installed during init');
 if (!registrations.some(([moduleId, key]) => moduleId === 'dio-combat-hud' && key === 'diagnosticsExtended')) throw new Error('Expected diagnostics setting registration');
