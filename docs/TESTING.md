@@ -34,3 +34,5 @@ D5a: [CI №2](https://github.com/Mobelon6/m.hud/actions/runs/49046545295) на 
 0.2.523: panel mock проверяет отсутствие автооткрытия/перерисовки даже при 109 повторениях, прямой переход и доступность файловой пробы без query; entry mock проверяет отсутствие CONFIG.queries в init и отложенную регистрацию на ready. Live: ручное окно, кнопка «Проверка среды», состояние сетевых кнопок и file test. CI предстоит.
 
 0.2.523: [CI №4](https://github.com/Mobelon6/m.hud/actions/runs/49139879126) PASS 62/62, panel 42 assertions; [пакет](https://github.com/Mobelon6/m.hud/actions/runs/49139879126/artifacts/16686833418) проверен после скачивания, SHA-256 de8e75a1bd92fcf487b51e67b52f4797b1b6b87d01814e088374b26d7920f8d1. Live повтор обязателен.
+
+0.2.524: diagnostics-storage-behavior.cjs — 54 V8 assertions, обновлённый panel — 41 V8 assertions. run-all 63 suites; независимый Python decoder теперь проверяет локальный и общий ZIP, native picker test — порядок picker/collection/write. Полная CI предстоит. Дополнительные synthetic privacy probes сняты решением от 14.12.2026; обычная проверка фактической доставки, записи, повтора, общего ZIP и производительности остаётся.

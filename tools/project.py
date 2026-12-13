@@ -135,7 +135,28 @@ process.stdout.write(tools.zip(tools.reportFiles(core.snapshot()), s => new Text
         require(data['events.json'][0]['event'] == 'synthetic', 'Diagnostic event missing')
         require(data['performance.json'][0]['totalMs'] == 12, 'Diagnostic performance metric missing')
         require(data['environment.json']['systemId'] == 'dnd5e', 'Diagnostic environment missing')
-    print('PASS: diagnostic ZIP independently decoded, five JSON files, UTF-8 and CRC', flush=True)
+    combined_source = source.replace(
+        "process.stdout.write(tools.zip(tools.reportFiles(core.snapshot()), s => new TextEncoder().encode(s)));",
+        """
+const s = core.snapshot();
+const client = {...s, scope:{worldId:'test-world',userId:'test-gm'},local:true,server:true};
+const remote = {...s, sessionId:'remote-session',clientId:'remote-client',scope:{worldId:'test-world',userId:'player'},local:false,server:true,
+  errors:s.errors.map(r=>({...r,recordId:'remote-session:remote-client:1',clientId:'remote-client',sessionId:'remote-session',userId:'player'}))};
+const collected = {target:'worlds/test-world/dio-diagnostics-test-world',reports:[client,remote],unavailable:['offline'],failures:[]};
+process.stdout.write(tools.zip(tools.combinedReportFiles(s,collected), x => new TextEncoder().encode(x)));
+""")
+    raw = subprocess.check_output(['node', '--input-type=module', '--eval', combined_source], cwd=root)
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        require(archive.testzip() is None and set(archive.namelist()) == names, 'Combined diagnostic ZIP integrity failed')
+        data = {name: json.loads(archive.read(name).decode('utf-8')) for name in names}
+        require(data['manifest.json']['coverage'] == 'world-server-and-local' and
+                data['manifest.json']['otherClientsIncluded'] is True and
+                data['manifest.json']['unavailableClients'] == ['offline'], 'Combined manifest coverage incorrect')
+        require(len(data['errors.json']) == 2 and data['errors.json'][1]['error']['message'] == 'Кириллица 🎲',
+                'Combined report UTF-8 or remote record missing')
+        require(len(data['events.json']) == 2 and len(data['environment.json']) == 2 and
+                data['performance.json'][1]['performance'][0]['totalMs'] == 12, 'Combined diagnostic groups missing')
+    print('PASS: local and combined diagnostic ZIP independently decoded, five JSON files, UTF-8 and CRC', flush=True)
 
 
 def check(root):

@@ -1,12 +1,11 @@
 import { createLocalReportTools } from "./local-report.js";
 import { saveLocalZip } from "./save-local.js";
-import { openDiagnosticProbes } from "./probe-menu.js";
 
 const MODULE = "dio-combat-hud";
 const MODE = "diagnosticsExtended";
 const registered = new WeakMap();
 
-export function registerLocalDiagnostics(diagnostics, host = globalThis) {
+export function registerLocalDiagnostics(diagnostics, host = globalThis, storage = null) {
   if (registered.has(host)) return registered.get(host);
   const Base = host.foundry?.applications?.api?.ApplicationV2;
   if (!Base) return null;
@@ -14,11 +13,17 @@ export function registerLocalDiagnostics(diagnostics, host = globalThis) {
   const isGM = () => host.game?.user?.isGM === true;
   const t = key => host.game.i18n.localize("DIOHUD.Diagnostics.Local." + key);
   // Collect errors without opening, focusing or rebuilding a window during play.
-  let panel = null, selectedMode = null;
+  let panel = null, selectedMode = null, collected = null;
+  const reviewSnapshot=()=>{
+    const snapshot=diagnostics.snapshot();
+    if (!snapshot || !collected) return snapshot;
+    const records=new Map(collected.errors.map(r=>[r.recordId,r]));
+    for (const r of snapshot.errors) if ((records.get(r.recordId)?.count??0)<=r.count) records.set(r.recordId,r);
+    return {...snapshot,errors:[...records.values()]};
+  };
   class LocalDiagnosticsPanel extends Base {
     constructor(...args) {
-      // Foundry's settings menu may construct the Application itself.
-      // Return the same instance for both automatic and manual opening.
+      // Keep one window instance.
       super(...args);
       if (panel) return panel;
       panel = this;
@@ -43,7 +48,7 @@ export function registerLocalDiagnostics(diagnostics, host = globalThis) {
       const current = host.game.settings.get(MODULE, MODE) ?? {mode:"off",userIds:[]};
       const mode = add("select", "", modeGroup);
       for (const [value,label] of [["off","Standard"],["all","All"],["selected","Selected"]]) add("option", t(label), mode).value = value;
-      // Preserve unfinished edits if an error arrives while configuring.
+      // Preserve unfinished edits when refreshing.
       const chosenMode = selectedMode?.mode ?? current.mode;
       mode.value = ["off","all","selected"].includes(chosenMode) ? chosenMode : "off";
       const userList = add("div", "", modeGroup), inputs = [];
@@ -82,17 +87,46 @@ export function registerLocalDiagnostics(diagnostics, host = globalThis) {
         if (selectedMode === value) selectedMode = null;
         result.textContent=t("Saved");
       });
+      if (storage) {
+        const group=add("fieldset","");
+        add("legend",t("Directory"),group);
+        add("p",t("PublicHint"),group);
+        let state;
+        try { state=storage.status(); } catch { state={root:"",target:null,status:"failed"}; }
+        const field=add("input","",group); field.type="text"; field.value=state.root;
+        field.placeholder=t("DefaultDirectory");
+        field.setAttribute("aria-label",t("Directory"));
+        add("p",t("ActualPath")+": "+(state.target??"—"),group);
+        add("p",t("StorageStatus")+": "+t("State_"+state.status)+(state.queue?.pending?" · "+t("Pending")+": "+state.queue.pending:""),group);
+        if (state.lastPath) add("p",t("LastSaved")+": "+state.lastPath,group);
+        if (state.queue?.rejected) add("p",t("RejectedPackets")+": "+state.queue.rejected,group);
+        button(group,"ChooseDirectory",async()=>{
+          const Picker=host.foundry?.applications?.apps?.FilePicker;
+          if (!Picker) throw Error("FilePicker unavailable");
+          const picker=new Picker({type:"folder",activeSource:"data",current:field.value,callback:(target)=>{
+            if (!isGM()) return;
+            if (picker.activeSource!=="data") { result.textContent=t("DataOnly"); return; }
+            field.value=target;
+          }});
+          await picker.render({force:true});
+        });
+        button(group,"SaveDirectory",async()=>{
+          await storage.saveDirectory(field.value);
+          collected=null;
+          await this.render({force:true});
+        });
+      }
       const actions=add("div","");
       const backup=add("textarea","");
       backup.readOnly=true; backup.hidden=true; backup.rows=8;
       backup.setAttribute("aria-label",t("TextBackup"));
-      const showBackup = () => {
+      const showBackup = (files = null) => {
         if (!isGM()) return;
         const snapshot=diagnostics.snapshot();
         if (!snapshot) throw Error("No snapshot");
         // Preserve the same data as the five ZIP entries without requiring
         // downloads, clipboard permission, a server path or a new session.
-        backup.value=JSON.stringify(tools.reportFiles(snapshot),null,2);
+        backup.value=JSON.stringify(files??tools.reportFiles(snapshot),null,2);
         backup.hidden=false;
         backup.focus(); backup.select();
       };
@@ -119,11 +153,39 @@ export function registerLocalDiagnostics(diagnostics, host = globalThis) {
           result.textContent=t("SaveFailed")+" "+t("TextHint");
         }
       });
-      button(actions,"Refresh",()=>this.render({force:true}));
-      button(actions,"Probes",async()=>{
-        if (!await openDiagnosticProbes(host)) result.textContent=t("ProbesUnavailable");
+      if (storage) button(actions,"ExportAll",async()=>{
+        let prepared;
+        const prepare=()=>prepared??=(async()=>{
+          collected=await storage.collect({refreshPeers:true});
+          if (!isGM()) throw Error("GM only");
+          return tools.combinedReportFiles(diagnostics.snapshot(),collected);
+        })();
+        result.textContent=t("Collecting");
+        const filename="dio-diagnostics-world-"+new Date().toISOString().replace(/[:.]/g,"-")+".zip";
+        const encode=s=>new host.TextEncoder().encode(s);
+        try {
+          // Open native save dialog before asynchronous network/disk reads.
+          const status=await saveLocalZip(host,async()=>tools.zip(await prepare(),encode),filename,isGM);
+          if (!isGM()) return;
+          if (status==="saved") result.textContent=t("SavedFile");
+          else if (status==="requested") result.textContent=t("Exported");
+          else if (status==="cancelled") result.textContent=t("Cancelled");
+          else if (status==="unavailable") { showBackup(await prepare()); result.textContent=t("TextHint"); }
+        } catch {
+          if (!isGM()) return;
+          try { showBackup(await prepare()); result.textContent=t("SaveFailed")+" "+t("TextHint"); }
+          catch { result.textContent=t("Failed"); }
+        }
       });
-      const snapshot=diagnostics.snapshot();
+      button(actions,"Refresh",async()=>{
+        if (storage) {
+          result.textContent=t("Collecting");
+          collected=await storage.collect();
+        }
+        await this.render({force:true});
+      });
+      if (collected) add("p",t("Coverage")+": "+collected.reports.length+" · "+t("UnavailableClients")+": "+collected.unavailable.length+" · "+t("FailedFiles")+": "+collected.failures.length);
+      const snapshot=reviewSnapshot();
       if (!snapshot) { add("p",t("Unavailable")); return root; }
       const rows=review.rows(snapshot);
       add("h3",t("Errors")+" ("+rows.filter(r=>r.unread).length+"/"+rows.length+")");
@@ -138,7 +200,7 @@ export function registerLocalDiagnostics(diagnostics, host = globalThis) {
         add("p",record.error.message,item).style.overflowWrap="anywhere";
         add("pre",record.error.stack,item).style.whiteSpace="pre-wrap";
         if(unread)button(item,"Acknowledge",()=>{
-          if(review.acknowledge(diagnostics.snapshot(),record.recordId,record.count)) return this.render({force:true});
+          if(review.acknowledge(reviewSnapshot(),record.recordId,record.count)) return this.render({force:true});
         });
       }
       const losses=(snapshot.stats?.evictedOccurrences??0)+(snapshot.stats?.droppedErrors??0);
@@ -156,7 +218,7 @@ export function registerLocalDiagnostics(diagnostics, host = globalThis) {
   });
   host.Hooks.on("updateUser",(user,changes)=>{
     if(user?.id!==host.game?.user?.id || !changes || !("role" in changes))return;
-    if(!isGM()) { if(panel?.rendered) void panel.close(); selectedMode=null; }
+    if(!isGM()) { if(panel?.rendered) void panel.close(); selectedMode=null; collected=null; }
   });
   const api=Object.freeze({});
   registered.set(host,api);

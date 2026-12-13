@@ -11,6 +11,7 @@ const suites = [
   'diagnostics-core-behavior.cjs',
   'diagnostics-client-behavior.cjs',
   'diagnostics-delivery-behavior.cjs',
+  'diagnostics-storage-behavior.cjs',
   'diagnostics-probes-behavior.cjs',
   'diagnostics-local-report-behavior.cjs',
   'diagnostics-local-panel-behavior.cjs',

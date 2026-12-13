@@ -14,7 +14,9 @@ export async function saveLocalZip(host, archive, filename, allowed) {
         await stream.abort();
         return "denied";
       }
-      await stream.write(archive);
+      const data = typeof archive === "function" ? await archive() : archive;
+      if (!allowed()) { await stream.abort(); return "denied"; }
+      await stream.write(data);
       if (!allowed()) {
         await stream.abort();
         return "denied";
@@ -30,7 +32,9 @@ export async function saveLocalZip(host, archive, filename, allowed) {
   // Electron may hand blob URLs to the OS rather than downloading them.
   // Never do that in the desktop app. The panel offers a local text backup.
   if (/Electron/i.test(host.navigator?.userAgent ?? "")) return "unavailable";
-  const url = host.URL.createObjectURL(new host.Blob([archive], {type: "application/zip"}));
+  const data = typeof archive === "function" ? await archive() : archive;
+  if (!allowed()) return "denied";
+  const url = host.URL.createObjectURL(new host.Blob([data], {type: "application/zip"}));
   try {
     const anchor = host.document.createElement("a");
     anchor.href = url; anchor.download = filename; anchor.target = "_self";

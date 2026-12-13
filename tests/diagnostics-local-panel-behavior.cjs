@@ -1,8 +1,8 @@
 'use strict';
-async function exercisePanel(registerLocalDiagnostics,installDiagnostics,createDiagnosticsCore,registerDiagnosticProbes) {
+async function exercisePanel(registerLocalDiagnostics,installDiagnostics,createDiagnosticsCore) {
   let checks=0;
   const eq=(x,y,label)=>{if(!Object.is(x,y))throw Error((label??"equal")+": "+JSON.stringify(x)+" != "+JSON.stringify(y));checks++};
-  function fixture(isGM) {
+  function fixture(isGM, storage=null) {
     let ids=0,mode={mode:"off",userIds:[]},hookId=0,timerId=0,downloads=0,sets=0,renders=0;
     const hooks=new Map(),timers=new Map(),settings=new Map(),menus=new Map();
     const user={id:"gm",role:isGM?4:1,isGM};
@@ -31,12 +31,11 @@ async function exercisePanel(registerLocalDiagnostics,installDiagnostics,createD
     const settle=async()=>{for(let i=0;i<20;i++)await Promise.resolve()};
     async function tick(){await settle();const current=[...timers];timers.clear();for(const [,fn] of current)fn();await settle();}
     const api=installDiagnostics(host,createDiagnosticsCore);
-    const panelApi=registerLocalDiagnostics(api,host);
+    const panelApi=registerLocalDiagnostics(api,host,storage);
     const Panel=menus.get("diagnosticsLocalMenu").type;
     return {host,api,panelApi,Panel,menus,timers,emit,settle,tick,downloads:()=>downloads,sets:()=>sets,renders:()=>renders,mode:()=>mode};
   }
   const gm=fixture(true);
-  eq(registerDiagnosticProbes(gm.host),true);
   eq(gm.menus.get("diagnosticsLocalMenu").restricted,true);
   eq(registerLocalDiagnostics(gm.api,gm.host),gm.panelApi);
   gm.api.capture("before ready");await gm.settle();eq(gm.timers.size,0);
@@ -47,14 +46,6 @@ async function exercisePanel(registerLocalDiagnostics,installDiagnostics,createD
   const nodes=()=>{const result=[];const walk=n=>{result.push(n);n.children.forEach(walk)};walk(panel.content);return result};
   const find=(tag,label)=>nodes().find(n=>n.tagName===tag&&n.textContent===label);
   const summaries=()=>nodes().filter(n=>n.tagName==="summary");
-  const Probe=gm.menus.get("diagnosticsProbeMenu").type;
-  const probe=new Probe();eq(probe.rendered,false);
-  await find("button","Probes").click();eq(probe.rendered,true);
-  const probeNodes=probe.content.children[0].children;
-  eq(probeNodes.find(n=>n.textContent==="Network").disabled,true);
-  eq(probeNodes.find(n=>n.textContent==="Write").disabled,false);
-  eq(probeNodes.find(n=>n.textContent==="Read").disabled,true);
-  await probe.close();
   eq(summaries().length,1);eq(summaries()[0].textContent.includes("before ready"),true);
   const ack=find("button","Acknowledge");await ack.click();
   eq(gm.api.snapshot().errors[0].count,1);eq(summaries()[0].textContent.startsWith("Seen"),true);
@@ -84,10 +75,26 @@ async function exercisePanel(registerLocalDiagnostics,installDiagnostics,createD
   const p=fixture(false);p.emit("init");p.emit("ready");p.api.capture("player failure");await p.tick();eq(p.renders(),0);
   const forbidden=new p.Panel();await forbidden.render();eq(forbidden.content.children.length,0);
   eq(p.downloads(),0);eq(p.sets(),0);
+  let loaded=0, requested=false, directory="";
+  const remote={recordId:"r:remote:1",count:2,lastObservedAt:"2026-12-14T01:00:00.000Z",source:"module:test",userId:"p",clientId:"remote",error:{message:"remote failure",stack:""}};
+  const storage={
+    status:()=>({root:directory,target:"worlds/world/dio-diagnostics-world",status:"stored",queue:{pending:0}}),
+    async saveDirectory(value){directory=value},
+    async collect({refreshPeers=false}={}){loaded++;requested=refreshPeers;return {target:"worlds/world/dio-diagnostics-world",reports:[],errors:[remote],unavailable:[],failures:[]}}
+  };
+  const shared=fixture(true,storage);shared.emit("init");shared.emit("ready");
+  const sharedPanel=new shared.Panel();await sharedPanel.render({force:true});
+  const sharedNodes=()=>{const out=[];const walk=n=>{out.push(n);n.children.forEach(walk)};walk(sharedPanel.content);return out};
+  const sharedButton=label=>sharedNodes().find(n=>n.tagName==="button"&&n.textContent===label);
+  await sharedButton("Refresh").click();eq(loaded,1);
+  eq(sharedNodes().some(n=>n.tagName==="summary"&&n.textContent.includes("remote failure")),true);
+  await sharedButton("ExportAll").click();eq(requested,true);eq(shared.downloads(),1);
+  const dir=sharedNodes().find(n=>n.tagName==="input"&&n.type==="text");dir.value="reports";
+  await sharedButton("SaveDirectory").click();eq(directory,"reports");
   const notification=fixture(true);let updates=0;const remove=notification.api.subscribeErrors(()=>updates++);
   notification.api.capture("a");notification.api.capture("b");await notification.settle();eq(updates,1);
   remove();notification.api.capture("c");await notification.settle();eq(updates,1);
   notification.api.dispose();
   return checks;
 }
-(async()=>{ const {registerLocalDiagnostics}=await import('../scripts/diagnostics/local-menu.js');const {installDiagnostics}=await import('../scripts/diagnostics/client.js');const {createDiagnosticsCore}=await import('../scripts/diagnostics/core.js');const {registerDiagnosticProbes}=await import('../scripts/diagnostics/probe-menu.js');console.log('PASS: diagnostics local panel, '+await exercisePanel(registerLocalDiagnostics,installDiagnostics,createDiagnosticsCore,registerDiagnosticProbes)+' assertions');})().catch(error=>{console.error(error);process.exitCode=1;});
+(async()=>{ const {registerLocalDiagnostics}=await import('../scripts/diagnostics/local-menu.js');const {installDiagnostics}=await import('../scripts/diagnostics/client.js');const {createDiagnosticsCore}=await import('../scripts/diagnostics/core.js');console.log('PASS: diagnostics local panel, '+await exercisePanel(registerLocalDiagnostics,installDiagnostics,createDiagnosticsCore)+' assertions');})().catch(error=>{console.error(error);process.exitCode=1;});

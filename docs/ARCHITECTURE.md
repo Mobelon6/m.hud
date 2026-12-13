@@ -17,3 +17,5 @@
 
 ## Первый реализуемый блок
 Диагностика не зависит от Actor Context, HUD или успешного ready основного entry. Независимое ядро → ранний bootstrap → адаптеры транспорта/хранилища → GM UI. Технический план: docs/specs/DIAGNOSTICS-IMPLEMENTATION.md. Существующие GM Requests и Remote Owner Rolls остаются неизменными до их этапа; не копировать доверие к client-supplied requesterId в новую подсистему.
+
+0.2.524: Diagnostics storage.js владеет очередью/штатным query/FilePicker, local-menu.js — ручным GM UI и экспортом, local-report.js — формированием локального/общего архива, client.js/core.js — сбором. Не связывать транспорт с игровыми запросами и HUD.

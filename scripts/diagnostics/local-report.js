@@ -34,6 +34,24 @@ export function createLocalReportTools() {
       "performance.json": stringify(performance)
     };
   }
+  function combinedReportFiles(local, collected, exportedAt = new Date().toISOString()) {
+    if (!valid(local) || !Array.isArray(collected?.reports)) throw Error("Combined report unavailable");
+    const clients=collected.reports, stringify=value=>JSON.stringify(value,null,2)+"\n";
+    const provenance=c=>({userId:c.scope.userId,worldId:c.scope.worldId,sessionId:c.sessionId,clientId:c.clientId,server:c.server,local:c.local});
+    const group=(c,key)=>({...provenance(c),[key]:c[key]});
+    return {
+      "manifest.json": stringify({schemaVersion:1,exportedAt,coverage:"world-server-and-local",target:collected.target,
+        serverReportsIncluded:clients.some(c=>c.server),otherClientsIncluded:clients.some(c=>c.scope.userId!==local.identity?.userId||c.clientId!==local.clientId),
+        completeHistory:false,unavailableClients:collected.unavailable,failedFiles:collected.failures,
+        clients:clients.map(c=>({...provenance(c),stats:c.stats})),
+        notes:["Includes readable reports in the current configured directory and this GM's current buffer.",
+          "Cumulative counts are merged, not summed. Buffers may have evicted data. Review before sharing."]}),
+      "environment.json": stringify(clients.map(c=>group(c,"environment"))),
+      "errors.json": stringify(clients.flatMap(c=>c.errors)),
+      "events.json": stringify(clients.map(c=>group(c,"events"))),
+      "performance.json": stringify(clients.map(c=>group(c,"performance")))
+    };
+  }
   // ZIP32 STORE. Fixed ASCII filenames, UTF-8 content, no external library.
   function zip(files, encode) {
     const entries = Object.entries(files);
@@ -55,7 +73,7 @@ export function createLocalReportTools() {
     for (const [name, content] of entries) {
       if (!/^[a-z][a-z0-9-]{0,40}\.json$/.test(name) || typeof content !== "string") throw Error("Invalid ZIP entry");
       const path = encode(name), data = encode(content);
-      if (!(path instanceof Uint8Array) || !(data instanceof Uint8Array) || offset + data.length > 16*1024*1024) throw Error("Diagnostic ZIP too large");
+      if (!(path instanceof Uint8Array) || !(data instanceof Uint8Array) || offset + data.length > 64*1024*1024) throw Error("Diagnostic ZIP too large");
       const sum = crc(data);
       const h = header(30);
       h.u32(0,0x04034b50); h.u16(4,20); h.u16(6,0x800); h.u16(12,33); // 1980-01-01
@@ -73,5 +91,5 @@ export function createLocalReportTools() {
     for (const part of [...parts,...central,end.buf]) { result.set(part,at); at += part.length; }
     return result;
   }
-  return Object.freeze({ createReview, reportFiles, zip });
+  return Object.freeze({ createReview, reportFiles, combinedReportFiles, zip });
 }

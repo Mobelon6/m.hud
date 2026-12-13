@@ -51,13 +51,12 @@ for (const key of ['autoPlayer', 'keepLast', 'customAltTokenHud']) {
   if (!registrations.some(([moduleId, registered]) => moduleId === 'dio-combat-hud' && registered === key)) throw new Error('Missing init setting: ' + key);
 }
 if (registrations.some(([,key]) => /altTokenHudNonOwner|altTokenHudHealthEstimate/.test(key))) throw new Error('Obsolete card setting registered');
-for (const key of ['diagnosticsProbeMenu', 'diagnosticsLocalMenu']) {
+for (const key of ['diagnosticsLocalMenu']) {
   if (!menus.some(([moduleId, registered]) => moduleId === 'dio-combat-hud' && registered === key)) throw new Error('Missing diagnostic menu: ' + key);
 }
-if (CONFIG.queries !== undefined) throw new Error('Probe must not invent a query registry');
-CONFIG.queries = {};
-for (const fn of callbacks.get('ready') ?? []) if (fn.name === 'tryQuery') await fn();
-if (typeof CONFIG.queries['dio-combat-hud.diagnosticProbe'] !== 'function') throw new Error('Missing deferred synthetic query handler');
+if (CONFIG.queries !== undefined) throw new Error('Diagnostics must not invent a query registry');
+if (!registrations.some(([moduleId,key])=>moduleId==='dio-combat-hud'&&key==='diagnosticsDirectory')) throw new Error('Missing diagnostics directory setting');
+if (menus.some(([,key])=>key==='diagnosticsProbeMenu')) throw new Error('Development probe exposed in production');
 if (menus.length < 1) throw new Error('Expected Dio settings menus to register during init');
 if (!moduleRecord.api) throw new Error('Expected Dio module API to be installed during init');
 if (!registrations.some(([moduleId, key]) => moduleId === 'dio-combat-hud' && key === 'diagnosticsExtended')) throw new Error('Expected diagnostics setting registration');
