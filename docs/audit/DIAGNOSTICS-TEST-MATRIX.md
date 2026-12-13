@@ -102,3 +102,5 @@ D-08: штатный roundtrip PASS, sender context принят, raw privacy NO
 
 ## 0.2.524 — production D3/D4b (14.12.2026)
 V8 PASS storage 54 assertions (точные runtime blobs), panel 41 assertions. D-09/D-10/D-11/D-13 mock: sender/activeGM, batch delivery, exact readback, conflict, lost ACK, replay без перезаписи, offline/reload queue, disk failure, directory change. D-15 mock: объединение max count по клиенту, общий manifest, запрос свежих данных, UI export. D-19 mock: ручное окно, 109 повторов без render, явное обновление, настройки пути. D-12: доступность обычной папки известна и принята, дополнительная проверка приватности не обязательна. Node/CI, реальное сохранение/повтор и общий архив NOT RUN на этой версии. D-17 количественные замеры и D-03 wrapper attribution остаются открытыми.
+
+0.2.524: CI PASS 63/63. D-15 локальный/общий ZIP PASS independent Python decoder. Production D3/D4b проверены автоматически, live NOT RUN. Дополнительные synthetic privacy probes не требуются по решению владельца.
