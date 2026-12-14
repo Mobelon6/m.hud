@@ -106,3 +106,5 @@ V8 PASS storage 54 assertions (точные runtime blobs), panel 41 assertions.
 0.2.524: CI PASS 63/63. D-15 локальный/общий ZIP PASS independent Python decoder. Production D3/D4b проверены автоматически, live NOT RUN. Дополнительные synthetic privacy probes не требуются по решению владельца.
 
 0.2.525: 67 V8 storage assertions PASS. D-09/D-10/D-11/D-13 mock: один файл для всех клиентов, прямой выбранный путь, max count/повтор, offline/reload, новый сеанс, отказ записи, сохранение старых файлов при смене папки, не перезаписывать повреждённый файл. D-15: общий экспорт текущего сеанса mock. Реальный upload/overwrite JSON, разрешение canUpload в установленном модуле и Foundry 14.368 NOT RUN; требуется обычная живая проверка, без synthetic privacy probes.
+
+0.2.525: CI PASS 63/63, storage 67 assertions, D-15 локальный/общий ZIP PASS Python decoder. Живая запись одного JSON и его обновление NOT RUN.

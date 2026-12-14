@@ -40,3 +40,5 @@ D5a: [CI №2](https://github.com/Mobelon6/m.hud/actions/runs/49046545295) на 
 0.2.524: [CI №5](https://github.com/Mobelon6/m.hud/actions/runs/49177198345) PASS 63/63, локальный и общий ZIP независимо декодированы Python; [пакет](https://github.com/Mobelon6/m.hud/actions/runs/49177198345/artifacts/16702212279) проверен после скачивания, 53 файла, SHA-256 c720e248def7b050e440002dc142cfa115f3d1e7b5f7dc77d3b26f27b021888d. Live production ещё предстоит.
 
 0.2.525: обновлён diagnostics-storage-behavior.cjs, 67 V8 assertions PASS; Node runner и CI на этой версии предстоят. Live проверить один JSON за сеанс, прямую директорию, запись и повторную запись, reload GM, данные игрока и ZIP.
+
+0.2.525: [CI №6](https://github.com/Mobelon6/m.hud/actions/runs/49288123857) PASS 63/63, 67 storage assertions, локальный и общий ZIP независимо декодированы Python; [пакет](https://github.com/Mobelon6/m.hud/actions/runs/49288123857/artifacts/16751294911) проверен после скачивания, 53 файла, SHA-256 5bdfe21c4210fd343380eac4587af062e0fb46b1ca4ffed7951988319c231b85. Реальное сохранение в выбранной папке и обновление одного JSON предстоят.
