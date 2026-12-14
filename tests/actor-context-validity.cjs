@@ -52,5 +52,11 @@ const api=vm.runInNewContext(functions+'\n;({hudActorCanRead,hudTokenCanRead,hud
   token.visible=true;scene.tokens.delete(document.id);assert.equal(api.hudTargetCanExecute({actor:synthetic,token}),false);
   scene.tokens.set(document.id,document);document.object={...token};
   assert.equal(api.hudTargetCanExecute({actor:synthetic,token}),false,'destroyed placeable cannot be reused');
+  const linked1={id:'l1',actor:a,isOwner:true},linked2={id:'l2',actor:a,isOwner:true};
+  canvas.tokens.placeables=[linked1,linked2];
+  assert.equal(api.actorSceneToken(a),null);
+  linked2.controlled=true;assert.equal(api.actorSceneToken(a),linked2);
+  linked1.controlled=true;assert.equal(api.actorSceneToken(a),null);
+  canvas.tokens.placeables=[linked1];assert.equal(api.actorSceneToken(a),linked1);
   console.log('PASS: actor-context-validity.cjs');
 })().catch(error=>{console.error(error);process.exit(1);});

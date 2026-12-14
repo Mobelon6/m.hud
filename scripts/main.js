@@ -888,7 +888,7 @@ function activeHudGroupEntries() {
   const portraitContext = uiState.portraitSceneSelectionContext;
   if (portraitContext?.mode === "tokens" && Array.isArray(portraitContext.tokenIds)) {
     const entries = portraitContext.tokenIds.map(id => controlledTokenById(id)).filter(hudTokenCanRead);
-    if (entries.length) return entries;
+    return entries;
   }
 
   const controlled = controlledActorTokens().filter(token => !uiState.startupIgnoreControlledTokens ||
@@ -920,7 +920,10 @@ function hudGroupEntryById(entryId, entries = activeHudGroupEntries()) {
 function selectedTokenTargets(fallbackActor = uiState.actor) {
   if (uiState.hudCanvasChanging) return [];
   const groupEntries = activeHudGroupEntries();
-  const focused = groupEntries.length > 1 ? activeMultiFocusToken(groupEntries) : null;
+  const focused = activeMultiFocusToken(groupEntries);
+  // A stale click on the last rendered focused portrait cannot become a group
+  // command merely because its member was deleted or lost permission.
+  if (uiState.multiFocusTokenId && (!focused?.actor || focused._dioGroupSource)) return [];
   if (focused?.actor && !focused._dioGroupSource) {
     const target = { token: hudGroupEntryToken(focused), actor: focused.actor };
     return hudTargetCanExecute(target) ? [target] : [];
@@ -970,7 +973,9 @@ function sameHudActor(left, right) {
 function actorSceneToken(actor) {
   if (!actor) return null;
   const tokens = collectionContents(canvas?.tokens?.placeables).filter(token => sameHudActor(token?.actor, actor) && hudTokenCanRead(token));
-  return tokens.find(token => token.controlled) ?? tokens.find(token => token.isOwner) ?? tokens[0] ?? null;
+  const controlled = tokens.filter(token => token.controlled);
+  if (controlled.length === 1) return controlled[0];
+  return tokens.length === 1 ? tokens[0] : null;
 }
 
 function resetHudPopovers() {
@@ -7789,13 +7794,35 @@ async function runSelectedTokenAction(actor, callback, { concurrent=false }={}) 
   return Promise.allSettled(tasks);
 }
 
+function initiativeCombatantCandidates(combat, target) {
+  const { actor, token } = target ?? {};
+  if (!combat || !actor) return [];
+  const tokenDocument = tokenDocumentForRemoteRoll(token);
+  const sceneId = tokenDocument?.parent?.id ?? tokenDocument?.scene?.id;
+  const matching = collectionContents(combat.combatants).filter(c => sameHudActor(c.actor, actor));
+  if (token) {
+    // IDs are only unique inside their Scene. An equal tokenId in a different
+    // Scene (or a combatant for the base Actor) is not this target.
+    if (!tokenDocument?.id || !sceneId) return [];
+    return matching.filter(c => c.tokenId === tokenDocument.id && c.sceneId === sceneId);
+  }
+  if (actor.isToken) return [];
+  // An explicit Actor-only combatant wins. Otherwise only a unique existing
+  // combatant (possibly off-scene) is unambiguous. Never choose the first.
+  const actorOnly = matching.filter(c => !c.tokenId);
+  return actorOnly.length ? actorOnly : matching;
+}
+
 async function ensureInitiativeCombatantContext(target) {
   const actor = target?.actor;
-  if (!actor || !game.user?.isGM) return null;
+  if (!game.user?.isGM || !hudTargetCanExecute(target)) return null;
+  const tokenDocument = tokenDocumentForRemoteRoll(target.token);
+  const targetSceneId = tokenDocument?.parent?.id ?? tokenDocument?.scene?.id;
+  if (target.token && (!tokenDocument?.id || !targetSceneId)) return null;
 
   let combat = game.combat ?? null;
   if (!combat) {
-    const sceneId = canvas?.scene?.id ?? game.scenes?.active?.id ?? null;
+    const sceneId = targetSceneId ?? canvas?.scene?.id ?? game.scenes?.active?.id ?? null;
     if (!sceneId) return null;
     try {
       combat = await CONFIG.Combat.documentClass.create({ scene: sceneId, active: true });
@@ -7804,52 +7831,31 @@ async function ensureInitiativeCombatantContext(target) {
       return null;
     }
   }
-
-  const tokenDocument = tokenDocumentForRemoteRoll(target?.token);
-  let combatant = null;
-  if (tokenDocument?.id) {
-    combatant = combat.getCombatantsByToken?.(tokenDocument.id)?.[0] ?? target?.token?.combatant ?? null;
-    if (!combatant) {
-      try {
-        const created = await combat.createEmbeddedDocuments("Combatant", [{
-          actorId: actor.id,
-          tokenId: tokenDocument.id,
-          sceneId: tokenDocument.parent?.id ?? combat.scene?.id ?? canvas?.scene?.id ?? null,
-          name: String(actor.name ?? tokenDocument.name ?? "")
-        }]);
-        combatant = created?.[0] ?? null;
-      } catch (error) {
-        console.warn(`${MODULE_ID} | Failed to create token combatant for initiative request`, tokenDocument.id, error);
-        return null;
-      }
-    }
-    if (combatant && String(combatant.name ?? "") !== String(actor.name ?? "")) {
-      try { await combatant.update({ name: String(actor.name ?? "") }); }
-      catch (_error) {}
-    }
-    return combatant;
-  }
-
-  // Group Actor members can exist only as world Actors with no scene Token. In
-  // that case create an actor-only Combatant so DnD5e initiative has a valid
-  // participant and speaker instead of falling through to an undefined token.
-  combatant = combat.getCombatantsByActor?.(actor.id)?.[0] ?? null;
+  if (!hudTargetCanExecute(target) || game.combat !== combat) return null;
+  const candidates = initiativeCombatantCandidates(combat, target);
+  if (candidates.length > 1) return null;
+  let combatant = candidates[0] ?? null;
   if (!combatant) {
+    // Do not insert a Token from another Scene into a scene-bound encounter.
+    if (tokenDocument && combat.scene?.id && combat.scene.id !== targetSceneId) return null;
     try {
       const created = await combat.createEmbeddedDocuments("Combatant", [{
         actorId: actor.id,
-        name: String(actor.name ?? "")
+        ...(tokenDocument ? { tokenId: tokenDocument.id, sceneId: targetSceneId } : {}),
+        name: String(actor.name ?? tokenDocument?.name ?? "")
       }]);
       combatant = created?.[0] ?? null;
     } catch (error) {
-      console.warn(`${MODULE_ID} | Failed to create actor-only combatant`, actor.id, error);
+      console.warn(`${MODULE_ID} | Failed to create combatant for initiative request`, error);
       return null;
     }
   }
-
+  if (!hudTargetCanExecute(target) || game.combat !== combat ||
+      initiativeCombatantCandidates(combat, target).length !== 1 ||
+      initiativeCombatantCandidates(combat, target)[0] !== combatant) return null;
   if (combatant && String(combatant.name ?? "") !== String(actor.name ?? "")) {
     try { await combatant.update({ name: String(actor.name ?? "") }); }
-    catch (_error) {}
+    catch (error) { console.warn(`${MODULE_ID} | Failed to update combatant name`, error); }
   }
   return combatant;
 }
@@ -7864,16 +7870,28 @@ async function rollSelectedInitiative(actor, _event = null) {
   const eligibleTargets = targets.length <= 1 ? targets : targets.filter(initiativeEligibleTarget);
   if (!eligibleTargets.length) return;
 
+  let launchCombat = game.combat ?? null;
   const runTarget = async target => {
-    if (game.user?.isGM) await ensureInitiativeCombatantContext(target);
+    if (!hudTargetCanExecute(target) || (launchCombat && game.combat !== launchCombat)) return false;
+    const combatant = game.user?.isGM
+      ? await ensureInitiativeCombatantContext(target)
+      : (() => {
+          const candidates = initiativeCombatantCandidates(launchCombat, target);
+          return candidates.length === 1 ? candidates[0] : null;
+        })();
+    launchCombat ??= game.combat ?? null;
+    if (!combatant || !launchCombat || game.combat !== launchCombat ||
+        !hudTargetCanExecute(target) ||
+        initiativeCombatantCandidates(launchCombat, target).length !== 1 ||
+        initiativeCombatantCandidates(launchCombat, target)[0] !== combatant) {
+      ui.notifications?.warn(localize("DIOHUD.Unavailable"));
+      return false;
+    }
 
-    // Initiative is intentionally never delegated by Shift+LMB. Combat Carousel
-    // already exposes player-side initiative controls, while this HUD button is
-    // the GM/local path. Ignore modifier state and always use the standard local
-    // initiative flow.
-    const combatantId = target.token?.combatant?.id;
-    if (targets.length > 1 && game.combat && combatantId && typeof game.combat.rollInitiative === "function") {
-      return game.combat.rollInitiative([combatantId]);
+    // The existing group path uses native Combat.rollInitiative, addressed to
+    // the validated Combatant rather than a placeable's combatant getter.
+    if (targets.length > 1 && typeof launchCombat.rollInitiative === "function") {
+      return launchCombat.rollInitiative([combatant.id]);
     }
     return rollInitiative(target.actor, target.token, null);
   };
@@ -8320,22 +8338,39 @@ async function executeEntry(actor, key, forcedKind = null, event = null) {
   return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
 }
 
-async function rollInitiative(actor, token, _event = null) {
-  if (!actor) return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
+function initiativeActorDialogIsExact(combat, target, combatant) {
+  const actor = target.actor;
+  if (!combat || !combatant || typeof actor.getActiveTokens !== "function") return false;
+  // DnD5e 5.3.3/6.0.5 rollInitiativeDialog invokes Actor.rollInitiative
+  // with createCombatants:true. The world Actor path may affect all linked
+  // combatants, not just the intended one. Keep this dialog only when its
+  // native expansion cannot change the captured address.
+  const related = collectionContents(combat.combatants).filter(c =>
+    actor.isToken
+      ? c.tokenId === combatant.tokenId && c.sceneId === combatant.sceneId
+      : c.actorId === actor.id);
+  if (related.length !== 1 || related[0] !== combatant) return false;
+  const activeTokens = actor.getActiveTokens(false, true);
+  if (!combatant.tokenId) return activeTokens.length === 0;
+  return activeTokens.length === 1 &&
+    activeTokens[0].id === combatant.tokenId &&
+    activeTokens[0].parent?.id === combatant.sceneId &&
+    sameHudActor(activeTokens[0].actor, actor);
+}
 
-  // Use the system's own initiative-dialog entry point exactly as DnD5e 5.3.x
-  // defines it. The prior hand-built D20Roll.build configuration reproduced
-  // most of the system flow but left dialog presentation metadata incomplete,
-  // which surfaced as a literal "undefined" subject line. The combatant context
-  // is prepared before reaching this function, so no custom dialog construction
-  // is required here.
+async function rollInitiative(actor, token, _event = null) {
+  const target = { actor, token };
+  const combat = game.combat;
+  const candidates = initiativeCombatantCandidates(combat, target);
+  const combatant = candidates.length === 1 ? candidates[0] : null;
+  if (!hudTargetCanExecute(target) || !combatant) return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
+
   if (typeof actor.rollInitiativeDialog === "function") {
-    // DnD5e v5.3.x renders `window.subtitle` directly beneath the initiative
-    // dialog title. Some wrappers in module-heavy worlds can leave that
-    // option as an actual undefined value even though the base system defaults
-    // it to an empty string. Always provide the concrete Actor name so the
-    // dialog never renders a literal "undefined" in solo, multi, or group
-    // initiative flows.
+    // Do not silently drop the individual roll configuration dialog or
+    // redirect its roll to other linked/off-scene Combatants.
+    if (!initiativeActorDialogIsExact(combat, target, combatant)) {
+      return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
+    }
     const subtitle = String(actor.name ?? token?.name ?? "");
     return actor.rollInitiativeDialog(
       { event: null },
@@ -8343,12 +8378,7 @@ async function rollInitiative(actor, token, _event = null) {
     );
   }
 
-  const tokenDocument = tokenDocumentForRemoteRoll(token);
-  const combatant = token?.combatant
-    ?? (tokenDocument?.id ? game.combat?.getCombatantsByToken?.(tokenDocument.id)?.[0] : null)
-    ?? game.combat?.getCombatantsByActor?.(actor.id)?.[0]
-    ?? null;
-  if (combatant && game.combat?.rollInitiative) return game.combat.rollInitiative([combatant.id]);
+  if (typeof combat.rollInitiative === "function") return combat.rollInitiative([combatant.id]);
   return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
 }
 

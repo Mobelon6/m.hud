@@ -114,7 +114,9 @@ async function clickPortrait(id, shiftKey = false) {
   tokens[3].actor = original;
   // Deletion of a focused Token invalidates the focus, never another Actor's data.
   await clickPortrait('t2'); render();
-  canvas.tokens.placeables = tokens.filter(t => t.id !== 't2'); render();
+  canvas.tokens.placeables = tokens.filter(t => t.id !== 't2');
+  assert.equal(api.selectedTokenTargets().length,0,'stale focused command must not address the remaining group');
+  render();
   assert.equal(state.multiFocusTokenId, null);
   assert.equal(state.actor, actors[0]);
   // Ordinary scene selection leaves pinned context and returns to solo mode.
