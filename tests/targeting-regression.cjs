@@ -80,11 +80,12 @@ assert.match(js, /rollSelectedTool[\s\S]*concurrent: remoteRollDelegationRequest
 assert.match(js, /rollSelectedDeathSave[\s\S]*concurrent: remoteRollDelegationRequested\(event\)/);
 
 // Main-HUD initiative stays local, while the shared remote transport exposes an initiative descriptor for Combat Carousel only.
-assert.match(js, /async function rollSelectedInitiative\(actor, _event = null\)[\s\S]*ensureInitiativeCombatantContext\(target\)[\s\S]*rollInitiative\(target\.actor, target\.token, null\)/);
-assert.match(js, /case "initiative":[\s\S]*?rollInitiative\(actor, token, null\)/);
+assert.match(js, /async function rollSelectedInitiative\(actor, _event = null\)[\s\S]*ensureInitiativeCombatantContext\(target\)[\s\S]*rollInitiative\(target\.actor, target\.token, null, \{ target, combat: launchCombat, combatant \}\)/);
+assert.match(js, /case "initiative":[\s\S]*?rollInitiative\(actor, token, null, \{ target: \{ actor, token, tokenDocument \} \}\)/);
 assert.doesNotMatch(js, /\{ kind: "initiative" \}/);
-assert.match(js, /async function rollInitiative\(actor, token, _event = null\)[\s\S]*actor\.rollInitiativeDialog\([\s\S]*\{ options: \{ window: \{ subtitle \} \} \}[\s\S]*\)/);
-assert.doesNotMatch(js, /CONFIG\.Dice\.D20Roll\.build\(config, dialogConfig, messageOptions\)/);
+assert.match(js, /async function rollInitiative\(actor, token, _event = null, captured = null\)[\s\S]*D20Roll\.build\([\s\S]*window: \{ subtitle:[\s\S]*combat\.rollInitiative\(\[combatant\.id\]/);
+assert.match(js, /hudInitiativeAddressValid\(combat, target, combatant\)/);
+assert.doesNotMatch(js, /_cachedInitiativeRoll/);
 
 assert.match(js, /Hooks\.once\("ready"[\s\S]*registerRemoteRollNativeSocket\(\)/);
 assert.doesNotMatch(js, /Hooks\.once\("init"[\s\S]{0,300}registerRemoteRollSocketlib\(\)/);

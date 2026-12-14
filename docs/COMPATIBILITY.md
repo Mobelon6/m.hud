@@ -5,3 +5,5 @@
 Из исходного кода также подтверждена необязательная интеграция SocketLib для remote owner rolls, с native module socket fallback (main.js L7529/L7551/ready). Наличие SocketLib у пользователя и пригодность для приватной диагностики неизвестны; не превращать его в обязательную зависимость без согласования.
 
 Публичные контракты диагностики V14, кандидаты на транспорт и ограничения: [аудит](audit/DIAGNOSTICS-API.md). SocketLib не доказательство приватности. При проверке реального окружения собрать точные версии до изменения совместимости.
+
+3C: проверены DnD5e release-5.3.3 и release-6.0.5 module/documents/actor/actor.mjs, combat.mjs, combatant.mjs и module/dice/basic-roll.mjs; Foundry V14 Combat.rollInitiative public API: https://foundryvtt.com/api/v14/classes/foundry.documents.Combat.html#rollinitiative. Адресный диалог использует штатный D20Roll.build/BasicRoll и Combat.rollInitiative; локальный временный Combatant.getInitiativeRoll provider на время вызова, не private actor cache. Требуется live с Midi-QOL/DSN/другими roll wrappers, включая инициативную группировку 6.x и privacy; не считать их подтверждёнными.

@@ -4,11 +4,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '..', 'scripts/main.js'), 'utf8');
-const names = ['collectionContents','sameHudActor','initiativeCombatantCandidates','ensureInitiativeCombatantContext','initiativeActorDialogIsExact','rollInitiative'];
+const names = ['collectionContents','sameHudActor','initiativeCombatantCandidates','ensureInitiativeCombatantContext'];
 const functions = names.map(name => {
   const start = source.indexOf('function '+name+'(');
   assert.ok(start >= 0, name);
-  return source.slice(['ensureInitiativeCombatantContext','rollInitiative'].includes(name)?start-6:start,source.indexOf('\n}\n',start)+2);
+  return source.slice(name==='ensureInitiativeCombatantContext'?start-6:start,source.indexOf('\n}\n',start)+2);
 }).join('\n');
 const actor = {id:'actor-1',uuid:'Actor.actor-1',name:'Hero',img:'invalid-image'};
 const scene = {id:'scene-1'}, otherScene = {id:'scene-2'};
@@ -27,7 +27,7 @@ const game={user:{isGM:true},combat};
 actor.getActiveTokens=()=>[token.document];
 actor.rollInitiativeDialog=async (...args)=>{dialogs.push(args)};
 const context=vm.createContext({game,canvas:{scene},tokenDocumentForRemoteRoll:t=>t?.document??null,hudTargetCanExecute:t=>Boolean(t?.actor),MODULE_ID:'dio-combat-hud',console,ui:{notifications:{warn:m=>warnings.push(m)}},localize:k=>k});
-vm.runInContext(functions+'\n;globalThis.api={initiativeCombatantCandidates,ensureInitiativeCombatantContext,initiativeActorDialogIsExact,rollInitiative};',context);
+vm.runInContext(functions+'\n;globalThis.api={initiativeCombatantCandidates,ensureInitiativeCombatantContext};',context);
 (async()=>{
  const api=context.api;
  const off={id:'off',actor,actorId:actor.id,sceneId:otherScene.id,tokenId:'token-1',name:actor.name};
@@ -38,14 +38,6 @@ vm.runInContext(functions+'\n;globalThis.api={initiativeCombatantCandidates,ensu
  assert.equal(await api.ensureInitiativeCombatantContext({actor,token:otherToken}),off);
  assert.equal(created.length,1);
  assert.equal(await api.ensureInitiativeCombatantContext({actor,token:null}),null,'ambiguous Actor-only target');
- await api.rollInitiative(actor,token);assert.equal(dialogs.length,0);assert.equal(warnings.length,1);
- combat.combatants=[exact];
- await api.rollInitiative(actor,token);assert.equal(dialogs.length,1);
- assert.equal(dialogs[0][1].options.window.subtitle,'Hero');
- actor.getActiveTokens=()=>[token.document,otherToken.document];
- await api.rollInitiative(actor,token);assert.equal(dialogs.length,1);
- delete actor.rollInitiativeDialog;
- await api.rollInitiative(actor,token);assert.deepEqual(rolls,[['new-1']]);
  combat.combatants=[off];
  assert.equal(await api.ensureInitiativeCombatantContext({actor,token:null}),off,'unique off-scene combatant');
  combat.combatants=[];

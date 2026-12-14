@@ -7547,7 +7547,7 @@ function remoteRollResultCompleted(result) {
   return result !== null && result !== undefined && result !== false;
 }
 
-async function executeRemoteRollDescriptor(actor, token, roll = {}) {
+async function executeRemoteRollDescriptor(actor, token, roll = {}, tokenDocument = null) {
   if (!actor) return false;
   switch (roll.kind) {
     case "death-save": {
@@ -7571,7 +7571,7 @@ async function executeRemoteRollDescriptor(actor, token, roll = {}) {
       return remoteRollResultCompleted(result);
     }
     case "initiative": {
-      const result = await rollInitiative(actor, token, null);
+      const result = await rollInitiative(actor, token, null, { target: { actor, token, tokenDocument } });
       return remoteRollResultCompleted(result);
     }
     default:
@@ -7583,12 +7583,12 @@ async function handleSocketlibRemoteOwnerRoll(payload = {}) {
   const requester = game.users?.get?.(payload.requesterId);
   if (!requester?.active || !requester.isGM) return { status: "unavailable" };
 
-  const { actor, token } = await resolveRemoteRollTarget(payload.target ?? {});
+  const { actor, token, tokenDocument } = await resolveRemoteRollTarget(payload.target ?? {});
   const owner = CONST?.DOCUMENT_OWNERSHIP_LEVELS?.OWNER ?? 3;
   if (!actor?.testUserPermission?.(game.user, owner)) return { status: "unavailable" };
 
   try {
-    const rolled = await executeRemoteRollDescriptor(actor, token, payload.roll ?? {});
+    const rolled = await executeRemoteRollDescriptor(actor, token, payload.roll ?? {}, tokenDocument);
     return { status: rolled ? "rolled" : "cancelled" };
   } catch (error) {
     console.error(`${MODULE_ID} | SocketLib remote owner roll failed`, error);
@@ -7651,7 +7651,7 @@ async function handleRemoteRollRequest(message) {
   const requester = game.users?.get?.(message.requesterId);
   if (!requester?.active || !requester.isGM) return;
 
-  const { actor, token } = await resolveRemoteRollTarget(message.target ?? {});
+  const { actor, token, tokenDocument } = await resolveRemoteRollTarget(message.target ?? {});
   const owner = CONST?.DOCUMENT_OWNERSHIP_LEVELS?.OWNER ?? 3;
   if (!actor?.testUserPermission?.(game.user, owner)) {
     emitRemoteRollSocket({
@@ -7677,7 +7677,7 @@ async function handleRemoteRollRequest(message) {
 
   let status = "cancelled";
   try {
-    status = await executeRemoteRollDescriptor(actor, token, message.roll ?? {}) ? "rolled" : "cancelled";
+    status = await executeRemoteRollDescriptor(actor, token, message.roll ?? {}, tokenDocument) ? "rolled" : "cancelled";
   } catch (error) {
     console.error(`${MODULE_ID} | Remote owner roll failed`, error);
     status = "failed";
@@ -7831,10 +7831,11 @@ async function runSelectedTokenAction(actor, callback, { concurrent=false }={}) 
 function initiativeCombatantCandidates(combat, target) {
   const { actor, token } = target ?? {};
   if (!combat || !actor) return [];
-  const tokenDocument = tokenDocumentForRemoteRoll(token);
+  if (target.combatant) return target.combat === combat && hudTargetCanExecute(target) ? [target.combatant] : [];
+  const tokenDocument = target.tokenDocument ?? tokenDocumentForRemoteRoll(token);
   const sceneId = tokenDocument?.parent?.id ?? tokenDocument?.scene?.id;
   const matching = collectionContents(combat.combatants).filter(c => sameHudActor(c.actor, actor));
-  if (token) {
+  if (token || tokenDocument) {
     // IDs are only unique inside their Scene. An equal tokenId in a different
     // Scene (or a combatant for the base Actor) is not this target.
     if (!tokenDocument?.id || !sceneId) return [];
@@ -7904,23 +7905,17 @@ async function rollSelectedInitiative(actor, _event = null) {
   const eligibleTargets = targets.length <= 1 ? targets : targets.filter(initiativeEligibleTarget);
   if (!eligibleTargets.length) return;
 
-  let launchCombat = game.combat ?? null;
+  let launchCombat = targets[0]?.combat ?? game.combat ?? null;
   const runTarget = async target => {
-    if (!hudTargetCanExecute(target) || (launchCombat && game.combat !== launchCombat)) return false;
-    // Do not create a substitute participant in the viewed Combat while the
-    // individual off-scene/Actor-only dialog path is still unresolved.
-    if (target.combatant) {
-      ui.notifications?.warn(localize("DIOHUD.Unavailable"));
-      return false;
-    }
-    const combatant = game.user?.isGM
+    if (!hudTargetCanExecute(target) || (launchCombat && (target.combat ? target.combat !== launchCombat : game.combat !== launchCombat))) return false;
+    const combatant = target.combatant ?? (game.user?.isGM
       ? await ensureInitiativeCombatantContext(target)
       : (() => {
           const candidates = initiativeCombatantCandidates(launchCombat, target);
           return candidates.length === 1 ? candidates[0] : null;
-        })();
+        })());
     launchCombat ??= game.combat ?? null;
-    if (!combatant || !launchCombat || game.combat !== launchCombat ||
+    if (!combatant || !launchCombat || (!target.combat && game.combat !== launchCombat) ||
         !hudTargetCanExecute(target) ||
         initiativeCombatantCandidates(launchCombat, target).length !== 1 ||
         initiativeCombatantCandidates(launchCombat, target)[0] !== combatant) {
@@ -7933,7 +7928,7 @@ async function rollSelectedInitiative(actor, _event = null) {
     if (targets.length > 1 && typeof launchCombat.rollInitiative === "function") {
       return launchCombat.rollInitiative([combatant.id]);
     }
-    return rollInitiative(target.actor, target.token, null);
+    return rollInitiative(target.actor, target.token, null, { target, combat: launchCombat, combatant });
   };
 
   if (eligibleTargets.length === 1) return runTarget(eligibleTargets[0]);
@@ -8379,48 +8374,85 @@ async function executeEntry(actor, key, forcedKind = null, event = null) {
   return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
 }
 
-function initiativeActorDialogIsExact(combat, target, combatant) {
-  const actor = target.actor;
-  if (!combat || !combatant || typeof actor.getActiveTokens !== "function") return false;
-  // DnD5e 5.3.3/6.0.5 rollInitiativeDialog invokes Actor.rollInitiative
-  // with createCombatants:true. The world Actor path may affect all linked
-  // combatants, not just the intended one. Keep this dialog only when its
-  // native expansion cannot change the captured address.
-  const related = collectionContents(combat.combatants).filter(c =>
-    actor.isToken
-      ? c.tokenId === combatant.tokenId && c.sceneId === combatant.sceneId
-      : c.actorId === actor.id);
-  if (related.length !== 1 || related[0] !== combatant) return false;
-  const activeTokens = actor.getActiveTokens(false, true);
-  if (!combatant.tokenId) return activeTokens.length === 0;
-  return activeTokens.length === 1 &&
-    activeTokens[0].id === combatant.tokenId &&
-    activeTokens[0].parent?.id === combatant.sceneId &&
-    sameHudActor(activeTokens[0].actor, actor);
+// The DnD5e Actor dialog eventually calls Actor.rollInitiative with
+// createCombatants:true. That can expand a single HUD target into all linked
+// Tokens. Configure with the same system dice workflow, then address Combat
+// by the captured Combatant id. The prepared roll is supplied to that instance
+// only while the native Combat operation runs (never while the dialog is open).
+const hudInitiativePending = new WeakSet();
+
+function hudInitiativeAddressValid(combat, target, combatant) {
+  if (!combat || !combatant || !hudTargetCanExecute(target)) return false;
+  if (target.combat ? target.combat !== combat : game.combat !== combat) return false;
+  if (game.combats?.get && game.combats.get(combat.id) !== combat) return false;
+  const matches = initiativeCombatantCandidates(combat, target);
+  return matches.length === 1 && matches[0] === combatant &&
+    collectionContents(combat.combatants).includes(combatant);
 }
 
-async function rollInitiative(actor, token, _event = null) {
-  const target = { actor, token };
-  const combat = game.combat;
+async function rollInitiative(actor, token, _event = null, captured = null) {
+  const target = captured?.target ?? { actor, token };
+  const combat = captured?.combat ?? target.combat ?? game.combat;
   const candidates = initiativeCombatantCandidates(combat, target);
-  const combatant = candidates.length === 1 ? candidates[0] : null;
-  if (!hudTargetCanExecute(target) || !combatant) return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
+  const combatant = captured?.combatant ?? (candidates.length === 1 ? candidates[0] : null);
+  const valid = () => hudInitiativeAddressValid(combat, target, combatant);
+  const unavailable = () => { ui.notifications?.warn(localize("DIOHUD.Unavailable")); return false; };
+  if (!valid() || typeof combat.rollInitiative !== "function" || hudInitiativePending.has(combatant)) return unavailable();
 
-  if (typeof actor.rollInitiativeDialog === "function") {
-    // Do not silently drop the individual roll configuration dialog or
-    // redirect its roll to other linked/off-scene Combatants.
-    if (!initiativeActorDialogIsExact(combat, target, combatant)) {
-      return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
+  const { BasicRoll, D20Roll } = CONFIG.Dice ?? {};
+  if (typeof actor.getInitiativeRollConfig !== "function" ||
+      typeof BasicRoll?.getMessageMode !== "function" ||
+      typeof D20Roll?.build !== "function" ||
+      typeof combatant.getInitiativeRoll !== "function") return unavailable();
+
+  hudInitiativePending.add(combatant);
+  try {
+    const rollConfig = actor.getInitiativeRollConfig({ event: null });
+    if (!rollConfig) return unavailable();
+    const message = { rollMode: BasicRoll.getMessageMode() };
+    let roll;
+    if (rollConfig.options?.fixed !== undefined) {
+      roll = new BasicRoll(String(rollConfig.options.fixed), rollConfig.data, rollConfig.options);
+    } else {
+      const rolls = await D20Roll.build({
+        evaluate: false, event: null,
+        hookNames: ["initiativeDialog", "abilityCheck", "d20Test"],
+        rolls: [rollConfig], subject: actor
+      }, { options: {
+        title: game.i18n.localize("DND5E.InitiativeRoll"),
+        window: { subtitle: String(actor.name ?? token?.name ?? "") }
+      } }, message);
+      roll = rolls?.[0];
     }
-    const subtitle = String(actor.name ?? token?.name ?? "");
-    return actor.rollInitiativeDialog(
-      { event: null },
-      { options: { window: { subtitle } } }
-    );
-  }
+    if (!roll) return false;
+    // The dialog can stay open across selection, combat and permission changes.
+    if (!valid() || typeof roll.clone !== "function") return unavailable();
+    if (Hooks.call("dnd5e.preRollInitiative", actor, roll) === false) return false;
+    if (!valid()) return unavailable();
 
-  if (typeof combat.rollInitiative === "function") return combat.rollInitiative([combatant.id]);
-  return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
+    const previous = Object.getOwnPropertyDescriptor(combatant, "getInitiativeRoll");
+    if (previous ? !previous.configurable : !Object.isExtensible(combatant)) return unavailable();
+    const prepared = () => roll.clone();
+    Object.defineProperty(combatant, "getInitiativeRoll", { configurable: true, writable: true, value: prepared });
+    let result;
+    try {
+      // Core V14 messageMode, DnD5e system Combat override (grouping, chat,
+      // turn ordering and initiative recovery) all remain in the native path.
+      result = await combat.rollInitiative([combatant.id], { messageMode: message.rollMode });
+    } finally {
+      if (Object.getOwnPropertyDescriptor(combatant, "getInitiativeRoll")?.value === prepared) {
+        if (previous) Object.defineProperty(combatant, "getInitiativeRoll", previous);
+        else delete combatant.getInitiativeRoll;
+      } else {
+        console.warn(`${MODULE_ID} | Initiative roll provider changed during native operation`, combatant.id);
+      }
+    }
+    if (!result) return false;
+    Hooks.callAll("dnd5e.rollInitiative", actor, [combatant]);
+    return result;
+  } finally {
+    hudInitiativePending.delete(combatant);
+  }
 }
 
 let combatCarousel = null;

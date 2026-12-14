@@ -60,3 +60,5 @@ D5a: [CI №2](https://github.com/Mobelon6/m.hud/actions/runs/49046545295) на 
 3C: [CI №7](https://github.com/Mobelon6/m.hud/actions/runs/49349846033) на 3da8077: 56/64 PASS; 8 FAIL (см. PROGRESS). Синтаксис 40 JS + 66 CJS, JSON, независимый ZIP PASS. Исправлен конфликт shared Group resolver/Main HUD/Info Cards, актуализированы фикстуры и регрессионные шаблоны. Повторный CI ещё не завершён.
 
 3C: CI №8 25388a2 — 64/64 PASS, syntax 40 JS + 66 CJS, diagnostic ZIP и package PASS. Расширены hud-opening-behavior и новый combat-context-behavior (65 suite в runner); проверка нового блока пока не получена, live NOT RUN.
+
+3C: CI №9 031d931 — 65/65 PASS, syntax 40 JS + 67 CJS, diagnostic ZIP и package PASS. Добавлен initiative-dialog-context.cjs (66 suite) и уточнены прежние статические контракты; CI нового блока запрошен, live NOT RUN.

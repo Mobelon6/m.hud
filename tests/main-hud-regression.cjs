@@ -142,7 +142,7 @@ const source = loadRuntimeSource(process.cwd());
 // HUD initiative dialogs must always receive a concrete subtitle rather than
 // allowing wrappers to leak an actual undefined value into DnD5e's window frame.
 assert.match(source, /const subtitle = String\(actor\.name \?\? token\?\.name \?\? ""\);/);
-assert.match(source, /actor\.rollInitiativeDialog\([\s\S]*\{ options: \{ window: \{ subtitle \} \} \}[\s\S]*\)/);
+assert.match(source, /async function rollInitiative\(actor, token, _event = null, captured = null\)[\s\S]*D20Roll\.build\([\s\S]*window: \{ subtitle:[\s\S]*combat\.rollInitiative\(\[combatant\.id\]/);
 
 // Side status icons move visually by one full radius after the second upward nudge.
 // The backplates still use the unmodified pyramid geometry in effectBackplateSpec.

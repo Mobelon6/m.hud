@@ -66,7 +66,7 @@ assert.match(js, /function renderRollPanel\(actor\)[\s\S]*const presentationActo
 assert.match(js, /async function rollSelectedAbility\(actor[\s\S]*runSelectedTokenAction/);
 assert.match(js, /async function rollSelectedSkill\(actor[\s\S]*runSelectedTokenAction/);
 assert.match(js, /async function rollSelectedTool\(actor[\s\S]*runSelectedTokenAction/);
-assert.match(js, /async function rollInitiative\(actor, token, _event = null\)[\s\S]*actor\.rollInitiativeDialog\([\s\S]*\{ options: \{ window: \{ subtitle \} \} \}[\s\S]*\)/);
+assert.match(js, /async function rollInitiative\(actor, token, _event = null, captured = null\)[\s\S]*D20Roll\.build\([\s\S]*window: \{ subtitle:[\s\S]*combat\.rollInitiative\(\[combatant\.id\]/);
 assert.match(js, /function ensureInitiativeCombatantContext\(target\)[\s\S]*createEmbeddedDocuments\("Combatant"[\s\S]*actorId: actor\.id[\s\S]*name: String\(actor\.name/);
 }
 

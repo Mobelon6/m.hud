@@ -43,6 +43,7 @@ const suites = [
   'main-hud-regression.cjs',
   'group-multitoken-regression.cjs',
   'initiative-combatant-behavior.cjs',
+  'initiative-dialog-context.cjs',
   'inventory-equipment-regression.cjs',
   'wallet-container-regression.cjs',
   'panels-regression.cjs',
