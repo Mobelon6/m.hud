@@ -45,6 +45,7 @@ const suites = [
   'initiative-combatant-behavior.cjs',
   'initiative-dialog-context.cjs',
   'inventory-equipment-regression.cjs',
+  'hand-equipment-context.cjs',
   'wallet-container-regression.cjs',
   'panels-regression.cjs',
   'container-progressive-slots.cjs',

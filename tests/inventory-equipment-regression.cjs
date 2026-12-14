@@ -121,7 +121,7 @@ assert.match(main, /data-command="use-equipment-item"/);
 
 // Hand layout changes are synchronized to DnD5e system.equipped state.
 assert.match(main, /const previousHands = \{ \.\.\.layout\.hands \}/);
-assert.match(main, /await syncHandEquipmentStates\(actor, previousHands, layout\.hands\)/);
+assert.match(main, /if \(handsChanged\)[\s\S]*?await syncHandEquipmentStates\(actor, previousHands, layout\.hands\)/);
 assert.match(main, /async function syncHandEquipmentStates\(actor, previousHands, nextHands\)/);
 assert.match(main, /async function setHandItemEquipped\(item, equipped\)/);
 assert.match(main, /await setHandItemEquipped\(item, false\)/);

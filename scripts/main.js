@@ -291,7 +291,7 @@ const uiState = createMainHudState();
 
 const remoteRollRequests = new Map();
 const handEquipmentReconcileQueues = new Map();
-const handEquipmentBootstrappedActors = new Set();
+const handEquipmentBootstrappedActors = new WeakSet();
 let remoteRollSocketlib = null;
 let remoteRollSocketlibRegistered = false;
 let remoteRollSocketlibReady = false;
@@ -1425,12 +1425,30 @@ async function updateActorLayout(actor, mutate) {
     ui.notifications?.warn(localize("DIOHUD.OwnerOnly"));
     return;
   }
+  return queueActorLayoutOperation(actor, () => writeActorLayout(actor, mutate));
+}
+
+// Called inside the Actor's queue, including by sheet reconciliation.
+async function writeActorLayout(actor, mutate) {
+  if (!actor?.isOwner) return false;
   const layout = actorLayout(actor);
   const previousHands = { ...layout.hands };
   mutate(layout);
   layout.version = 5;
+  const handsChanged = !handsEqual(previousHands, layout.hands);
+  // Pinning a spell/consumable must never re-equip a stale hand entry.
+  if (handsChanged) {
+    try {
+      await syncHandEquipmentStates(actor, previousHands, layout.hands);
+    } catch (error) {
+      // The sheet remains authoritative if a native write fails midway.
+      await reconcileActorHandsFromCurrentEquipment(actor);
+      throw error;
+    }
+  }
+  if (!actor.isOwner) return false;
   await actor.setFlag(MODULE_ID, "layout", layout);
-  await syncHandEquipmentStates(actor, previousHands, layout.hands);
+  return true;
 }
 
 function itemKey(itemId, activityId = null) {
@@ -1749,7 +1767,7 @@ function handCandidates(actor, hand) {
   return collectionContents(actor?.items)
     .filter(item => {
       if (isVirtualUnarmedItem(item)) return false;
-      if (item?.type === "weapon") return true;
+      if (item?.type === "weapon") return hand === "main" || (hand === "off" && !isTwoHanded(item));
       return hand === "off" && isShieldEquipment(item);
     })
     .map(item => ({ key: item.id, item, name: item.name, img: item.img }))
@@ -1789,7 +1807,7 @@ function equipmentItemCanAttune(item) {
 
 async function toggleEquipmentItemState(actor, itemId, state) {
   const item = actor?.items?.get?.(itemId);
-  if (!item || !item.isOwner) return;
+  if (!actor?.isOwner || !item || !item.isOwner) return;
   if (state === "equipped" && item.system && ("equipped" in item.system)) {
     await item.update({ "system.equipped": !item.system.equipped });
     return;
@@ -1892,21 +1910,27 @@ async function syncHandEquipmentStates(actor, previousHands, nextHands) {
   const before = handItemIdSet(previousHands);
   const after = handItemIdSet(nextHands);
   const removed = [...before].filter(id => !after.has(id));
+  // Validate the requested equipment before removing anything.
+  for (const [hand, id] of Object.entries(nextHands)) {
+    if (!id) continue;
+    const item = actor.items?.get?.(id);
+    if (!handItemAllowed(item, hand) || !item.isOwner || !("equipped" in (item.system ?? {}))) {
+      throw new Error("Requested hand equipment is unavailable");
+    }
+  }
 
   for (const id of removed) {
     const item = actor.items?.get?.(id);
     const handEquippable = item?.type === "weapon" || isShieldEquipment(item);
     if (!handEquippable) continue;
+    if (!actor.isOwner) throw new Error("Actor ownership changed during hand update");
     await setHandItemEquipped(item, false);
   }
-  // A weapon, or a shield assigned to the off hand, remains system-level equipped.
-  // Reassert the state for all current hand contents so moving the same weapon
-  // between hands, or changing other layout data while it is held, cannot leave
-  // the Actor with a hand-slot Item that is system-level unequipped.
+  // Only an explicit hand change can reassert equipment.
   for (const id of after) {
     const item = actor.items?.get?.(id);
     const handEquippable = item?.type === "weapon" || isShieldEquipment(item);
-    if (!handEquippable) continue;
+    if (!actor.isOwner || !handEquippable || !item.isOwner) throw new Error("Hand item changed during update");
     await setHandItemEquipped(item, true);
   }
 }
@@ -1929,12 +1953,16 @@ function itemEquippedChangeValue(changes) {
   return undefined;
 }
 
+function handItemAllowed(item, hand) {
+  if (!item || isVirtualUnarmedItem(item)) return false;
+  if (hand === "main") return item.type === "weapon";
+  return hand === "off" && ((item.type === "weapon" && !isTwoHanded(item)) || isShieldEquipment(item));
+}
+
 function validEquippedHandItem(actor, itemId, hand) {
   if (!itemId) return null;
   const item = actor?.items?.get?.(itemId) ?? null;
-  if (!item?.system?.equipped) return null;
-  if (hand === "main") return item.type === "weapon" ? item : null;
-  return item.type === "weapon" || isShieldEquipment(item) ? item : null;
+  return item?.system?.equipped && handItemAllowed(item, hand) ? item : null;
 }
 
 function currentEquippedHandItems(actor) {
@@ -1968,6 +1996,8 @@ async function reconcileActorHandsFromCurrentEquipment(actor) {
   if (!validEquippedHandItem(actor, next.main, "main")) next.main = null;
   if (!validEquippedHandItem(actor, next.off, "off")) next.off = null;
   if (next.main && next.off && String(next.main) === String(next.off)) next.off = null;
+  // Adopt a legacy two-handed slot without modifying sheet equipment.
+  if (isTwoHanded(validEquippedHandItem(actor, next.main, "main"))) next.off = null;
 
   const equipped = currentEquippedHandItems(actor);
   const shields = equipped.filter(isShieldEquipment);
@@ -2016,15 +2046,12 @@ async function reconcileActorHandsFromItemEquipmentChange(actor, itemId, equippe
   if (!validEquippedHandItem(actor, next.off, "off")) next.off = null;
   if (next.main && next.off && String(next.main) === String(next.off)) next.off = null;
 
+  if (item && Boolean(item.system?.equipped) !== Boolean(equipped)) return false;
   if (!equipped || !item) {
     if (String(next.main ?? "") === String(itemId ?? "")) next.main = null;
     if (String(next.off ?? "") === String(itemId ?? "")) next.off = null;
     if (handsEqual(layout.hands, next)) return false;
-    await updateActorLayout(actor, handLayout => {
-      handLayout.hands.main = next.main;
-      handLayout.hands.off = next.off;
-    });
-    return true;
+    return persistHandLayoutOnly(actor, next);
   }
 
   if (isShieldEquipment(item)) {
@@ -2065,7 +2092,7 @@ async function reconcileActorHandsFromItemEquipmentChange(actor, itemId, equippe
 
   let changed = false;
   if (!handsEqual(layout.hands, next)) {
-    await updateActorLayout(actor, handLayout => {
+    await writeActorLayout(actor, handLayout => {
       handLayout.hands.main = next.main;
       handLayout.hands.off = next.off;
     });
@@ -2089,50 +2116,55 @@ async function reconcileActorHandsFromItemEquipmentChange(actor, itemId, equippe
   return changed;
 }
 
+function queueActorLayoutOperation(actor, operation) {
+  if (!actor?.isOwner) return Promise.resolve(false);
+  // Linked Tokens share this Actor document; synthetic Tokens do not, even
+  // when their base actor.id is the same. Serialize only the exact Actor.
+  const previous = handEquipmentReconcileQueues.get(actor) ?? Promise.resolve(false);
+  const task = previous.catch(() => false).then(() => actor.isOwner ? operation() : false);
+  handEquipmentReconcileQueues.set(actor, task);
+  const clear = () => {
+    if (handEquipmentReconcileQueues.get(actor) === task) handEquipmentReconcileQueues.delete(actor);
+  };
+  void task.then(clear, clear);
+  return task;
+}
+
 function queueActorHandEquipmentReconcile(actor, { itemId = null, equipped = undefined, bootstrap = false } = {}) {
   if (!actor?.isOwner) return Promise.resolve(false);
-  const actorId = String(actor.id ?? "");
-  if (!actorId) return Promise.resolve(false);
-  const previous = handEquipmentReconcileQueues.get(actorId) ?? Promise.resolve(false);
-  const task = previous.catch(() => false).then(async () => {
+  return queueActorLayoutOperation(actor, async () => {
     try {
       if (itemId && equipped !== undefined) return await reconcileActorHandsFromItemEquipmentChange(actor, itemId, equipped);
       if (bootstrap) return await reconcileActorHandsFromCurrentEquipment(actor);
       return false;
     } catch (error) {
-      console.warn(`${MODULE_ID} | Failed to reconcile hand equipment for ${actor.name ?? actorId}`, error);
+      if (bootstrap) handEquipmentBootstrappedActors.delete(actor);
+      console.warn(`${MODULE_ID} | Failed to reconcile hand equipment for ${actor.name ?? actor.id}`, error);
       return false;
     }
   });
-  handEquipmentReconcileQueues.set(actorId, task);
-  void task.finally(() => {
-    if (handEquipmentReconcileQueues.get(actorId) === task) handEquipmentReconcileQueues.delete(actorId);
-  });
-  return task;
 }
 
 function ensureActorHandEquipmentBootstrap(actor) {
-  if (!actor?.isOwner) return;
-  const actorId = String(actor.id ?? "");
-  if (!actorId || handEquipmentBootstrappedActors.has(actorId)) return;
-  handEquipmentBootstrappedActors.add(actorId);
+  if (!actor?.isOwner || handEquipmentBootstrappedActors.has(actor)) return;
+  handEquipmentBootstrappedActors.add(actor);
   void queueActorHandEquipmentReconcile(actor, { bootstrap: true });
 }
 
 function assignHandItem(layout, hand, key, actor) {
   if (!layout?.hands || !["main", "off"].includes(hand)) return;
+  const item = actor?.items?.get?.(key);
+  if (!handItemAllowed(item, hand)) return;
   const other = hand === "main" ? "off" : "main";
   if (layout.hands[hand] === key) {
     layout.hands[hand] = null;
     return;
   }
 
-  // A physical Item can occupy only one HUD hand at a time. Selecting the
-  // same Item in the other hand therefore moves it rather than cloning it.
+  // A physical Item can occupy only one HUD hand at a time.
   if (layout.hands[other] === key) layout.hands[other] = null;
   layout.hands[hand] = key;
 
-  const item = actor?.items?.get?.(key);
   if (hand === "main" && isTwoHanded(item)) layout.hands.off = null;
   if (hand === "off") {
     const mainItem = actor?.items?.get?.(layout.hands.main);
@@ -3597,7 +3629,7 @@ async function useUnarmedStrike(actor, hand, event = null) {
 }
 
 async function useHandSlot(actor, hand, event = null) {
-  if (!actor || !["main", "off"].includes(hand)) return;
+  if (!actor?.isOwner || !["main", "off"].includes(hand)) return;
   const layout = actorLayout(actor);
   const itemId = layout.hands[hand];
   const mainItem = layout.hands.main ? actor.items?.get?.(layout.hands.main) : null;
@@ -3608,11 +3640,11 @@ async function useHandSlot(actor, hand, event = null) {
   if (!itemId) return useUnarmedStrike(actor, hand, event);
 
   const item = actor.items?.get?.(itemId);
-  if (!item) return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
+  if (!item?.system?.equipped || !handItemAllowed(item, hand)) return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
 
   const activities = getActivities(item).filter(candidate => candidate?.canUse !== false);
   const activity = activities.length === 1 ? activities[0] : null;
-  const pending = { actorId: actor.id, itemId: item.id, hand, expires: Date.now() + 120000 };
+  const pending = { actorId: actor.id, actor, item, itemId: item.id, hand, expires: Date.now() + 120000 };
   const config = { event, legacy: false };
   // Item.use owns the native ActivityChoiceDialog. Do not preselect the attack
   // or lock handedness before the native attack-kind form can offer a choice.
@@ -3650,7 +3682,7 @@ function prepareHudActivityUse(activity, args) {
   const pending = uiState.pendingHandUse;
   const item = activity?.item;
   const actor = activity?.actor ?? item?.actor;
-  if (pending && pending.expires >= Date.now() && actor?.id === pending.actorId && item?.id === pending.itemId) {
+  if (pending && pending.expires >= Date.now() && actor === pending.actor && item === pending.item) {
     if (!attackKindSelector.eligible({ subject: activity })) uiState.pendingHandUse = null;
     else {
       pending.activityId = activity.id;
@@ -3668,7 +3700,7 @@ function pendingHandAttack(config) {
   const activity = config?.subject ?? config?.activity;
   const item = activity?.item ?? config?.item;
   const actor = activity?.actor ?? item?.actor;
-  if (!actor || actor.id !== pending.actorId || item?.id !== pending.itemId
+  if (!actor || actor !== pending.actor || item !== pending.item
     || activity?.type !== "attack" || item?.type !== "weapon"
     || (pending.activityId && activity.id !== pending.activityId)) return null;
   return { pending, activity, item, actor };
@@ -8504,9 +8536,10 @@ async function rollToolProficiency(actor, key, event = null) {
 async function toggleCandidate(actor, key) {
   const chooser = uiState.chooser;
   if (!chooser) return;
+  const actionKind = chooser.kind ?? uiState.actionKind;
   await updateActorLayout(actor, layout => {
     if (chooser.type === "actions" && Number.isInteger(chooser.slotIndex)) {
-      const kind = chooser.kind ?? uiState.actionKind;
+      const kind = actionKind;
       const slots = resolvedActionSlots(actor, layout, kind).map(entry => entry?.key ?? null);
       layout.actions[kind] = moveSlotKey(slots, key, chooser.slotIndex);
       const excluded = layout.actionExcluded[kind] ?? (layout.actionExcluded[kind] = []);
@@ -8534,8 +8567,8 @@ async function toggleCandidate(actor, key) {
       return;
     }
     if (chooser.type === "actions") {
-      const list = layout.actions[uiState.actionKind];
-      const excluded = layout.actionExcluded[uiState.actionKind];
+      const list = layout.actions[actionKind];
+      const excluded = layout.actionExcluded[actionKind];
       const excludedIndex = excluded.indexOf(key);
       if (excludedIndex >= 0) {
         excluded.splice(excludedIndex, 1);
@@ -10709,7 +10742,7 @@ Hooks.on("deleteItem", (item, operation = {}, userId) => {
   }
   refreshCombatCarouselForActor(actor);
   if (String(userId ?? "") === String(game.user?.id ?? "")) {
-    handEquipmentBootstrappedActors.delete(String(actor?.id ?? ""));
+    if (actor) handEquipmentBootstrappedActors.delete(actor);
     void queueActorHandEquipmentReconcile(actor, { bootstrap: true });
   }
   if (isHudSelectionActorId(actor?.id)) scheduleRender();
