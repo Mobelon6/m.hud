@@ -123,5 +123,57 @@ const actor = { items: new Map([minuteSpell, inheritedSpell, multiSpell, minuteF
     await hud.executeEntry(actor, key, null, event);
     assert.equal(calls.at(-1).used, second.id, 'single usable Activity fallback remains available');
   }
+  // A cell invokes the native Item chooser; preview charges cannot hide a free
+  // alternative. Only a known, equal native consumption count is shown.
+  const chargeTarget = (type = 'activityUses', value = '1', extra = {}) => ({ type, value, ...extra });
+  const charged = (id, value, targets = [chargeTarget()]) => activity(id, 'action', {
+    uses: { max: 6, spent: 6 - value }, consumption: { targets }
+  });
+  const chargedItem = item('charged', 'feat', 'action', [charged('a', 4, [chargeTarget('activityUses', '2')])]);
+  const badge = (subject, panel = 'action:action') => {
+    actor.items.set(subject.id, subject);
+    subject.actor = actor;
+    return hud.renderImageButton({ entry: hud.pinnedEntry(actor, subject.id), type: panel, index: 0 });
+  };
+  assert.match(badge(chargedItem), /dio-hud-action-uses">2<\/b>/);
+  chargedItem.activities.get('a').uses.spent = 5;
+  assert.match(badge(chargedItem), /is-exhausted/);
+  assert.match(badge(chargedItem), /dio-hud-action-uses">0<\/b>/);
+  assert.match(badge(chargedItem), /data-command="execute"/);
+  assert.doesNotMatch(badge(chargedItem), /\bdisabled(?:=|\s|>)/);
+  await hud.executeEntry(actor, 'charged:a', 'action');
+  assert.equal(calls.at(-1).used, 'a', 'exhaustion indicator does not suppress native Activity flow');
+  chargedItem.activities.set('free', activity('free', 'bonus'));
+  assert.doesNotMatch(badge(chargedItem), /dio-hud-action-uses|is-exhausted/);
+  chargedItem.activities.set('free', charged('free', 0));
+  assert.match(badge(chargedItem), /is-exhausted/);
+  chargedItem.activities.set('free', charged('free', 3));
+  assert.doesNotMatch(badge(chargedItem), /dio-hud-action-uses|is-exhausted/);
+  const external = item('pool', 'feat', 'action', [], { uses: { max: 5, value: 3 } });
+  actor.items.set(external.id, external);
+  const externalSpell = item('pool-spell', 'spell', 'action', [charged('s', 0, [chargeTarget('itemUses', '1', { target: 'pool' })])]);
+  assert.match(badge(externalSpell, 'spell'), /dio-hud-action-uses">3<\/b>/);
+  actor.items.delete('pool');
+  assert.doesNotMatch(badge(externalSpell, 'spell'), /dio-hud-action-uses|is-exhausted/);
+  const ownPool = item('own', 'feat', 'action', [charged('own-a', 0, [chargeTarget('itemUses', '1')])], { uses: { max: 2, spent: 1 } });
+  assert.match(badge(ownPool), /dio-hud-action-uses">1<\/b>/);
+  ownPool.system.uses.autoDestroy = true;
+  assert.doesNotMatch(badge(ownPool), /dio-hud-action-uses|is-exhausted/);
+  for (const targets of [
+    [chargeTarget('activityUses', '@abilities.int.mod')],
+    [chargeTarget('activityUses', '0')],
+    [chargeTarget('activityUses', '1', { scaling: { mode: 'amount' } })],
+    [chargeTarget('activityUses', '1', { combatOnly: true })],
+    [chargeTarget(), chargeTarget('attribute', '1')],
+    [chargeTarget('attribute', '1')]
+  ]) {
+    const uncertain = item('uncertain', 'feat', 'action', [charged('u', 0, targets)]);
+    assert.doesNotMatch(badge(uncertain), /dio-hud-action-uses|is-exhausted/);
+  }
+  const combatOnly = item('combat-charge', 'feat', 'action', [charged('c', 2, [chargeTarget('activityUses', '1', { combatOnly: true })])]);
+  actor.inCombat = true;
+  assert.match(badge(combatOnly), /dio-hud-action-uses">2<\/b>/);
+  delete actor.inCombat;
+  assert.doesNotMatch(badge(combatOnly, 'items'), /dio-hud-action-uses|is-exhausted/);
   console.log('PASS: activity-candidates-behavior.cjs');
 })().catch(error => { console.error(error); process.exitCode = 1; });

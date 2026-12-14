@@ -6251,6 +6251,37 @@ function renderEffects(effectGroups, settings = WORLD_LAYOUT_DEFAULTS) {
 }
 
 
+// The cell invokes Item.use, not the preview Activity. A count is safe only
+// when every possible Activity has the same known number of remaining uses.
+// Read native consumption targets; never evaluate formulas or spend resources here.
+function activityChargeCount(item, activity) {
+  const targets = collectionContents(activity?.consumption?.targets ?? activity?.system?.consumption?.targets);
+  if (targets.length !== 1) return null;
+  const target = targets[0];
+  const cost = Number(target?.value);
+  if (!Number.isSafeInteger(cost) || cost <= 0 || target.scaling?.mode) return null;
+  if (target.combatOnly && !item?.actor?.inCombat) return null;
+  let source;
+  if (target.type === "activityUses") source = activity;
+  else if (target.type === "itemUses") {
+    source = target.target ? actorItemById(item?.actor, target.target) : item;
+    // Auto-destroying stacks have native quantity/reset semantics, not one pool.
+    if (source?.system?.uses?.autoDestroy) return null;
+  } else return null;
+  if (!source) return null;
+  const { max, value } = limitedUses(source);
+  if (!Number.isFinite(max) || max <= 0 || !Number.isFinite(value)) return null;
+  return Math.floor(Math.max(0, Math.min(max, value)) / cost);
+}
+
+function entryChargeCount(entry) {
+  const activities = getActivities(entry?.item);
+  if (!activities.length) return null;
+  const counts = activities.map(activity => activityChargeCount(entry.item, activity));
+  const count = counts[0];
+  return count !== null && counts.every(value => value === count) ? count : null;
+}
+
 function renderImageButton({ entry, type, index, resources = [], className = "", slotType = null, dragType = null }) {
   if (!entry) return "";
   const resolvedSlotType = slotType ?? type;
@@ -6265,18 +6296,21 @@ function renderImageButton({ entry, type, index, resources = [], className = "",
   const usesBadge = uses?.max > 0 && inventoryQuantity !== null
     ? `<b class="dio-hud-item-uses" aria-label="${escapeHTML(String(inventoryQuantity))}">${escapeHTML(inventoryQuantity)}</b>`
     : "";
+  const chargeCount = type === "items" ? null : entryChargeCount(entry);
+  const chargeBadge = chargeCount === null ? "" : `<b class="dio-hud-action-uses">${escapeHTML(chargeCount)}</b>`;
+  const exhausted = chargeCount === 0 ? " is-exhausted" : "";
   return `
-    <button class="dio-hud-slot dio-hud-kind-${escapeHTML(entry.kind ?? "special")} ${escapeHTML(className)}" type="button"
+    <button class="dio-hud-slot dio-hud-kind-${escapeHTML(entry.kind ?? "special")} ${escapeHTML(className)}${exhausted}" type="button"
       draggable="${draggable}" data-command="execute" data-key="${escapeHTML(executionKey)}"
       data-slot-type="${escapeHTML(resolvedSlotType)}" data-slot-index="${index}"
       data-action-kind="${escapeHTML(forcedKind)}"
       data-preview-key="${escapeHTML(itemKey(entry.itemId, entry.activityId))}"
       data-preview-action-kind="${escapeHTML(forcedKind)}"
       ${draggable ? `data-drag-type="${escapeHTML(resolvedDragType)}" data-index="${index}"` : ""}
-      data-linked-resource="${escapeHTML(resourceKey)}" aria-label="${escapeHTML(entry.name)}">
+      data-linked-resource="${escapeHTML(resourceKey)}" aria-label="${escapeHTML(chargeCount === null ? entry.name : `${entry.name} (${chargeCount})`)}">
       <img src="${escapeHTML(entry.img)}" alt="">
       <span>${escapeHTML(entry.name)}</span>
-      ${usesBadge}
+      ${usesBadge}${chargeBadge}
     </button>`;
 }
 

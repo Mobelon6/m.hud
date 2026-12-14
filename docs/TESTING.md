@@ -76,3 +76,6 @@ D5a: [CI №2](https://github.com/Mobelon6/m.hud/actions/runs/49046545295) на 
 3D: CI №14 45cd371 — 68/69 PASS (hand-area-use теперь PASS), syntax/JSON/diagnostic ZIP PASS. Новый wallet-unarmed-context FAIL из-за отсутствующего browser requestAnimationFrame в fixture; исправлен, итоговый повторный CI ещё не получен.
 
 3E: hp-resource-context.cjs (70 suite) — temp-first damage, effectiveMax, отдельные права, отсутствие HP, удаление Actor, linked dedup и локальная сериализация. SP fixture адаптирована к проверке Item/Actor и очереди. CI нового блока включает wallet-unarmed-context fixture fix; live NOT RUN.
+
+
+3E: [CI №15](https://github.com/Mobelon6/m.hud/actions/runs/49406680557). CI №15 (4ff3f2f): 70/70 suite PASS, независимый diagnostic ZIP и package PASS (53 runtime files, SHA-256 a25d6b2a59a972b29e2ad23a48c857e074e85a49253ee8c37a4a96e57f573909). Расширен activity-candidates-behavior: cost 2, zero/доступность кнопки, альтернативные Activity, внешний и собственный pool, удаление, autoDestroy, неопределённые расходы и combatOnly. Новый блок ещё не прошёл CI, live NOT RUN.

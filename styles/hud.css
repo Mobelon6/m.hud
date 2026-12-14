@@ -2023,6 +2023,23 @@
 }
 #dio-combat-hud-root .dio-hud-slot img { position: absolute; inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); max-width: none; min-width: 0; border: 0; border-radius: 4px; object-fit: contain; }
 #dio-combat-hud-root .dio-hud-slot span { display: none; }
+/* Native limited uses are informational: keep exhausted Items clickable. */
+#dio-combat-hud-root .dio-hud-slot.is-exhausted img { filter: grayscale(1); opacity: .38; }
+#dio-combat-hud-root .dio-hud-action-uses {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  z-index: 1;
+  min-width: 1.25em;
+  padding: 1px 3px;
+  border-radius: 4px;
+  background: rgba(15, 15, 15, .92);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.1;
+  text-align: center;
+  pointer-events: none;
+}
 #dio-combat-hud-root .dio-hud-slot:hover { border-color: var(--dio-hud-accent); box-shadow: 0 0 9px var(--dio-hud-accent-soft), inset 0 0 0 1px var(--dio-hud-accent); }
 #dio-combat-hud-root .dio-hud-slot-empty { opacity: .45; background: rgba(255,255,255,.025); }
 #dio-combat-hud-root .dio-hud-slot.is-unprepared { filter: grayscale(1); opacity: .4; }
