@@ -30,7 +30,10 @@ assert.match(main, /decorateWalletContainerItemSheet\(app\)/);
 assert.match(main, /data-dio-wallet-container-toggle/);
 
 // HUD money source is session-local and resets when the displayed Actor changes.
-assert.match(state, /moneySourceActorId:\s*null/);
+assert.match(state, /moneySourceActor:\s*null/);
+assert.match(state, /moneyRenderedSource:\s*null/);
+assert.match(main, /button\.dataset\.actorUuid !== actor\.uuid/);
+assert.match(hud, /function currencyCommandSource\(actor\)/);
 assert.match(state, /moneyWalletMode:\s*false/);
 assert.match(hud, /function currencySourceForActor\(actor\)/);
 assert.match(hud, /uiState\.moneyWalletMode \? wallet : actor/);

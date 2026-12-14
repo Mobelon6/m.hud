@@ -1661,10 +1661,10 @@ function walletContainerForActor(actor) {
 }
 
 function syncWalletContainerSheetButtons(actor) {
-  if (!actor?.id || typeof document === "undefined") return;
+  if (!actor?.uuid || typeof document === "undefined") return;
   const activeId = String(actor.getFlag?.(MODULE_ID, WALLET_CONTAINER_FLAG) ?? "");
   for (const button of document.querySelectorAll?.("[data-dio-wallet-container-toggle]") ?? []) {
-    if (String(button.dataset.actorId ?? "") !== String(actor.id)) continue;
+    if (button.dataset.actorUuid !== actor.uuid) continue;
     const active = String(button.dataset.itemId ?? "") === activeId;
     button.classList.toggle("active", active);
     button.setAttribute("aria-pressed", active ? "true" : "false");
@@ -1677,12 +1677,15 @@ function syncWalletContainerSheetButtons(actor) {
 async function toggleWalletContainerBinding(item) {
   const actor = item?.parent;
   if (item?.type !== "container" || actor?.documentName !== "Actor" || !actor.isOwner) return false;
-  const currentId = String(actor.getFlag?.(MODULE_ID, WALLET_CONTAINER_FLAG) ?? "");
-  if (currentId === String(item.id ?? "")) await actor.unsetFlag(MODULE_ID, WALLET_CONTAINER_FLAG);
-  else await actor.setFlag(MODULE_ID, WALLET_CONTAINER_FLAG, String(item.id));
-  syncWalletContainerSheetButtons(actor);
-  if (isHudSelectionActorId(actor.id)) scheduleRender();
-  return true;
+  return queueActorLayoutOperation(actor, async () => {
+    if (!item.isOwner || actor.items?.get?.(item.id) !== item) return false;
+    const currentId = String(actor.getFlag?.(MODULE_ID, WALLET_CONTAINER_FLAG) ?? "");
+    if (currentId === String(item.id ?? "")) await actor.unsetFlag(MODULE_ID, WALLET_CONTAINER_FLAG);
+    else await actor.setFlag(MODULE_ID, WALLET_CONTAINER_FLAG, String(item.id));
+    syncWalletContainerSheetButtons(actor);
+    if (isHudSelectionActorId(actor.id)) scheduleRender();
+    return true;
+  });
 }
 
 function decorateWalletContainerItemSheet(app) {
@@ -1705,7 +1708,7 @@ function decorateWalletContainerItemSheet(app) {
     sibling?.before?.(button);
     if (!button.isConnected) root.querySelector?.(".window-header")?.append?.(button);
   }
-  button.dataset.actorId = String(actor.id ?? "");
+  button.dataset.actorUuid = String(actor.uuid ?? "");
   button.dataset.itemId = String(item.id ?? "");
   button.onclick = async event => {
     event.preventDefault();
@@ -3612,19 +3615,34 @@ function prepareUnarmedItemSource(hand = "main") {
 }
 
 async function ensureUnarmedItem(actor, hand = "main") {
-  const existing = collectionContents(actor?.items).find(item => item?.getFlag?.(MODULE_ID, "virtualUnarmed") === hand);
-  if (existing) return existing;
-  if (!actor?.isOwner || typeof actor.createEmbeddedDocuments !== "function") return null;
-  const [created] = await actor.createEmbeddedDocuments("Item", [prepareUnarmedItemSource(hand)]);
-  return created ?? null;
+  if (!actor?.isOwner || !["main", "off"].includes(hand)) return null;
+  // Retain the existing compatible Item path until the nonpersistent chat
+  // lifecycle is resolved. Serialize creation, not the attack/dialog.
+  return queueActorLayoutOperation(actor, async () => {
+    if (!unarmedHandAvailable(actor, hand)) return null;
+    const existing = collectionContents(actor.items).find(item => item?.getFlag?.(MODULE_ID, "virtualUnarmed") === hand);
+    if (existing) return existing.isOwner ? existing : null;
+    if (typeof actor.createEmbeddedDocuments !== "function") return null;
+    const [created] = await actor.createEmbeddedDocuments("Item", [prepareUnarmedItemSource(hand)]);
+    return created ?? null;
+  });
+}
+
+function unarmedHandAvailable(actor, hand) {
+  if (!actor?.isOwner || !["main", "off"].includes(hand) ||
+      !hudTargetCanExecute({ actor, tokenDocument: actor.isToken ? actor.token : null })) return false;
+  const hands = actorLayout(actor).hands;
+  if (hands[hand]) return false;
+  return hand !== "off" || !isTwoHanded(actor.items?.get?.(hands.main));
 }
 
 async function useUnarmedStrike(actor, hand, event = null) {
   const item = await ensureUnarmedItem(actor, hand);
-  if (!item) return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
+  if (!item || !unarmedHandAvailable(actor, hand)) return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
+  const valid = () => unarmedHandAvailable(actor, hand) && item.isOwner && actor.items?.get?.(item.id) === item;
   const activity = getActivities(item).find(candidate => candidate?.type === "attack") ?? getActivities(item)[0];
-  if (typeof activity?.use === "function") return runHudUse(`unarmed:${hand}`, () => activity.use({ event, legacy: false }, { event }), { activity });
-  if (typeof item.use === "function") return runHudUse(`unarmed:${hand}`, () => item.use({ event, legacy: false }, { event }));
+  if (typeof activity?.use === "function") return runHudUse(`unarmed:${hand}`, () => valid() ? activity.use({ event, legacy: false }, { event }) : false, { activity });
+  if (typeof item.use === "function") return runHudUse(`unarmed:${hand}`, () => valid() ? item.use({ event, legacy: false }, { event }) : false);
   return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
 }
 
@@ -3634,7 +3652,7 @@ async function useHandSlot(actor, hand, event = null) {
   const itemId = layout.hands[hand];
   const mainItem = layout.hands.main ? actor.items?.get?.(layout.hands.main) : null;
 
-  if (hand === "off" && !itemId && isTwoHanded(mainItem)) {
+  if (hand === "off" && isTwoHanded(mainItem)) {
     return ui.notifications?.warn(localize("DIOHUD.Blocked"));
   }
   if (!itemId) return useUnarmedStrike(actor, hand, event);
@@ -10777,8 +10795,12 @@ Hooks.on("updateItem", (item, changes, operation = {}, userId) => {
 Hooks.on("deleteItem", (item, operation = {}, userId) => {
   scheduleCustomAltTokenHudRefresh({ refreshContent: true });
   const actor = item.parent;
-  if (actor?.isOwner && item?.type === "container" && String(actor.getFlag?.(MODULE_ID, WALLET_CONTAINER_FLAG) ?? "") === String(item.id ?? "")) {
-    void actor.unsetFlag(MODULE_ID, WALLET_CONTAINER_FLAG).catch(error => console.warn(`${MODULE_ID} | Failed to clear deleted wallet binding`, error));
+  if (actor?.isOwner && item?.type === "container" && String(userId ?? "") === String(game.user?.id ?? "")) {
+    void queueActorLayoutOperation(actor, async () => {
+      if (!actor.items?.has?.(item.id) && String(actor.getFlag?.(MODULE_ID, WALLET_CONTAINER_FLAG) ?? "") === String(item.id ?? "")) {
+        await actor.unsetFlag(MODULE_ID, WALLET_CONTAINER_FLAG);
+      }
+    }).catch(error => console.warn(`${MODULE_ID} | Failed to clear deleted wallet binding`, error));
   }
   refreshCombatCarouselForActor(actor);
   if (String(userId ?? "") === String(game.user?.id ?? "")) {

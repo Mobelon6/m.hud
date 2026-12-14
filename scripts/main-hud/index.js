@@ -363,23 +363,37 @@ export function createMainHudSubsystem(deps) {
   }
   
   function currencySourceForActor(actor) {
-    const actorId = String(actor?.id ?? "");
-    if (String(uiState.moneySourceActorId ?? "") !== actorId) {
-      uiState.moneySourceActorId = actorId;
+    if (uiState.moneySourceActor !== actor) {
+      uiState.moneySourceActor = actor;
       uiState.moneyWalletMode = false;
+      uiState.moneyWalletDocument = null;
       uiState.moneyMenu = false;
     }
     const wallet = walletContainerForActor(actor);
-    if (!wallet) uiState.moneyWalletMode = false;
+    if (uiState.moneyWalletMode && (!wallet || wallet !== uiState.moneyWalletDocument)) {
+      uiState.moneyWalletMode = false;
+      uiState.moneyWalletDocument = null;
+      uiState.moneyMenu = false;
+    }
     return uiState.moneyWalletMode ? wallet : actor;
   }
 
   function toggleCurrencySource(actor) {
     const wallet = walletContainerForActor(actor);
     if (!wallet) return false;
-    uiState.moneySourceActorId = String(actor?.id ?? "");
+    currencySourceForActor(actor);
     uiState.moneyWalletMode = !uiState.moneyWalletMode;
+    uiState.moneyWalletDocument = uiState.moneyWalletMode ? wallet : null;
     return true;
+  }
+
+  // A click from a still-rendered wallet panel must not become an Actor
+  // currency update after deletion, rebinding or a synthetic Actor switch.
+  function currencyCommandSource(actor) {
+    const source = currencySourceForActor(actor);
+    if (source && source === uiState.moneyRenderedSource) return source;
+    scheduleRender();
+    return null;
   }
 
   function normalizedCurrencyModifiers(source = uiState.moneyModifiers) {
@@ -578,6 +592,7 @@ export function createMainHudSubsystem(deps) {
   function renderCurrencyPanel(actor, settings, panelWidth) {
     const walletContainer = walletContainerForActor(actor);
     const currencySource = currencySourceForActor(actor);
+    uiState.moneyRenderedSource = currencySource;
     const wallet = actorCurrencyWallet(currencySource);
     const editable = canEditCurrency(currencySource);
     const walletActive = Boolean(walletContainer && uiState.moneyWalletMode);
@@ -1634,6 +1649,11 @@ export function createMainHudSubsystem(deps) {
     uiState.equipmentMenu = false;
     uiState.equipmentMenuAnchor = null;
     uiState.pendingHandUse = null;
+    uiState.moneySourceActor = null;
+    uiState.moneyWalletDocument = null;
+    uiState.moneyRenderedSource = null;
+    uiState.moneyWalletMode = false;
+    uiState.moneyMenu = false;
     uiState.statEditor = null;
     uiState.movementMenu = false;
     uiState.inspirationControlsActorId = null;
@@ -2192,14 +2212,14 @@ export function createMainHudSubsystem(deps) {
         if (command === "toggle-wallet-currency") {
           event.preventDefault();
           event.stopPropagation();
-          if (button.getAttribute("aria-disabled") === "true") return;
+          if (button.getAttribute("aria-disabled") === "true" || !currencyCommandSource(actor)) return;
           if (toggleCurrencySource(actor)) return scheduleRender();
           return;
         }
         if (command === "consolidate-money") {
           event.preventDefault();
           event.stopPropagation();
-          const currencySource = currencySourceForActor(actor);
+          const currencySource = currencyCommandSource(actor);
           if (!canEditCurrency(currencySource)) return;
           return await consolidateActorCurrency(currencySource);
         }
@@ -2232,7 +2252,7 @@ export function createMainHudSubsystem(deps) {
         if (command === "adjust-money") {
           event.preventDefault();
           event.stopPropagation();
-          const currencySource = currencySourceForActor(actor);
+          const currencySource = currencyCommandSource(actor);
           if (!canEditCurrency(currencySource)) return;
           const editor = button.closest?.(".dio-hud-money-editor");
           if (editor) {
