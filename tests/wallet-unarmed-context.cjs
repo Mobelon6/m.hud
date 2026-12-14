@@ -3,6 +3,7 @@ const assert=require('node:assert/strict'),path=require('node:path'),vm=require(
 const {loadRuntimeSource}=require('./load-runtime-source.cjs');
 const source=loadRuntimeSource(path.resolve(__dirname,'..')).replace('    renderCurrencyPanel,\n    renderItems','    renderCurrencyPanel, currencySourceForActor, currencyCommandSource, toggleCurrencySource,\n    renderItems');
 const context=vm.createContext({console,structuredClone,Hooks:{once(){},on(){}},window:{addEventListener(){}},
+  requestAnimationFrame:()=>1,
   CONFIG:{DND5E:{activityTypes:{}}},foundry:{utils:{randomID:()=>String(++ids).padStart(16,'0')}},
   ui:{notifications:{warn(){}}},game:{actors:new Map(),i18n:{lang:'en',localize:k=>k},settings:{get(){}},user:{id:'u',isGM:false}}});
 let ids=0;

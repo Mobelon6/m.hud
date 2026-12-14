@@ -72,3 +72,5 @@ D5a: [CI №2](https://github.com/Mobelon6/m.hud/actions/runs/49046545295) на 
 3D: CI №13 19eafc8 — 67/68 PASS, все новые grip/hand-context suites PASS; hand-area-use-behavior natural fixture без equipped (исправлено, добавлены проверки фактического вызова и stale unequip). Syntax/JSON/diagnostic ZIP PASS; повторный CI с fixture fix в следующем связном блоке, не объявлять 68/68.
 
 3D: wallet-unarmed-context.cjs добавлен (69 suite): synthetic wallet, stale/deleted/replaced source, binding, local unarmed duplicate creation, live Actor/ownership. Связный CI запрошен, live NOT RUN. Nonpersistent unarmed не реализован: DnD5e 6.0.5 мигрирует snapshot в deltas.deleted, refund может создать Item; см. PROGRESS/DECISIONS.
+
+3D: CI №14 45cd371 — 68/69 PASS (hand-area-use теперь PASS), syntax/JSON/diagnostic ZIP PASS. Новый wallet-unarmed-context FAIL из-за отсутствующего browser requestAnimationFrame в fixture; исправлен, итоговый повторный CI ещё не получен.
