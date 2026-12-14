@@ -911,7 +911,13 @@ function selectedTokenTargets(fallbackActor = uiState.actor) {
     const manualActor = game.actors?.get?.(uiState.manualActorId);
     return manualActor ? [{ token: actorSceneToken(manualActor), actor: manualActor }] : [];
   }
-  return fallbackActor ? [{ token: uiState.token, actor: fallbackActor }] : [];
+  if (!fallbackActor) return [];
+  const token = uiState.token;
+  // Never send a different Actor's Token as context. A synthetic Actor must
+  // retain its own concrete Token; a world Actor can be used without one.
+  if (sameHudActor(token?.actor, fallbackActor)) return [{ token, actor: fallbackActor }];
+  if (fallbackActor.isToken) return [];
+  return [{ token: null, actor: fallbackActor }];
 }
 
 function controlledTokenById(tokenId) {
@@ -926,9 +932,15 @@ function activeMultiFocusToken(tokens = activeHudGroupEntries()) {
   return collectionContents(tokens).find(token => (token?.id ?? token?.document?.id) === uiState.multiFocusTokenId) ?? null;
 }
 
+function sameHudActor(left, right) {
+  // Synthetic Actors may share a base Actor id. Only document identity or full UUID
+  // identifies the actual Actor whose data the HUD displays.
+  return Boolean(left && right && (left === right || (left.uuid && left.uuid === right.uuid)));
+}
+
 function actorSceneToken(actor) {
   if (!actor) return null;
-  const tokens = collectionContents(canvas?.tokens?.placeables).filter(token => token?.actor?.id === actor.id);
+  const tokens = collectionContents(canvas?.tokens?.placeables).filter(token => sameHudActor(token?.actor, actor));
   return tokens.find(token => token.controlled) ?? tokens.find(token => token.isOwner) ?? tokens[0] ?? null;
 }
 
@@ -1029,7 +1041,7 @@ function portraitSceneTokenForEntry(entryId = null, actor = uiState.actor) {
     if (token?.document || token?.actor) return token;
     if (entry?.actor) return actorSceneToken(entry.actor);
   }
-  if (uiState.token?.actor?.id && actor?.id && uiState.token.actor.id === actor.id) return uiState.token;
+  if (sameHudActor(uiState.token?.actor, actor)) return uiState.token;
   return actorSceneToken(actor);
 }
 

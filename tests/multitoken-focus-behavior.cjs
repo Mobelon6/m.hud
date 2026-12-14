@@ -39,7 +39,7 @@ const context = vm.createContext({
   canvas: { ready: false, tokens: { controlled: [], placeables: [] } },
   foundry: { utils: { deepClone: structuredClone, getProperty: (obj, key) => key.split('.').reduce((v, k) => v?.[k], obj) } }
 });
-vm.runInContext(`${source}\nglobalThis.api = { uiState, mainHudSubsystem, selectMultiPortraitToken, togglePortraitSceneTokenSelection, selectedTokenTargets, selectedUniqueActors, activeHudGroupEntries, clearPortraitSceneSelectionContext };`, context);
+vm.runInContext(`${source}\nglobalThis.api = { uiState, mainHudSubsystem, selectMultiPortraitToken, togglePortraitSceneTokenSelection, selectedTokenTargets, selectedUniqueActors, activeHudGroupEntries, clearPortraitSceneSelectionContext, actorSceneToken, portraitSceneTokenForEntry };`, context);
 const api = context.api, state = api.uiState, canvas = context.canvas;
 const actors = ['character', 'character', 'npc', 'character'].map((type, i) => ({
   id: `a${i}`, type, name: `Actor ${i}`, img: 'test.png', isOwner: true, items: [], effects: [],
@@ -140,5 +140,28 @@ async function clickPortrait(id, shiftKey = false) {
   api.mainHudSubsystem.onStartupPointerDown({button:0,target:{id:"board"}});
   assert.equal(api.mainHudSubsystem.onStartupTokenControl(tokens[2],true),true);
   await clickPortrait('t2'); render(); expectFocus('t2', actors[2], tokens[2]);
+  // Same base Actor id does not imply the same document. Manual world-Actor
+  // and synthetic contexts must never borrow each other's Token.
+  const base = { ...actors[0], uuid: 'Actor.a0' };
+  const synthetic1 = { ...base, isToken: true, uuid: 'Scene.s.Token.u1.Actor.a0' };
+  const synthetic2 = { ...base, isToken: true, uuid: 'Scene.s.Token.u2.Actor.a0' };
+  const linked = { id: 'linked', actor: base, controlled: false, isOwner: true };
+  const u1 = { id: 'u1', actor: synthetic1, controlled: true, isOwner: true };
+  const u2 = { id: 'u2', actor: synthetic2, controlled: true, isOwner: true };
+  canvas.tokens.placeables = [u1, u2, linked];
+  assert.equal(api.actorSceneToken(base), linked);
+  assert.equal(api.actorSceneToken(synthetic1), u1);
+  assert.equal(api.actorSceneToken(synthetic2), u2);
+  state.token = u1;
+  assert.equal(api.portraitSceneTokenForEntry(null, synthetic2), u2);
+  canvas.tokens.placeables = [u1, u2];
+  assert.equal(api.actorSceneToken(base), null);
+  canvas.tokens.controlled = [];
+  state.manualActorId = null; state.manualGroupActorIds = []; state.autoHudTokenId = null;
+  state.stickyCanvasGroupIds = []; state.portraitSceneSelectionContext = null;
+  state.actor = base; state.lastActor = null;
+  assert.equal(api.selectedTokenTargets(base)[0].token, null);
+  assert.equal(api.selectedTokenTargets(synthetic2).length, 0);
+  assert.equal(api.selectedTokenTargets(synthetic1)[0].token, u1);
   console.log('PASS: multitoken-focus-behavior.cjs');
 })().catch(error => { console.error(error); process.exit(1); });
