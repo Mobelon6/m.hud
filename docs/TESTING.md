@@ -79,3 +79,5 @@ D5a: [CI №2](https://github.com/Mobelon6/m.hud/actions/runs/49046545295) на 
 
 
 3E: [CI №15](https://github.com/Mobelon6/m.hud/actions/runs/49406680557). CI №15 (4ff3f2f): 70/70 suite PASS, независимый diagnostic ZIP и package PASS (53 runtime files, SHA-256 a25d6b2a59a972b29e2ad23a48c857e074e85a49253ee8c37a4a96e57f573909). Расширен activity-candidates-behavior: cost 2, zero/доступность кнопки, альтернативные Activity, внешний и собственный pool, удаление, autoDestroy, неопределённые расходы и combatOnly. Новый блок ещё не прошёл CI, live NOT RUN.
+
+Прямой изолированный V8 на функциях из коммита 3e24b03: 20 assertions PASS (native pools, zero, неоднозначность, внешний источник, отсутствие источника, autoDestroy, combatOnly, cost/scaling и HTML без disabled; escapeHTML — mock). Не эквивалент полного Node runner, браузерной или игровой проверке. Новый CI не запускался; включить в следующую связную проверку 3E.
