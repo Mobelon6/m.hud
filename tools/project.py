@@ -176,8 +176,11 @@ def check(root):
     for path in tests:
         subprocess.run(['node', '--check', str(path)], check=True, cwd=root)
     print(f'PASS: manifest, JSON, JS syntax ({len(scripts)} source + {len(tests)} test files)', flush=True)
-    subprocess.run(['node', 'tests/run-all.cjs'], cwd=root, check=True)
+    # The independent ZIP decoder remains useful even if a gameplay suite fails.
+    # Both gates must pass before packaging can proceed.
+    suite_result = subprocess.run(['node', 'tests/run-all.cjs'], cwd=root, check=False)
     check_diagnostics_zip(root)
+    suite_result.check_returncode()
 
 
 def package(root, output):

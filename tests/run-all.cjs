@@ -71,8 +71,18 @@ const suites = [
   'actor-picker-regression.cjs'
 ];
 
+const failed = [];
 for (const suite of suites) {
-  execFileSync(process.execPath, [path.join(__dirname, suite)], { cwd: root, stdio: 'inherit' });
+  try {
+    execFileSync(process.execPath, [path.join(__dirname, suite)], { cwd: root, stdio: 'inherit' });
+  } catch (error) {
+    failed.push(suite);
+    console.error(`FAIL: ${suite} (exit ${error.status ?? 'unknown'})`);
+  }
 }
-
-console.log(`PASS: ${suites.length} consolidated regression suites.`);
+if (failed.length) {
+  console.error(`FAIL: ${failed.length}/${suites.length} suites: ${failed.join(', ')}`);
+  process.exitCode = 1;
+} else {
+  console.log(`PASS: ${suites.length} consolidated regression suites.`);
+}
