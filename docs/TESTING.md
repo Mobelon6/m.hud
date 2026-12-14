@@ -56,3 +56,5 @@ D5a: [CI №2](https://github.com/Mobelon6/m.hud/actions/runs/49046545295) на 
 3C (часть 3): V8 на постоянных изолированных assertions через CJS/VM адаптер — actor-context-validity 30, initiative-combatant-behavior 28 PASS. В multitoken-focus добавлен stale focus сценарий (NOT RUN). Настоящий Node runner, CI и live NOT RUN. DNS блокирует прямой git; исходное дерево локально отсутствует. Обязательные live: несколько linked в одной/разных сценах, Actor-only, offscene, смена боя/удаление участника во время await, диалог/интеграции.
 
 3C: runner агрегирует падения всех 64 suite без подавления ненулевого exit. Python check запускает независимый ZIP decoder после выполнения runner; package не продолжает после ошибки. Связный CI запрошен через штатный push trigger tools/project.py; результат фиксировать отдельно после завершения.
+
+3C: [CI №7](https://github.com/Mobelon6/m.hud/actions/runs/49349846033) на 3da8077: 56/64 PASS; 8 FAIL (см. PROGRESS). Синтаксис 40 JS + 66 CJS, JSON, независимый ZIP PASS. Исправлен конфликт shared Group resolver/Main HUD/Info Cards, актуализированы фикстуры и регрессионные шаблоны. Повторный CI ещё не завершён.

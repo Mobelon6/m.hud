@@ -746,7 +746,7 @@ function groupActorMemberActors(groupActor) {
   return members.flatMap(member => {
     let actor = member?.actor ?? null;
     if (typeof actor === "string") actor = game.actors?.get?.(actor) ?? null;
-    if (!actor?.id || !hudActorCanRead(actor) || isDnd5eGroupActor(actor) || seen.has(actor.id)) return [];
+    if (!actor?.id || isDnd5eGroupActor(actor) || seen.has(actor.id)) return [];
     seen.add(actor.id);
     return [actor];
   });
@@ -772,7 +772,8 @@ function groupActorSourceEntry(groupActor, token = null) {
 
 function groupActorMemberEntries(groupActor, sourceToken = null) {
   if (!isDnd5eGroupActor(groupActor)) return [];
-  return groupActorMemberActors(groupActor).map((actor, index) => {
+  // Main HUD exposes full Actor details; Info Cards apply their own LIMITED-name policy.
+  return groupActorMemberActors(groupActor).filter(hudActorCanRead).map((actor, index) => {
     const sceneToken = actorSceneToken(actor);
     return {
       // Member focus is Actor-based as well. Scene changes may replace every Token id,

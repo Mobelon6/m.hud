@@ -14,7 +14,9 @@ const js = loadRuntimeSource();
 assert.doesNotMatch(js, /game\.settings\.register\(MODULE_ID, "autoGM"/);
 assert.doesNotMatch(js, /moduleSetting\("autoGM"/);
 assert.doesNotMatch(js, /game\.settings\.get\(MODULE_ID, "autoGM"/);
-assert.doesNotMatch(js, /DIOHUD\.Settings\.AutoGM/);
+assert.doesNotMatch(js, /DIOHUD\.Settings\.AutoGM\./);
+assert.match(js, /DIOHUD\.Settings\.AutoGMScene\.Name/);
+assert.match(js, /DIOHUD\.Settings\.AutoGMCombat\.Name/);
 assert.doesNotMatch(js, /return game\.settings\.get\(MODULE_ID, "autoPlayer"\) \? game\.user\.character/);
 assert.match(js, /function initializeAutoPlayerOnReady\(\)/);
 }

@@ -120,7 +120,7 @@ assert.match(source, /setSelectedStatusWithDuration\(actor, statusId, value, uni
 // current-Scene Token, but the group itself is Actor-backed.
 assert.match(source, /manualGroupActorIds: \[\]/);
 assert.match(source, /function manualActorGroupEntries\(\)[\s\S]*_dioManualGroup: true[\s\S]*_dioToken: token \?\? null/);
-assert.match(source, /function activeHudGroupEntries\(\)[\s\S]*manualActorGroupActive\(\)[\s\S]*manualActorGroupEntries\(\)[\s\S]*controlledActorTokens\(\)/);
+assert.match(source, /function activeHudGroupEntries\(\)[\s\S]*if \(uiState\.manualGroupActorIds\?\.length\) return manualActorGroupEntries\(\)[\s\S]*controlledActorTokens\(\)/);
 assert.match(source, /async function activateActorPickerGroup\(actorIds\)[\s\S]*uiState\.manualGroupActorIds = actors\.map\(actor => String\(actor\.id\)\)/);
 const pickerGroupBlock = source.slice(source.indexOf('async function activateActorPickerGroup'), source.indexOf('async function commitPlayerActorPickerShiftSelection'));
 assert.doesNotMatch(pickerGroupBlock, /releaseAll|\.control\(|GroupRequiresTokens|unavailable/, 'picker-created Actor groups must not require or alter current Canvas token selection');

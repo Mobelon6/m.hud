@@ -161,7 +161,7 @@ async function clickPortrait(id, shiftKey = false) {
   assert.equal(api.actorSceneToken(base), null);
   canvas.tokens.controlled = [];
   state.manualActorId = null; state.manualGroupActorIds = []; state.autoHudTokenId = null;
-  state.stickyCanvasGroupIds = []; state.portraitSceneSelectionContext = null;
+  state.stickyCanvasGroupIds = []; state.portraitSceneSelectionContext = null; state.multiFocusTokenId = null;
   state.actor = base; state.lastActor = null;
   assert.equal(api.selectedTokenTargets(base)[0].token, null);
   assert.equal(api.selectedTokenTargets(synthetic2).length, 0);

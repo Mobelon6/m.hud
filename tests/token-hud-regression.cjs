@@ -340,7 +340,8 @@ assert.match(css, /dio-token-hud-elevation-popover[\s\S]*z-index: 50 !important/
 assert.match(js, /function remoteRollModuleSocketEnabled\(\)/);
 assert.match(js, /status: "reload-required"/);
 assert.match(js, /tokenId: tokenDocument\.id/);
-assert.match(js, /sceneId: tokenDocument\.parent\?\.id/);
+assert.match(js, /const targetSceneId = tokenDocument\?\.parent\?\.id \?\? tokenDocument\?\.scene\?\.id/);
+assert.match(js, /tokenId: tokenDocument\.id, sceneId: targetSceneId/);
 assert.match(js, /actor\.rollInitiativeDialog\([\s\S]*\{ options: \{ window: \{ subtitle \} \} \}[\s\S]*\)/);
 
 assert.match(js, /sideIconYOffset = \["temporary", "item"\]\.includes\(String\(group\)\) \? -\(pyramid\.iconSize \/ 2\) : 0/);

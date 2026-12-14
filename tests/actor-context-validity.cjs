@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname,'../scripts/main.js'),'utf8');
-const names = ['collectionContents','hudActorCanRead','hudTokenCanRead','hudTargetCanExecute','sameHudActor','actorSceneToken','isDnd5eGroupActor','groupActorMemberActors','runTargetSequence'];
+const names = ['collectionContents','hudActorCanRead','hudTokenCanRead','hudTargetCanExecute','sameHudActor','actorSceneToken','isDnd5eGroupActor','groupActorMemberActors','groupActorMemberEntries','runTargetSequence'];
 const functions = names.map(name => {
   const start = source.indexOf('function '+name+'(');
   assert.ok(start >= 0, name);
@@ -14,7 +14,7 @@ const actor = id => ({id,uuid:'Actor.'+id,isOwner:true});
 const a=actor('a'), b=actor('b'), c=actor('c'), d=actor('d');
 const game={user:{isGM:false},actors:new Map([a,b,c,d].map(x=>[x.id,x])),scenes:new Map()};
 const canvas={tokens:{placeables:[]}};
-const api=vm.runInNewContext(functions+'\n;({hudActorCanRead,hudTokenCanRead,hudTargetCanExecute,actorSceneToken,groupActorMemberActors,runTargetSequence})',{game,canvas,console,MODULE_ID:'dio-combat-hud'});
+const api=vm.runInNewContext(functions+'\n;({hudActorCanRead,hudTokenCanRead,hudTargetCanExecute,actorSceneToken,groupActorMemberActors,groupActorMemberEntries,runTargetSequence})',{game,canvas,console,MODULE_ID:'dio-combat-hud'});
 (async()=>{
   const target=actor=>({actor,token:null});
   assert.equal(api.hudTargetCanExecute(target(a)),true);
@@ -32,7 +32,8 @@ const api=vm.runInNewContext(functions+'\n;({hudActorCanRead,hudTokenCanRead,hud
   assert.equal(api.hudTargetCanExecute(target(c)),false,'same UUID replacement is not captured document');
   const observer=actor('observer'); observer.isOwner=false; observer.testUserPermission=(_u,level)=>level==='OBSERVER';
   const group={type:'group',system:{members:[{actor:a},{actor:b},{actor:observer}]}};
-  assert.deepEqual(Array.from(api.groupActorMemberActors(group)),[a,observer]);
+  assert.deepEqual(Array.from(api.groupActorMemberActors(group)),[a,b,observer],'shared resolver leaves visibility to consumer');
+  assert.deepEqual(Array.from(api.groupActorMemberEntries(group),entry=>entry.actor),[a,observer],'Main HUD applies OBSERVER policy separately');
   assert.equal(api.hudTargetCanExecute(target(observer)),false);
   game.user.isGM=true;
   assert.equal(api.hudTargetCanExecute(target(b)),true);

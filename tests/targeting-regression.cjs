@@ -70,7 +70,7 @@ assert.match(js, /async function requestRemoteOwnerRoll\(owner, target, roll\)[\
 assert.match(js, /function remoteRollDelegationRequested\(event = null\)[\s\S]*event\?\.shiftKey[\s\S]*isModifierActive/);
 assert.match(js, /actorId: actor\?\.id[\s\S]*sceneId:[\s\S]*tokenId:/);
 assert.match(js, /async function resolveRemoteRollTarget\(data = \{\}\)[\s\S]*game\.actors\?\.get\?\.\(data\.actorId\)/);
-assert.match(js, /async function ensureInitiativeCombatantContext\(target\)[\s\S]*getCombatantsByActor[\s\S]*createEmbeddedDocuments\("Combatant"/);
+assert.match(js, /async function ensureInitiativeCombatantContext\(target\)[\s\S]*initiativeCombatantCandidates\(combat, target\)[\s\S]*createEmbeddedDocuments\("Combatant"/);
 
 // Delegated group prompts must all start before any one player finishes.
 assert.match(js, /async function runSelectedTokenAction\(actor, callback, \{ concurrent=false \}=\{\}\)[\s\S]*snapshot\.map\(originalTarget =>[\s\S]*Promise\.allSettled\(tasks\)/);

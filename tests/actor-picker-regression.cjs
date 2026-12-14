@@ -38,7 +38,7 @@ const css = fs.readFileSync(path.join(root, 'styles/hud.css'), 'utf8');
 assert.match(js, /actor\.system\?\.isGroup === true/);
 assert.match(js, /type === "group" \|\| type === "encounter"/);
 assert.match(js, /playerActorPickerCandidates[\s\S]*?\.filter\(actorPickerEligible\)/);
-assert.match(js, /activateActorPickerGroup[\s\S]*?\.filter\(actorPickerEligible\)/);
+assert.match(js, /activateActorPickerGroup[\s\S]*?\.filter\(actor => actorPickerEligible\(actor\) && \(game\.user\?\.isGM \|\| actor\.isOwner\)\)/);
 assert.match(js, /const tileSize = 48;/);
 assert.match(js, /const visualHexWidth = tileSize \* \(Math\.sqrt\(3\) \/ 2\);/);
 assert.match(js, /const rowStep = \(tileSize \* 0\.75\) \+ gap;/);

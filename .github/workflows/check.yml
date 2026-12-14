@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/check.yml'
       - 'tools/project.py'
+      - 'tests/run-all.cjs'
       - 'module.json'
   workflow_dispatch:
     inputs:

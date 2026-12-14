@@ -4,13 +4,15 @@ const {loadSpellPointsSource}=require('./load-runtime-source.cjs');
 const main=fs.readFileSync(path.join(__dirname,'../scripts/main.js'),'utf8');
 const method=name=>main.match(new RegExp('(?:async )?function '+name+'\\([^]*?\\n\\}'))[0];
 let active=true,canEdit=true,selection=[],group=[];
-const context=vm.createContext({console,game:{modules:{get:()=>({active})}},localize:key=>key,
+const game={user:{isGM:false},actors:new Map(),modules:{get:()=>({active})}};
+const canvas={tokens:{placeables:[]}};
+const context=vm.createContext({console,game,canvas,moduleSetting:()=>canEdit,localize:key=>key,
  canEditHudResourceValues:()=>canEdit,canUseStatAdjuster:()=>canEdit,
  selectedTokenTargets:()=>selection,activeHudGroupEntries:()=>group,uiState:{token:null},MODULE_ID:'dio-combat-hud'});
 vm.runInContext(loadSpellPointsSource()+'\nglobalThis.spellPointsResource=createSpellPointsResourceAdapter({localize});',context);
-for(const name of ['magicResource','statAdjustmentSpec','setHudResourceValue','adjustActorStat','uniqueStatTargets','runTargetSequence','adjustSelectedActorStats'])vm.runInContext(method(name),context);
+for(const name of ['collectionContents','hudActorCanRead','hudTokenCanRead','hudTargetCanExecute','magicResource','statAdjustmentSpec','setHudResourceValue','adjustActorStat','uniqueStatTargets','runTargetSequence','adjustSelectedActorStats'])vm.runInContext(method(name),context);
 const makeActor=(id,type='character')=>{
- const actor={id,uuid:'Actor.'+id,type,items:new Map(),flags:{},writes:[],
+ const actor={id,uuid:'Actor.'+id,type,isOwner:true,items:new Map(),flags:{},writes:[],
  getFlag(scope,key){
   if(scope==='dnd5espellpoints')throw new Error('Flag scope "dnd5espellpoints" is not valid or not currently active');
   return this.flags?.[scope]?.[key];
@@ -20,7 +22,7 @@ const makeActor=(id,type='character')=>{
  const item={id:'sp-'+id,type:'feat',name:'Переименованная мана',parent:actor,writes:[],
   system:{identifier:'spell-points',uses:{max:38,value:23,spent:15}},async update(update){this.writes.push(update);
    for(const [key,value] of Object.entries(update))this.system.uses[key.split('.').at(-1)]=value;}};
- actor.items.set(item.id,item);return{actor,item};
+ actor.items.set(item.id,item);game.actors.set(id,actor);return{actor,item};
 };
 (async()=>{
  const {actor,item}=makeActor('a');
@@ -36,7 +38,8 @@ const makeActor=(id,type='character')=>{
  await context.adjustActorStat(actor,'sp','full');assert.equal(item.system.uses.value,38);
  await context.setHudResourceValue(actor,'sp',1000);assert.equal(item.system.uses.value,38);
  await context.setHudResourceValue(actor,'sp',-10);assert.equal(item.system.uses.value,0);
- canEdit=false;assert.equal(await context.setHudResourceValue(actor,'sp',5),false);assert.equal(item.system.uses.value,0);canEdit=true;
+ canEdit=false;assert.equal(await context.setHudResourceValue(actor,'sp',5),false);await context.adjustActorStat(actor,'sp','up',5);assert.equal(item.system.uses.value,0);canEdit=true;
+ actor.isOwner=false;await context.adjustActorStat(actor,'sp','up',5);assert.equal(item.system.uses.value,0);actor.isOwner=true;
  // Provider API/actor flag select the same real Item the module uses even when
  // a second feat has the familiar identifier and the selected item is renamed.
  const replacement={...item,id:'actual',system:{identifier:'custom-mana',uses:{max:20,value:8,spent:12}},writes:[]};
@@ -55,7 +58,8 @@ const makeActor=(id,type='character')=>{
  // The same real selection/write functions serve multi-token and Group members,
  // and linked token aliases do not spend twice.
  const b=makeActor('b','npc');item.system.uses={max:38,value:20,spent:18};
- selection=[{actor,token:{id:'t1'}},{actor,token:{id:'t2'}},{actor:b.actor,token:{id:'t3'}}];group=selection;
+ selection=[actor,actor,b.actor].map((owner,index)=>({actor:owner,token:{id:'t'+(index+1),actor:owner,isOwner:true}}));
+ canvas.tokens.placeables=selection.map(target=>target.token);group=selection;
  const before=item.writes.length;
  await context.adjustSelectedActorStats({type:'group'},'sp','down',3);
  assert.equal(item.system.uses.value,17);assert.equal(b.item.system.uses.value,20);
