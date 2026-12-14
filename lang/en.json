@@ -1005,7 +1005,8 @@
       "Label": "Attack kind",
       "Action": "Action",
       "Bonus": "Bonus action",
-      "Hint": "The HUD slot sets only the initial choice, which can be changed before rolling. Action uses normal damage. Bonus Action uses offhand damage: an automatically added positive ability modifier is omitted unless a feature permits it."
+      "Hint": "The HUD slot sets only the initial choice, which can be changed before rolling. Action uses normal damage. Bonus Action uses offhand damage: an automatically added positive ability modifier is omitted unless a feature permits it.",
+      "GripBlocked": "Two-handed grip is unavailable while the other hand is occupied. Free the other hand before choosing this grip."
     },
     "Transform": {
       "Title": "Transformation approval",

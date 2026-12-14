@@ -3666,6 +3666,31 @@ async function useHandSlot(actor, hand, event = null) {
 
 // Apply options only after Item.use has chosen an Activity and before Midi
 // constructs/clones its workflow. Each call receives its own configuration.
+// Native Activity.use in DnD5e 5.3.3 and 6.0.5 clones its embedded Item
+// with keepId:true. Accept that same full Item UUID in the exact captured
+// Actor context, but never a different synthetic Actor or replacement Item.
+function matchesPendingHandItem(pending, actor, item) {
+  return Boolean(pending && actor && actor === pending.actor && item &&
+    actor.items?.get?.(pending.itemId) === pending.item &&
+    (item === pending.item || (item.uuid && item.uuid === pending.item?.uuid && item.id === pending.itemId)));
+}
+
+function versatileHandWeapon(item) {
+  const modes = collectionContents(item?.system?.attackModes);
+  return item?.type === "weapon" && modes.some(mode => mode.value === "oneHanded") &&
+    modes.some(mode => mode.value === "twoHanded");
+}
+
+function canUseVersatileTwoHanded(pending) {
+  const { actor, item, hand, itemId } = pending;
+  if (!actor?.isOwner || !item?.isOwner || actor.items?.get?.(itemId) !== item ||
+      !item.system?.equipped || !versatileHandWeapon(item)) return false;
+  const hands = actorLayout(actor).hands;
+  if (hands[hand] !== itemId) return false;
+  const other = hand === "main" ? "off" : "main";
+  return !validEquippedHandItem(actor, hands[other], other);
+}
+
 function prepareHudActivityUse(activity, args) {
   const [initial = {}, ...rest] = args;
   let usage = initial;
@@ -3682,7 +3707,7 @@ function prepareHudActivityUse(activity, args) {
   const pending = uiState.pendingHandUse;
   const item = activity?.item;
   const actor = activity?.actor ?? item?.actor;
-  if (pending && pending.expires >= Date.now() && actor === pending.actor && item === pending.item) {
+  if (pending && pending.expires >= Date.now() && matchesPendingHandItem(pending, actor, item)) {
     if (!attackKindSelector.eligible({ subject: activity })) uiState.pendingHandUse = null;
     else {
       pending.activityId = activity.id;
@@ -3700,7 +3725,7 @@ function pendingHandAttack(config) {
   const activity = config?.subject ?? config?.activity;
   const item = activity?.item ?? config?.item;
   const actor = activity?.actor ?? item?.actor;
-  if (!actor || actor !== pending.actor || item !== pending.item
+  if (!matchesPendingHandItem(pending, actor, item)
     || activity?.type !== "attack" || item?.type !== "weapon"
     || (pending.activityId && activity.id !== pending.activityId)) return null;
   return { pending, activity, item, actor };
@@ -3711,13 +3736,19 @@ const attackKindSelector = createAttackKindSelector({ localize });
 function prepareHudAttackKind(config, dialog) {
   const match = pendingHandAttack(config);
   let defaultKind = null;
+  let canUseTwoHanded = null;
   if (match) {
     uiState.pendingHandUse = null;
     defaultKind = match.pending.hand === "off" ? "bonus" : "action";
+    if (versatileHandWeapon(match.pending.item)) {
+      // The native attackMode dropdown is the grip selector for this attack.
+      // Keep other hand equipment unchanged; release it explicitly to use two hands.
+      canUseTwoHanded = () => canUseVersatileTwoHanded(match.pending);
+    }
   }
   // The slot supplies only an initial choice: main=Action, off=Bonus Action.
   // The user can switch either way in the native form before rolling.
-  attackKindSelector.prepare(config, dialog, { defaultKind });
+  attackKindSelector.prepare(config, dialog, { defaultKind, canUseTwoHanded });
 }
 
 function applyAmbidextrousOffhandDamage(config) {
@@ -10530,6 +10561,15 @@ Hooks.on("createChatMessage", message => {
 });
 
 Hooks.on("dnd5e.buildAttackRollConfig", (app, config, formData) => attackKindSelector.onBuild(app, config, formData));
+// Both supported DnD5e versions call this after the form (or fast-forward)
+// has configured the roll, before evaluation. Veto a grip whose other hand
+// became occupied while the native dialog was open.
+Hooks.on("dnd5e.postAttackRollConfiguration", (rolls, config) => {
+  if (!attackKindSelector.validate(rolls, config)) {
+    ui.notifications?.warn(localize("DIOHUD.AttackKind.GripBlocked"));
+    return false;
+  }
+});
 Hooks.on("renderApplicationV2", app => attackKindSelector.onRender(app));
 Hooks.on("closeApplicationV2", app => attackKindSelector.onClose(app));
 

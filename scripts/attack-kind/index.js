@@ -37,21 +37,25 @@ export function createAttackKindSelector({ localize } = {}) {
     return mode;
   }
 
-  function prepare(process, dialog, { defaultKind = null } = {}) {
+  function prepare(process, dialog, { defaultKind = null, canUseTwoHanded = null } = {}) {
     if (!eligible(process)) return false;
     const item = (process.subject ?? process.activity)?.item ?? process.item;
     // This is an explicit per-roll choice, not an eligibility check for the
     // tabletop two-weapon rule. Extend only this dialog's copied options;
     // never change the Item, its properties or character flags.
     const supplied = dialog?.options?.attackModeOptions ?? item.system?.attackModes ?? [];
-    const options = Array.from(supplied.values?.() ?? supplied).map(option => ({ ...option }));
+    const gripBlocked = typeof canUseTwoHanded === "function" && !canUseTwoHanded();
+    const options = Array.from(supplied.values?.() ?? supplied)
+      .filter(option => !gripBlocked || option?.value !== "twoHanded")
+      .map(option => ({ ...option }));
     const modes = list(options);
     const add = (option, first = false) => {
       if (first) { modes.unshift(option); options.unshift(option); }
       else { modes.push(option); options.push(option); }
     };
     if (!modes.some(option => !bonusMode(option.value))) {
-      const normal = list(item.system?.attackModes).find(option => !bonusMode(option.value));
+      const normal = list(item.system?.attackModes).find(option => !bonusMode(option.value) &&
+        (!gripBlocked || option.value !== "twoHanded"));
       add(normal ? { ...normal } : { value: "oneHanded", label: t("DND5E.ATTACK.Mode.OneHanded") }, true);
     }
     if (!modes.some(option => option.value === "offhand")) {
@@ -64,7 +68,8 @@ export function createAttackKindSelector({ localize } = {}) {
       dialog.options ??= {};
       dialog.options.attackModeOptions = options;
     }
-    const state = { modes, mode: process.attackMode, kind: defaultKind ?? (bonusMode(process.attackMode) ? "bonus" : "action") };
+    const state = { modes, mode: process.attackMode, kind: defaultKind ?? (bonusMode(process.attackMode) ? "bonus" : "action"),
+      canUseTwoHanded, gripBlocked };
     const mode = apply(process, state, process.attackMode, state.kind);
     processes.set(process, state);
     // Also cover native/Midi fast-forward, which skips the form build hook.
@@ -73,6 +78,13 @@ export function createAttackKindSelector({ localize } = {}) {
       roll.options.attackMode = mode;
     }
     return true;
+  }
+
+  function validate(rolls, process) {
+    const state = process && processes.get(process);
+    if (!state?.canUseTwoHanded) return true;
+    return !(rolls ?? []).some(roll => roll?.options?.attackMode === "twoHanded") ||
+      (!state.gripBlocked && state.canUseTwoHanded());
   }
 
   function onBuild(app, roll, formData) {
@@ -93,6 +105,7 @@ export function createAttackKindSelector({ localize } = {}) {
     record.select.value = state.kind;
     const attackMode = app.element?.querySelector('select[name="attackMode"]');
     if (attackMode && Array.from(attackMode.options).some(option => option.value === state.mode)) attackMode.value = state.mode;
+    if (attackMode && state.gripBlocked) attackMode.title = t("DIOHUD.AttackKind.GripBlocked");
   }
 
   function onRender(app) {
@@ -124,6 +137,7 @@ export function createAttackKindSelector({ localize } = {}) {
     select.name = fieldName;
     select.id = `${app.id}-${fieldName}`;
     select.title = t("DIOHUD.AttackKind.Hint");
+    if (state.gripBlocked) select.title += " " + t("DIOHUD.AttackKind.GripBlocked");
     label.textContent = t("DIOHUD.AttackKind.Label");
     label.htmlFor = select.id;
     const doc = root.ownerDocument;
@@ -161,8 +175,10 @@ export function createAttackKindSelector({ localize } = {}) {
       record.group.remove();
       controls.delete(app);
     }
-    if (app?.config) processes.delete(app.config);
+    // Native configure() closes its application before the post-configuration
+    // hook validates the rolls. Keep the weak process entry until that process
+    // becomes unreachable, so closing the dialog cannot bypass validation.
   }
 
-  return { eligible, prepare, onBuild, onRender, onClose };
+  return { eligible, prepare, validate, onBuild, onRender, onClose };
 }

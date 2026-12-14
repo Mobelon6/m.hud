@@ -51,6 +51,7 @@ const suites = [
   'container-progressive-slots.cjs',
   'activity-candidates-behavior.cjs',
   'hand-area-use-behavior.cjs',
+  'versatile-hand-context.cjs',
   'attack-kind-behavior.cjs',
   'timed-cast-behavior.cjs',
   'timed-cast-dialog-controls.cjs',

@@ -66,3 +66,5 @@ D5a: [CI №2](https://github.com/Mobelon6/m.hud/actions/runs/49046545295) на 
 3C: CI №10 79e42c0 — 64/66 PASS; initiative-dialog-context PASS, два устаревших статических шаблона FAIL, исправлены. Syntax и diagnostic ZIP PASS, package не создан. Дополнена проверка inherited provider restore и non-extensible Combatant. Повторный CI ещё не получен.
 
 3C: CI №11 74f27f7 — 66/66 PASS, syntax 40 JS + 68 CJS, diagnostic ZIP и package PASS. 3D: новый hand-equipment-context.cjs (67 suite), проверяет очередь по Actor, stale state, pin без equip, two-handed, legacy bootstrap, права; новый CI запрошен, live NOT RUN.
+
+3D: CI №12 97020c6 — 66/67 PASS, hand-equipment-context PASS; hand-area-use-behavior fixture FAIL исправлен. Syntax/JSON/diagnostic ZIP PASS, package не создан. Расширены attack-kind-behavior и hand-area-use; новый versatile-hand-context (68 suite), CI нового блока запрошен. Live grip/fast-forward/Midi NOT RUN.

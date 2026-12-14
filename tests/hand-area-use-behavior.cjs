@@ -40,11 +40,11 @@ class Activity {
 context.CONFIG.DND5E.activityTypes = { attack: { documentClass: Activity }, utility: { documentClass: Activity } };
 api.installDioActivityTargetBridge();
 api.installDioActivityTargetBridge();
-const actor = { id: 'actor', layout: { hands: { main: 'weapon', off: 'weapon' } }, getFlag: () => false };
+const actor = { id: 'actor', isOwner: true, layout: { hands: { main: 'weapon', off: 'weapon' } }, getFlag: () => false };
 let chosen, cancelled = false;
 const weapon = {
   id: 'weapon', type: 'weapon', actor, isOwner: true, isEmbedded: true,
-  system: { attackModes: [{ value: 'oneHanded' }, { value: 'offhand' }] },
+  system: { equipped: true, attackModes: [{ value: 'oneHanded' }, { value: 'offhand' }] },
   async use(config, dialog) {
     calls.push({ choice: true, config });
     if (cancelled) return undefined;

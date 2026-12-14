@@ -155,6 +155,28 @@ api.prepare(thrownOnly, thrownOptions); const thrownApp = new NativeDialog(throw
 thrownApp.change(kindName, 'bonus'); assert.equal(thrownApp.roll.options.attackMode, 'thrown-offhand');
 thrownApp.change(kindName, 'action'); assert.equal(thrownApp.roll.options.attackMode, 'thrown'); thrownApp.cancel();
 
+// Versatile grip: native twoHanded is available when the other hand is free;
+// the captured rule survives a native dialog close until the final configuration hook.
+let free = false;
+const restricted = process('twoHanded'), restrictedOptions = { options: { attackModeOptions: modes } };
+api.prepare(restricted, restrictedOptions, { defaultKind: 'action', canUseTwoHanded: () => free });
+assert.equal(restricted.attackMode,'oneHanded');
+assert.equal(restrictedOptions.options.attackModeOptions.some(o=>o.value==='twoHanded'),false);
+assert.equal(api.validate([{options:{attackMode:'oneHanded'}}],restricted),true);
+assert.equal(api.validate([{options:{attackMode:'twoHanded'}}],restricted),false);
+assert.equal(modes.some(o=>o.value==='twoHanded'),true);
+free=true;
+const versatile=process(), versatileOptions={options:{attackModeOptions:modes}};
+api.prepare(versatile,versatileOptions,{defaultKind:'action',canUseTwoHanded:()=>free});
+const versatileApp=new NativeDialog(versatile,versatileOptions);api.onRender(versatileApp);
+versatileApp.change('attackMode','twoHanded');
+const result=versatileApp.confirm();
+assert.equal(result.options.attackMode,'twoHanded');
+assert.equal(api.validate([result],versatile),true);
+free=false;
+assert.equal(api.validate([result],versatile),false,'late hand conflict cancels the confirmed roll before evaluation');
+assert.equal(api.validate([{options:{attackMode:'oneHanded'}}],versatile),true);
+
 // Fast-forward has no dialog/build hook and must retain the same initial mode.
 const fast = process('oneHanded'); api.prepare(fast, options, { defaultKind: 'bonus' });
 assert.equal(fast.attackMode, 'offhand'); assert.equal(fast.rolls[0].options.attackMode, 'offhand');
