@@ -54,6 +54,7 @@ export function createMainHudState() {
     hudSceneId: null,
     hudCanvasChanging: false,
     autoHudTokenId: null,
+    autoHudCombatContext: null,
     canvasSelectionIntent: false,
     canvasSelectionIntentTimer: null,
     startupIgnoreControlledTokens: true,

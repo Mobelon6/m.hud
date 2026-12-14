@@ -176,5 +176,33 @@ assert.equal(state.actor,char2,'GM combat setting selects only an eligible parti
 api.mainHudSubsystem.removeHUD();context.game.user.isGM=false;context.game.user.character=char;
 api.mainHudSubsystem.onCanvasTearDown();canvas.scene={id:'six'};token.document.hidden=true;char2.isOwner=false;
 api.mainHudSubsystem.onCanvasReady();api.mainHudSubsystem.renderHUD();assert.equal(state.actor,null,'hidden or unowned characters are not auto-opened');
+// Combat-start can open the captured Actor without any scene placeable.
+api.mainHudSubsystem.removeHUD();
+token.document.hidden=false; char2.isOwner=true;
+const remoteScene={id:'remote',tokens:new Map()};
+const synthetic={...char,isToken:true,uuid:'Scene.remote.Token.owned.Actor.a0',isOwner:true};
+const remoteDoc={id:'owned',uuid:'Scene.remote.Token.owned',actorId:char.id,actor:synthetic,parent:remoteScene,isOwner:true};
+remoteScene.tokens.set(remoteDoc.id,remoteDoc);
+context.game.scenes=new Map([[remoteScene.id,remoteScene]]);
+context.game.combats=new Map();
+const begin=(id,combatants)=>{
+ const combat={id,round:0,started:false,combatants};
+ context.game.combats.set(id,combat);
+ api.mainHudSubsystem.rememberCombat(combat);combat.round=1;combat.started=true;
+ api.mainHudSubsystem.onCombatUpdated(combat,{round:1});api.mainHudSubsystem.renderHUD();return combat;
+};
+const remoteCombatant={id:'remote-c',actor:synthetic,tokenId:remoteDoc.id,sceneId:remoteScene.id};
+begin('remote-combat',[remoteCombatant]);
+assert.equal(state.actor,synthetic,'remote synthetic uses its exact Actor');
+assert.equal(state.token,null,'no placeable borrowed from viewed Scene');
+assert.equal(api.selectedTokenTargets()[0].tokenDocument,remoteDoc);
+assert.equal(api.selectedTokenTargets()[0].combatant,remoteCombatant);
+remoteDoc.hidden=true;api.mainHudSubsystem.renderHUD();assert.equal(state.actor,null,'remote permission loss closes HUD');
+remoteDoc.hidden=false;const actorOnly={id:'actor-only',actor:char,tokenId:null};
+const battle2=begin('actor-combat',[actorOnly]);
+assert.equal(state.actor,char);assert.equal(state.token,null);
+assert.equal(api.selectedTokenTargets()[0].combatant,actorOnly);
+battle2.combatants=[];api.mainHudSubsystem.renderHUD();assert.equal(state.actor,null,'removed combatant closes HUD');
+begin('ambiguous-combat',[remoteCombatant,actorOnly]);assert.equal(state.actor,null,'ambiguous assigned representations are not guessed');
 console.log('PASS: HUD opening with strict flag scopes, solo/Group/member/multi focus, GM/player, API/identifier/legacy lookup and itemless actors (real ES modules, modeled Core/DOM).');
 })().catch(e=>{console.error(e);process.exitCode=1;});

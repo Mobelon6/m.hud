@@ -21,6 +21,7 @@ const suites = [
   'hud-opening-behavior.cjs',
   'multitoken-focus-behavior.cjs',
   'actor-context-validity.cjs',
+  'combat-context-behavior.cjs',
   'target-selection-lifecycle.cjs',
   'spell-points-resource.cjs',
   'dnd5e-area-compatibility.cjs',

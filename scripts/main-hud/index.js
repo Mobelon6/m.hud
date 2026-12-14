@@ -18,7 +18,7 @@ export function createMainHudSubsystem(deps) {
     equipmentCandidates, equipmentItemCanAttune, equipmentItemUsable, equippedHudContainers, escapeHTML,
     estimateHudNumberWidth, executableCandidates, executeEntry, exhaustionDescription, exhaustionLevel,
     formatMovementElevationNumber, formatMovementNumber, formatSvgNumber, groupActorModeEntries, groupTokenModeEntries,
-    groupTokenModeSource, handCandidates, handContextAction, hudGroupEntryById, hudGroupEntryToken, hudActorCanRead, hudTokenCanRead, isDnd5eGroupActor,
+    groupTokenModeSource, handCandidates, handContextAction, hudGroupEntryById, hudGroupEntryToken, hudActorCanRead, hudTokenCanRead, hudCombatTarget, hudTargetCanExecute, isDnd5eGroupActor,
     isTwoHanded, itemCandidates, itemKey, itemUses, kindFromActivation, layoutSettings, localize, magicResource,
     manualActorGroupEntries, moduleSetting, movementControlModel, normalizeSlotKeys, normalizedEffectTimerUnit, normalizedTimedEffectShiftRightClickMode,
     openActorSheet, pinnedEntry, pointAlongLine, positionedStyle, radialChildBackdropMarkup, renderCharacterIdentityTooltip,
@@ -1285,12 +1285,14 @@ export function createMainHudSubsystem(deps) {
       uiState.startupIgnoreControlledTokens = false;
       uiState.startupIgnoredControlledTokenIds.clear();
       uiState.autoHudTokenId = null;
+      uiState.autoHudCombatContext = null;
       return true;
     }
     // An explicitly released auto-opened Token obeys the same deselection setting.
     if ((explicit || uiState.canvasSelectionIntent) && !controlledState && uiState.autoHudTokenId === id &&
         !game.settings.get(MODULE_ID, "keepLast")) {
       uiState.autoHudTokenId = null;
+      uiState.autoHudCombatContext = null;
       uiState.actor = null;
       uiState.lastActor = null;
       uiState.token = null;
@@ -1361,17 +1363,27 @@ export function createMainHudSubsystem(deps) {
         return Boolean(scene && scene === sceneId && id === tokenIdentity(token));
       });
     });
+    const contexts = tokens.map(token => ({ actor: token.actor, token }));
+    // For combat-start only, consider actual participants beyond the viewed
+    // Scene. Actor-only participants cannot borrow a visually nearby Token.
+    for (const combatant of combatants ?? []) {
+      const id = combatant.tokenId;
+      const scene = combatant.sceneId ?? combatant.token?.parent?.id ?? combat?.scene?.id;
+      if (id && scene === sceneId) continue;
+      const target = hudCombatTarget(combat, combatant);
+      if (target?.actor?.type === "character") contexts.push(target);
+    }
     const main = game.user?.character;
     // A synthetic Token can belong to the assigned base Actor, but commands
     // must continue to use the actual Token's Actor document.
-    const assigned = main ? tokens.filter(t => t.actor === main || (main.uuid && t.actor.uuid === main.uuid) ||
-      (main.id && t.document?.actorId === main.id)) : [];
-    const candidates = assigned.length ? assigned : tokens;
+    const assigned = main ? contexts.filter(t => t.actor === main || (main.uuid && t.actor.uuid === main.uuid) ||
+      (main.id && (t.token?.document?.actorId ?? t.tokenDocument?.actorId) === main.id)) : [];
+    const candidates = assigned.length ? assigned : contexts;
     if (candidates.length === 1) return candidates[0];
     // Multiple representations of one assigned Actor: use its sole selected token.
     // Different eligible Actors without a designated character are ambiguous.
     if (assigned.length > 1) {
-      const selected = assigned.filter(t => t.controlled);
+      const selected = assigned.filter(t => t.token?.controlled);
       if (selected.length === 1) return selected[0];
     }
     return null;
@@ -1382,14 +1394,16 @@ export function createMainHudSubsystem(deps) {
       ? (kind === "scene" ? "autoGMScene" : "autoGMCombat")
       : (kind === "scene" ? "autoPlayer" : "autoPlayerCombat");
     if (!game.settings.get(MODULE_ID, key) || uiState.actor || uiState.manualActorId || uiState.manualGroupActorIds.length) return null;
-    const token = autoOpenCandidate(combat);
-    if (!token) return null;
+    const candidate = autoOpenCandidate(combat);
+    if (!candidate) return null;
     guardRestoredControl();
-    uiState.autoHudTokenId = tokenIdentity(token);
-    uiState.actor = token.actor;
-    uiState.lastActor = token.actor;
+    const { actor, token } = candidate;
+    uiState.autoHudTokenId = token ? tokenIdentity(token) : null;
+    uiState.autoHudCombatContext = candidate.combatant ? candidate : null;
+    uiState.actor = actor;
+    uiState.lastActor = actor;
     uiState.token = token;
-    return token.actor;
+    return actor;
   }
 
   function onCanvasReady() {
@@ -1413,6 +1427,7 @@ export function createMainHudSubsystem(deps) {
     }
     uiState.hudSceneId = sceneId;
     uiState.autoHudTokenId = null;
+    uiState.autoHudCombatContext = null;
     uiState.stickyCanvasGroupIds = [];
     clearPortraitSceneSelectionContext();
     if (!uiState.manualActorId && !uiState.manualGroupActorIds.length) {
@@ -1456,10 +1471,16 @@ export function createMainHudSubsystem(deps) {
 
   function resolveCurrentActor() {
     if (uiState.hudCanvasChanging) return null;
+    if (uiState.autoHudCombatContext) {
+      const target = uiState.autoHudCombatContext;
+      uiState.token = null;
+      return hudTargetCanExecute(target) ? target.actor : null;
+    }
     if (uiState.autoHudTokenId) {
       const token = collectionContents(canvas?.tokens?.placeables).find(t => tokenIdentity(t) === uiState.autoHudTokenId);
       if (!hudTokenCanRead(token)) {
         uiState.autoHudTokenId = null;
+        uiState.autoHudCombatContext = null;
         return null;
       }
       uiState.token = token;
@@ -1602,6 +1623,7 @@ export function createMainHudSubsystem(deps) {
     uiState.lastActor = null;
     uiState.token = null;
     uiState.autoHudTokenId = null;
+    uiState.autoHudCombatContext = null;
     uiState.multiFocusTokenId = null;
     if (manual) clearCanvasSelectionIntent();
     guardRestoredControl();

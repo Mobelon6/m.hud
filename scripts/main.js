@@ -718,12 +718,39 @@ function controlledActorTokens() {
   return collectionContents(canvas?.tokens?.controlled).filter(hudTokenCanRead);
 }
 
+// Combat can reference a different Scene or an Actor without a Token.
+// Capture the actual documents, without borrowing a Canvas placeable.
+function hudCombatTarget(combat, combatant) {
+  if (!combatant || !combat) return null;
+  const tokenId = combatant.tokenId;
+  const sceneId = combatant.sceneId ?? combatant.token?.parent?.id ?? combat.scene?.id;
+  const tokenDocument = tokenId && sceneId ? game.scenes?.get?.(sceneId)?.tokens?.get?.(tokenId) ?? null : null;
+  if (tokenId && !tokenDocument) return null;
+  const actor = tokenDocument ? tokenDocument.actor : combatant.actor;
+  const target = { actor, token: null, tokenDocument, combat, combatant };
+  return hudTargetCanExecute(target) ? target : null;
+}
+
 // Check the captured document, not whichever Actor or Token the HUD displays now.
 // A deleted/recreated document with the same id is not the captured document.
 function hudTargetCanExecute(target) {
-  const { actor, token } = target ?? {};
+  const { actor, token, tokenDocument, combat, combatant } = target ?? {};
   if (!actor || (!game.user?.isGM && !actor.isOwner)) return false;
   if (!actor.isToken && game.actors?.get?.(actor.id) !== actor) return false;
+  if (combatant) {
+    if (!combat || game.combats?.get?.(combat.id) !== combat ||
+        !collectionContents(combat.combatants).includes(combatant) || combatant.actor !== actor) return false;
+    if ((combatant.tokenId ?? null) !== (tokenDocument?.id ?? null)) return false;
+    if (tokenDocument && (combatant.sceneId ?? combatant.token?.parent?.id ?? combat.scene?.id) !== tokenDocument.parent?.id) return false;
+  }
+  if (tokenDocument) {
+    const scene = tokenDocument.parent;
+    if (!scene || game.scenes?.get?.(scene.id) !== scene ||
+        scene.tokens?.get?.(tokenDocument.id) !== tokenDocument || tokenDocument.actor !== actor) return false;
+    if (!game.user?.isGM && (tokenDocument.hidden || tokenDocument.isOwner === false)) return false;
+    if (!token) return true;
+    if (token.document !== tokenDocument) return false;
+  }
   if (!token) return !actor.isToken;
   if (token.actor !== actor || !hudTokenCanRead(token)) return false;
   const document = token.document;
@@ -866,6 +893,7 @@ function stickyCanvasGroupEntries() {
 }
 
 function activeHudGroupEntries() {
+  if (uiState.autoHudCombatContext) return [];
   if (uiState.manualGroupActorIds?.length) return manualActorGroupEntries();
 
   // Explicit actor selection normally suppresses Canvas multi-selection. A Group Actor
@@ -920,6 +948,10 @@ function hudGroupEntryById(entryId, entries = activeHudGroupEntries()) {
 
 function selectedTokenTargets(fallbackActor = uiState.actor) {
   if (uiState.hudCanvasChanging) return [];
+  if (uiState.autoHudCombatContext) {
+    const target = uiState.autoHudCombatContext;
+    return hudTargetCanExecute(target) ? [target] : [];
+  }
   const groupEntries = activeHudGroupEntries();
   const focused = activeMultiFocusToken(groupEntries);
   // A stale click on the last rendered focused portrait cannot become a group
@@ -998,6 +1030,7 @@ function resetHudPopovers() {
 function openHudForActor(actor) {
   if (!hudActorCanRead(actor) || (!game.user?.isGM && !actor.isOwner)) return false;
   uiState.autoHudTokenId = null;
+  uiState.autoHudCombatContext = null;
   uiState.startupIgnoreControlledTokens = true;
   mainHudSubsystem.captureStartupControlledTokens();
   clearPortraitSceneSelectionContext();
@@ -1070,6 +1103,7 @@ function clearPortraitSceneSelectionContext() {
 }
 
 function portraitSceneTokenForEntry(entryId = null, actor = uiState.actor) {
+  if (uiState.autoHudCombatContext) return null;
   if (entryId) {
     const entry = hudGroupEntryById(entryId);
     const token = hudGroupEntryToken(entry);
@@ -5584,6 +5618,7 @@ async function waitForStandardStatusOutcome(actor, statusId, active, timeout = 1
 }
 
 function focusedStatusTarget(actor = uiState.actor) {
+  if (uiState.autoHudCombatContext) return uiState.autoHudCombatContext;
   if (uiState.manualActorId) {
     const manualActor = game.actors?.get?.(uiState.manualActorId);
     // A Group Actor is a group context, never a single status target. Its members
@@ -7483,30 +7518,28 @@ function remoteRollTargetReference(actor, token = null) {
 }
 
 async function resolveRemoteRollTarget(data = {}) {
+  const unavailable = { actor: null, token: null, tokenDocument: null };
   let tokenDocument = null;
-  let actor = null;
-
-  // Prefer ordinary document collections before UUID resolution. This is more
-  // reliable for world Actors and scene Tokens on player clients and avoids a
-  // UUID lookup being the single point of failure for remote roll requests.
-  if (data.sceneId && data.tokenId) {
-    const scene = game.scenes?.get?.(data.sceneId) ?? null;
-    tokenDocument = scene?.tokens?.get?.(data.tokenId) ?? null;
-    actor = tokenDocument?.actor ?? null;
+  if (data.sceneId || data.tokenId || data.tokenUuid) {
+    // A deleted or inaccessible synthetic Token must never become its base Actor.
+    if (data.sceneId && data.tokenId) {
+      tokenDocument = game.scenes?.get?.(data.sceneId)?.tokens?.get?.(data.tokenId) ?? null;
+    } else if (data.tokenUuid && typeof globalThis.fromUuid === "function") {
+      try { tokenDocument = await globalThis.fromUuid(data.tokenUuid); }
+      catch (_error) { return unavailable; }
+    }
+    const actor = tokenDocument?.actor;
+    if (!actor || (data.tokenUuid && tokenDocument.uuid !== data.tokenUuid) ||
+        (data.actorUuid && actor.uuid !== data.actorUuid) || (data.actorId && actor.id !== data.actorId)) return unavailable;
+    return { actor, token: tokenDocument.object ?? null, tokenDocument };
   }
-  if (!actor && data.actorId) actor = game.actors?.get?.(data.actorId) ?? null;
-
-  if (!tokenDocument && data.tokenUuid && typeof globalThis.fromUuid === "function") {
-    try { tokenDocument = await globalThis.fromUuid(data.tokenUuid); }
-    catch (_error) { tokenDocument = null; }
-    actor ??= tokenDocument?.actor ?? tokenDocument?.object?.actor ?? null;
-  }
+  let actor = data.actorId ? game.actors?.get?.(data.actorId) ?? null : null;
   if (!actor && data.actorUuid && typeof globalThis.fromUuid === "function") {
     try { actor = await globalThis.fromUuid(data.actorUuid); }
-    catch (_error) { actor = null; }
+    catch (_error) { return unavailable; }
   }
-  const token = tokenDocument?.object ?? null;
-  return { actor, token, tokenDocument };
+  if (!actor || actor.isToken || (data.actorUuid && actor.uuid !== data.actorUuid)) return unavailable;
+  return { actor, token: null, tokenDocument: null };
 }
 
 function remoteRollResultCompleted(result) {
@@ -7712,7 +7745,7 @@ function requestRemoteOwnerRollNative(owner, target, roll) {
       requestId,
       requesterId: game.user.id,
       recipientId: owner.id,
-      target: remoteRollTargetReference(target.actor, target.token),
+      target: remoteRollTargetReference(target.actor, target.token ?? target.tokenDocument),
       roll
     });
   });
@@ -7725,7 +7758,7 @@ async function requestRemoteOwnerRoll(owner, target, roll) {
   }
   const payload = {
     requesterId: game.user?.id,
-    target: remoteRollTargetReference(target.actor, target.token),
+    target: remoteRollTargetReference(target.actor, target.token ?? target.tokenDocument),
     roll
   };
 
@@ -7874,6 +7907,12 @@ async function rollSelectedInitiative(actor, _event = null) {
   let launchCombat = game.combat ?? null;
   const runTarget = async target => {
     if (!hudTargetCanExecute(target) || (launchCombat && game.combat !== launchCombat)) return false;
+    // Do not create a substitute participant in the viewed Combat while the
+    // individual off-scene/Actor-only dialog path is still unresolved.
+    if (target.combatant) {
+      ui.notifications?.warn(localize("DIOHUD.Unavailable"));
+      return false;
+    }
     const combatant = game.user?.isGM
       ? await ensureInitiativeCombatantContext(target)
       : (() => {
@@ -8042,6 +8081,7 @@ async function activateActorPickerGroup(actorIds) {
   // Token at all) remain fully valid Actor participants for Actor-level HUD
   // operations.
   uiState.autoHudTokenId = null;
+  uiState.autoHudCombatContext = null;
   uiState.startupIgnoreControlledTokens = true;
   mainHudSubsystem.captureStartupControlledTokens();
   clearPortraitSceneSelectionContext();
@@ -8611,7 +8651,7 @@ const mainHudSubsystem = createMainHudSubsystem({
     equipmentCandidates, equipmentItemCanAttune, equipmentItemUsable, equippedHudContainers, escapeHTML,
     estimateHudNumberWidth, executableCandidates, executeEntry, exhaustionDescription, exhaustionLevel,
     formatMovementElevationNumber, formatMovementNumber, formatSvgNumber, groupActorModeEntries, groupTokenModeEntries,
-    groupTokenModeSource, handCandidates, handContextAction, hudGroupEntryById, hudGroupEntryToken, hudActorCanRead, hudTokenCanRead, isDnd5eGroupActor,
+    groupTokenModeSource, handCandidates, handContextAction, hudGroupEntryById, hudGroupEntryToken, hudActorCanRead, hudTokenCanRead, hudCombatTarget, hudTargetCanExecute, isDnd5eGroupActor,
     isTwoHanded, itemCandidates, itemKey, itemUses, kindFromActivation, layoutSettings, localize, magicResource,
     manualActorGroupEntries, moduleSetting, movementControlModel, normalizeSlotKeys, normalizedEffectTimerUnit, normalizedTimedEffectShiftRightClickMode,
     openActorSheet, pinnedEntry, pointAlongLine, positionedStyle, radialChildBackdropMarkup, renderCharacterIdentityTooltip,
@@ -10454,6 +10494,7 @@ function onHudTokenControl(token, controlledState, explicit = false) {
     const controlled = controlledActorTokens();
     if (controlledState) {
       uiState.autoHudTokenId = null;
+      uiState.autoHudCombatContext = null;
       uiState.manualActorId = null;
       uiState.manualGroupActorIds = [];
       if (game.user?.isGM && token?.actor) void recordRecentGMActor(token.actor);
@@ -10715,10 +10756,10 @@ Hooks.on("createCombat", () => {
   movementRulerSubsystem.onCombatantChanged();
 });
 Hooks.on("createCombatant", () => { combatCarousel.render(); turnIndicatorSubsystem.refresh(); movementRulerSubsystem.onCombatantChanged(); });
-Hooks.on("updateCombatant", () => { combatCarousel.render(); turnIndicatorSubsystem.refresh(); movementRulerSubsystem.onCombatantChanged(); });
-Hooks.on("deleteCombatant", () => { combatCarousel.render(); turnIndicatorSubsystem.refresh(); movementRulerSubsystem.onCombatantChanged(); });
+Hooks.on("updateCombatant", () => { if (uiState.autoHudCombatContext) scheduleRender(); combatCarousel.render(); turnIndicatorSubsystem.refresh(); movementRulerSubsystem.onCombatantChanged(); });
+Hooks.on("deleteCombatant", () => { if (uiState.autoHudCombatContext) scheduleRender(); combatCarousel.render(); turnIndicatorSubsystem.refresh(); movementRulerSubsystem.onCombatantChanged(); });
 Hooks.on("createCombat", combat => mainHudSubsystem.rememberCombat(combat));
-Hooks.on("deleteCombat", combat => mainHudSubsystem.forgetCombat(combat));
+Hooks.on("deleteCombat", combat => { mainHudSubsystem.forgetCombat(combat); if (uiState.autoHudCombatContext?.combat === combat) scheduleRender(); });
 Hooks.on("updateCombat", (combat, changes = {}) => {
   mainHudSubsystem.onCombatUpdated(combat, changes);
   calendarSync.resetAnchor();
