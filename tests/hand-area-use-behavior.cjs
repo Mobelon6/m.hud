@@ -79,14 +79,17 @@ actor.items = new Map([[weapon.id, weapon]]);
 
   // Natural NPC attacks offer both choices without Light. The shortcut slot
   // sets the initial value but must not constrain the native option list.
-  const clawWeapon = { ...weapon, id: 'claws', system: { type: { value: 'natural' }, attackModes: [{ value: 'oneHanded' }] } };
+  const clawWeapon = { ...weapon, id: 'claws', system: { equipped: true, type: { value: 'natural' }, attackModes: [{ value: 'oneHanded' }] } };
   const claws = Object.assign(new Activity(), { id: 'claws-attack', type: 'attack', attack: { type: { classification: 'weapon' } }, target: attack.target, item: clawWeapon, actor, canUse: true });
   claws.initialAttackMode = 'offhand';
   clawWeapon.system.activities = new Map([[claws.id, claws]]);
   actor.items.set(clawWeapon.id, clawWeapon); actor.layout.hands.off = clawWeapon.id;
   context.game.user.isGM = true;
   chosen = claws;
+  const beforeClaws = calls.length;
   await api.useHandSlot(actor, 'off');
+  assert.equal(calls.length, beforeClaws + 2, 'natural attack must actually reach the native picker and Activity');
+  assert.equal(calls.at(-1).activity, 'claws-attack');
   assert.equal(calls.at(-1).usage.attackMode, undefined);
   assert.equal(calls.at(-1).attack.attackMode, 'offhand', 'natural NPC attack in second slot initially selects Bonus');
   assert.equal(calls.at(-1).attackDialog.options.attackModeOptions.some(o => o.value === 'offhand'), true, 'Bonus is an explicit optional choice for natural attacks');
@@ -100,6 +103,11 @@ actor.items = new Map([[weapon.id, weapon]]);
   await api.useHandSlot(actor, 'off');
   assert.equal(api.uiState.pendingHandUse, null, 'cancelled native picker cannot affect later attacks');
   cancelled = false;
+  const beforeUnequip = calls.length;
+  weapon.system.equipped = false;
+  await api.useHandSlot(actor, 'off');
+  assert.equal(calls.length, beforeUnequip, 'a stale HUD entry cannot launch unequipped weapon use');
+  weapon.system.equipped = true;
 
   for (const isGM of [false, true]) {
     context.game.user.isGM = isGM;

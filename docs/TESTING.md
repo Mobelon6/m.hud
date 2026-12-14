@@ -68,3 +68,5 @@ D5a: [CI №2](https://github.com/Mobelon6/m.hud/actions/runs/49046545295) на 
 3C: CI №11 74f27f7 — 66/66 PASS, syntax 40 JS + 68 CJS, diagnostic ZIP и package PASS. 3D: новый hand-equipment-context.cjs (67 suite), проверяет очередь по Actor, stale state, pin без equip, two-handed, legacy bootstrap, права; новый CI запрошен, live NOT RUN.
 
 3D: CI №12 97020c6 — 66/67 PASS, hand-equipment-context PASS; hand-area-use-behavior fixture FAIL исправлен. Syntax/JSON/diagnostic ZIP PASS, package не создан. Расширены attack-kind-behavior и hand-area-use; новый versatile-hand-context (68 suite), CI нового блока запрошен. Live grip/fast-forward/Midi NOT RUN.
+
+3D: CI №13 19eafc8 — 67/68 PASS, все новые grip/hand-context suites PASS; hand-area-use-behavior natural fixture без equipped (исправлено, добавлены проверки фактического вызова и stale unequip). Syntax/JSON/diagnostic ZIP PASS; повторный CI с fixture fix в следующем связном блоке, не объявлять 68/68.
