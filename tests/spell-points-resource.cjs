@@ -74,6 +74,21 @@ const makeActor=(id,type='character')=>{
  assert.deepEqual(JSON.parse(JSON.stringify(legacy.writes.at(-1))),{'system.resources.tertiary.value':4});
  legacy.system.resources.tertiary={};assert.equal(context.magicResource(legacy).value,2);
  assert.equal(context.magicResource(legacy).editablePath,null,'aggregated slots are not a writable point pool');
+ legacy.system.spells = {spell3:{value:0,max:2},spell1:{value:2,max:4},pact:{value:1,max:2,level:3},
+  spell2:{value:0,max:0},spellPoints:{value:55,max:60},spell4:{value:null,max:3}};
+ const ordinary = context.magicResource(legacy);
+ assert.equal(ordinary.source,'spell-slots');
+ assert.equal(ordinary.value,3); assert.equal(ordinary.max,8);
+ assert.deepEqual(JSON.parse(JSON.stringify(ordinary.slots)),[
+  {key:'spell1',level:1,value:2,max:4},{key:'spell3',level:3,value:0,max:2},{key:'pact',level:3,value:1,max:2}]);
+ assert.equal(await context.setHudResourceValue(legacy,'sp',1),false);
+ actor.system.spells = {pact:{value:2,max:2,level:4}};
+ assert.equal(context.magicResource(actor).document,item,'pact slots do not replace SP Item');
+ assert.equal(context.magicResource(actor).slots[0].level,4);
+ assert.equal(context.magicResource(actor).slots[0].value,2);
+ legacy.system.spells = {spell1:{value:99,max:4},pact:{value:-1,max:2}};
+ assert.deepEqual(JSON.parse(JSON.stringify(context.magicResource(legacy).slots)),[
+  {key:'spell1',level:1,value:4,max:4},{key:'pact',level:null,value:0,max:2}]);
  await context.setHudResourceValue(legacy,'hp',10);
  assert.deepEqual(JSON.parse(JSON.stringify(legacy.writes.at(-1))),{'system.attributes.hp.value':10});
  console.log('PASS: canonical SP Item read/write, provider/flag/identifier lookup, zero/max/spent, rename/replacement, permissions, solo/multi/Group shared edits, linked-token deduplication and legacy fallback');

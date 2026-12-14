@@ -33,17 +33,31 @@ export function createSpellPointsResourceAdapter({ localize } = {}) {
     return items.find(item => ["feat", "class"].includes(item.type)
       && item.system?.identifier === "spell-points") ?? null;
   }
+  function slotPools(actor) {
+    return Object.entries(actor?.system?.spells ?? {}).flatMap(([key, pool]) => {
+      // DnD5e's multi-level spell slots and single-level pact slots are
+      // independent pools. Do not interpret arbitrary spell-prefixed resources
+      // or spell points as slots, or combine a pact pool with its spell level.
+      const match = /^spell([1-9])$/.exec(key);
+      if (!match && key !== "pact") return [];
+      if (!finite(pool?.max) || Number(pool.max) <= 0 || !finite(pool?.value)) return [];
+      const max = number(pool.max);
+      const level = match ? Number(match[1]) : Number(pool.level);
+      return [{ key, level: Number.isInteger(level) && level >= 1 && level <= 9 ? level : null,
+        value: Math.min(max, number(pool.value)), max }];
+    }).sort((a, b) => (a.key === "pact") - (b.key === "pact") || a.level - b.level);
+  }
   function get(actor) {
+    const slots = slotPools(actor);
     const item = itemFor(actor);
     if (item) {
       const uses = item.system?.uses ?? {};
       const max = number(uses.max);
       const value = finite(uses.value) ? number(uses.value) : Math.max(0, max - number(uses.spent));
       return { show: true, value, max, label: item.name || localize("DIOHUD.SP"),
-        editablePath: "system.uses.spent", document: item, source: "spell-points-item" };
+        editablePath: "system.uses.spent", document: item, source: "spell-points-item", slots };
     }
-    const pools = Object.entries(actor?.system?.spells ?? {})
-      .filter(([key, pool]) => /^(spell|sp|pact)/i.test(key) && number(pool?.max) > 0).map(([, pool]) => pool);
+    const pools = slots;
     const tertiary = actor?.system?.resources?.tertiary ?? {};
     const label = String(tertiary.label ?? "");
     const legacy = /spell\s*points?|спелл[ -]?поинт|очки?\s+заклинан/i.test(label)
@@ -56,7 +70,7 @@ export function createSpellPointsResourceAdapter({ localize } = {}) {
     return { show: legacy || max > 0, value, max,
       label: legacy ? label : localize("DIOHUD.SpellSlots"),
       editablePath: legacy && !mirror ? "system.resources.tertiary.value" : null,
-      document: actor, source: legacy ? "legacy-resource" : "spell-slots" };
+      document: actor, source: legacy ? "legacy-resource" : "spell-slots", slots };
   }
   async function write(resource, next) {
     if (!resource?.editablePath || typeof resource.document?.update !== "function") return false;

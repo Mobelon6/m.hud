@@ -7,6 +7,7 @@ export function createMainHudState() {
     lastActor: null,
     actionKind: "action",
     spellLevel: 0,
+    spellSlotsActor: null,
     radialOpen: false,
     multiCommandOpen: false,
     rollPanel: null,

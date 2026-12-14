@@ -2179,6 +2179,38 @@
 }
 #dio-combat-hud-root .dio-hud-spells { z-index: 5; }
 #dio-combat-hud-root .dio-hud-spells .dio-hud-current-level { font-size: 24px; font-weight: 800; line-height: 1; }
+#dio-combat-hud-root .dio-hud-spell-slots-toggle {
+  flex: 0 0 22px;
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0;
+  margin-left: auto;
+  margin-right: 5px;
+  border: 1px solid var(--dio-hud-line-soft);
+  border-radius: 4px;
+  color: var(--dio-hud-text);
+  background: transparent;
+  font-size: 12px;
+}
+#dio-combat-hud-root .dio-hud-spell-slots-toggle[aria-expanded="true"] { border-color: var(--dio-hud-accent); }
+#dio-combat-hud-root .dio-hud-spell-slot-breakdown {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--dio-spell-viewport-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 10px;
+}
+#dio-combat-hud-root .dio-hud-spell-slot-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--dio-hud-line-soft);
+  font-size: 14px;
+}
+#dio-combat-hud-root .dio-hud-spell-slot-row.is-exhausted { opacity: .65; }
 #dio-combat-hud-root .dio-hud-spell-scroll {
   width: 100%;
   height: var(--dio-spell-viewport-height);

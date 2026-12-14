@@ -710,7 +710,18 @@ export function createMainHudSubsystem(deps) {
     return currentPanel === requestedPanel ? null : requestedPanel;
   }
   
+  function renderSpellSlotRows(slots) {
+    return slots.map(pool => {
+      const label = pool.key === "pact"
+        ? [localize("DIOHUD.PactSlots"), pool.level ? romanLevel(pool.level) : ""].filter(Boolean).join(" ")
+        : romanLevel(pool.level);
+      return `<div class="dio-hud-spell-slot-row${pool.value === 0 ? " is-exhausted" : ""}"><span>${escapeHTML(label)}</span><b>${pool.value}/${pool.max}</b></div>`;
+    }).join("");
+  }
+
   function renderSpells(actor, settings) {
+    const slots = magicResource(actor).slots ?? [];
+    const slotsOpen = slots.length > 0 && uiState.spellSlotsActor === actor;
     const all = spellEntries(actor);
     const levels = [...new Set([0, ...all.map(spellLevel)])].sort((a, b) => a - b);
     if (!levels.includes(uiState.spellLevel)) uiState.spellLevel = levels[0] ?? 0;
@@ -741,13 +752,13 @@ export function createMainHudSubsystem(deps) {
       })}">
         <section class="dio-hud-panel dio-hud-spells" data-panel="spells" aria-label="${escapeHTML(localize("DIOHUD.Spells"))}"
           style="--dio-grid-columns:${columns};--dio-grid-rows:${rows};--dio-panel-width:${panelWidth}px;--dio-cell-size:${cell}px;--dio-spell-row-step:${rowStep}px;--dio-spell-viewport-height:${viewportHeight}px">
-          <header><strong>${escapeHTML(levelTitle)}</strong><small class="dio-hud-current-level" aria-label="${escapeHTML(levelTitle)}">${uiState.spellLevel}</small></header>
-          <div class="dio-hud-spell-scroll${visible.length > capacity ? " is-scrollable" : ""}" data-spell-level="${uiState.spellLevel}">
+          <header><strong>${escapeHTML(levelTitle)}</strong>${slots.length ? `<button class="dio-hud-spell-slots-toggle" type="button" data-command="toggle-spell-slots" aria-expanded="${slotsOpen}" title="${escapeHTML(localize("DIOHUD.SpellSlots"))}" aria-label="${escapeHTML(localize("DIOHUD.SpellSlots"))}"><i class="fa-solid fa-layer-group" aria-hidden="true"></i></button>` : ""}<small class="dio-hud-current-level" aria-label="${escapeHTML(levelTitle)}">${uiState.spellLevel}</small></header>
+          ${slotsOpen ? `<div class="dio-hud-spell-slot-breakdown" aria-label="${escapeHTML(localize("DIOHUD.SpellSlots"))}">${renderSpellSlotRows(slots)}</div>` : `<div class="dio-hud-spell-scroll${visible.length > capacity ? " is-scrollable" : ""}" data-spell-level="${uiState.spellLevel}">
             <div class="dio-hud-spell-grid" style="--dio-grid-columns:${columns}">
               ${visible.map((entry, index) => renderImageButton({ entry, type: "spell", index, className: entry.prepared ? "is-prepared" : "is-unprepared" })).join("")}
               ${emptySlots(Math.max(0, capacity - visible.length))}
             </div>
-          </div>
+          </div>`}
         </section>
         <nav class="dio-hud-page-dots dio-hud-spell-pages dio-hud-relative-control" aria-label="${escapeHTML(localize("DIOHUD.SpellLevel"))}">
           ${renderSpellLevelButtons(levels)}
@@ -1167,6 +1178,7 @@ export function createMainHudSubsystem(deps) {
         : hudGroupEntryToken(activeFocusedToken);
       uiState.actor = activeFocusedToken.actor;
     }
+    if (uiState.spellSlotsActor !== uiState.actor || fullMultiMode || !(magicResource(uiState.actor).slots?.length)) uiState.spellSlotsActor = null;
     if (fullMultiMode) {
       uiState.chooser = null;
       uiState.movementMenu = false;
@@ -1662,6 +1674,7 @@ export function createMainHudSubsystem(deps) {
     uiState.equipmentMenu = false;
     uiState.equipmentMenuAnchor = null;
     uiState.pendingHandUse = null;
+    uiState.spellSlotsActor = null;
     uiState.moneySourceActor = null;
     uiState.moneyWalletDocument = null;
     uiState.moneyRenderedSource = null;
@@ -2466,10 +2479,18 @@ export function createMainHudSubsystem(deps) {
           uiState.chooser = null;
           return scheduleRender();
         }
+        if (command === "toggle-spell-slots") {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!magicResource(actor).slots?.length) return;
+          uiState.spellSlotsActor = uiState.spellSlotsActor === actor ? null : actor;
+          return scheduleRender();
+        }
         if (command === "set-spell-level") {
           const level = Number(button.dataset.spellLevel);
           if (!Number.isInteger(level) || level < 0 || level > 9) return;
           uiState.spellLevel = level;
+          uiState.spellSlotsActor = null;
           return scheduleRender();
         }
         if (command === "choose-actions") { uiState.equipmentMenu = false; uiState.equipmentMenuAnchor = null; uiState.chooser = { type: "actions" }; setChooserAnchorFromElement(button, root); uiState.rollPanel = null; return scheduleRender(); }
