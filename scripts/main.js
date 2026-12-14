@@ -705,8 +705,34 @@ function renderCustomDnd5eInspiration(actor) {
   </div>`;
 }
 
+function hudActorCanRead(actor) {
+  return Boolean(actor && (game.user?.isGM || actor.isOwner || actor.testUserPermission?.(game.user, "OBSERVER")));
+}
+
+function hudTokenCanRead(token) {
+  return Boolean(hudActorCanRead(token?.actor) && (game.user?.isGM ||
+    (token.actor.isOwner && token.isOwner !== false && !token.document?.hidden && token.visible !== false)));
+}
+
 function controlledActorTokens() {
-  return collectionContents(canvas?.tokens?.controlled).filter(token => token?.actor);
+  return collectionContents(canvas?.tokens?.controlled).filter(hudTokenCanRead);
+}
+
+// Check the captured document, not whichever Actor or Token the HUD displays now.
+// A deleted/recreated document with the same id is not the captured document.
+function hudTargetCanExecute(target) {
+  const { actor, token } = target ?? {};
+  if (!actor || (!game.user?.isGM && !actor.isOwner)) return false;
+  if (!actor.isToken && game.actors?.get?.(actor.id) !== actor) return false;
+  if (!token) return !actor.isToken;
+  if (token.actor !== actor || !hudTokenCanRead(token)) return false;
+  const document = token.document;
+  const scene = document?.parent;
+  if (scene?.tokens) {
+    if (game.scenes?.get?.(scene.id) !== scene || scene.tokens.get(document.id) !== document) return false;
+    return document.actor === actor && document.object === token;
+  }
+  return collectionContents(canvas?.tokens?.placeables).includes(token);
 }
 
 function isDnd5eGroupActor(actor) {
@@ -720,14 +746,14 @@ function groupActorMemberActors(groupActor) {
   return members.flatMap(member => {
     let actor = member?.actor ?? null;
     if (typeof actor === "string") actor = game.actors?.get?.(actor) ?? null;
-    if (!actor?.id || isDnd5eGroupActor(actor) || seen.has(actor.id)) return [];
+    if (!actor?.id || !hudActorCanRead(actor) || isDnd5eGroupActor(actor) || seen.has(actor.id)) return [];
     seen.add(actor.id);
     return [actor];
   });
 }
 
 function groupActorSourceEntry(groupActor, token = null) {
-  if (!isDnd5eGroupActor(groupActor)) return null;
+  if (!isDnd5eGroupActor(groupActor) || !hudActorCanRead(groupActor)) return null;
   return {
     // Group HUD identity belongs to the Actor, not to one scene-specific Token.
     // A Token is optional Canvas context only, so this id stays stable across scenes.
@@ -796,7 +822,7 @@ function manualActorGroupActors() {
     if (!key || seen.has(key)) return [];
     seen.add(key);
     const actor = game.actors?.get?.(key);
-    return actor ? [actor] : [];
+    return hudActorCanRead(actor) ? [actor] : [];
   });
 }
 
@@ -835,11 +861,11 @@ function multiPortraitEntryName(entry) {
 function stickyCanvasGroupEntries() {
   const ids = Array.isArray(uiState.stickyCanvasGroupIds) ? uiState.stickyCanvasGroupIds.map(String).filter(Boolean) : [];
   if (!ids.length) return [];
-  return ids.map(id => controlledTokenById(id)).filter(token => token?.actor);
+  return ids.map(id => controlledTokenById(id)).filter(hudTokenCanRead);
 }
 
 function activeHudGroupEntries() {
-  if (manualActorGroupActive()) return manualActorGroupEntries();
+  if (uiState.manualGroupActorIds?.length) return manualActorGroupEntries();
 
   // Explicit actor selection normally suppresses Canvas multi-selection. A Group Actor
   // is the exception: its canonical HUD is always the dedicated group composition.
@@ -852,7 +878,7 @@ function activeHudGroupEntries() {
 
   if (uiState.autoHudTokenId) {
     const token = controlledTokenById(uiState.autoHudTokenId);
-    return token?.actor ? [token] : [];
+    return hudTokenCanRead(token) ? [token] : [];
   }
 
   // Shift-selection from portrait segments intentionally keeps the original
@@ -861,7 +887,7 @@ function activeHudGroupEntries() {
   // making a deselected portrait disappear from the HUD.
   const portraitContext = uiState.portraitSceneSelectionContext;
   if (portraitContext?.mode === "tokens" && Array.isArray(portraitContext.tokenIds)) {
-    const entries = portraitContext.tokenIds.map(id => controlledTokenById(id)).filter(token => token?.actor);
+    const entries = portraitContext.tokenIds.map(id => controlledTokenById(id)).filter(hudTokenCanRead);
     if (entries.length) return entries;
   }
 
@@ -896,7 +922,8 @@ function selectedTokenTargets(fallbackActor = uiState.actor) {
   const groupEntries = activeHudGroupEntries();
   const focused = groupEntries.length > 1 ? activeMultiFocusToken(groupEntries) : null;
   if (focused?.actor && !focused._dioGroupSource) {
-    return [{ token: hudGroupEntryToken(focused), actor: focused.actor }];
+    const target = { token: hudGroupEntryToken(focused), actor: focused.actor };
+    return hudTargetCanExecute(target) ? [target] : [];
   }
   // Commands follow the displayed composition, not the live Canvas selection.
   // Group source is an aggregate Actor, not an additional creature target.
@@ -905,19 +932,21 @@ function selectedTokenTargets(fallbackActor = uiState.actor) {
     : groupEntries;
   if (groupEntries.length) {
     return entries.filter(entry => entry?.actor)
-      .map(entry => ({ token: hudGroupEntryToken(entry), actor: entry.actor }));
+      .map(entry => ({ token: hudGroupEntryToken(entry), actor: entry.actor }))
+      .filter(hudTargetCanExecute);
   }
   if (uiState.manualActorId) {
     const manualActor = game.actors?.get?.(uiState.manualActorId);
-    return manualActor ? [{ token: actorSceneToken(manualActor), actor: manualActor }] : [];
+    const target = { token: actorSceneToken(manualActor), actor: manualActor };
+    return hudTargetCanExecute(target) && !isDnd5eGroupActor(manualActor) ? [target] : [];
   }
-  if (!fallbackActor) return [];
+  if (uiState.autoHudTokenId || uiState.manualGroupActorIds?.length || uiState.portraitSceneSelectionContext?.mode === "tokens") return [];
+  if (!fallbackActor || isDnd5eGroupActor(fallbackActor)) return [];
   const token = uiState.token;
   // Never send a different Actor's Token as context. A synthetic Actor must
   // retain its own concrete Token; a world Actor can be used without one.
-  if (sameHudActor(token?.actor, fallbackActor)) return [{ token, actor: fallbackActor }];
-  if (fallbackActor.isToken) return [];
-  return [{ token: null, actor: fallbackActor }];
+  const target = { token: sameHudActor(token?.actor, fallbackActor) ? token : null, actor: fallbackActor };
+  return hudTargetCanExecute(target) ? [target] : [];
 }
 
 function controlledTokenById(tokenId) {
@@ -940,7 +969,7 @@ function sameHudActor(left, right) {
 
 function actorSceneToken(actor) {
   if (!actor) return null;
-  const tokens = collectionContents(canvas?.tokens?.placeables).filter(token => sameHudActor(token?.actor, actor));
+  const tokens = collectionContents(canvas?.tokens?.placeables).filter(token => sameHudActor(token?.actor, actor) && hudTokenCanRead(token));
   return tokens.find(token => token.controlled) ?? tokens.find(token => token.isOwner) ?? tokens[0] ?? null;
 }
 
@@ -961,7 +990,7 @@ function resetHudPopovers() {
 }
 
 function openHudForActor(actor) {
-  if (!actor) return false;
+  if (!hudActorCanRead(actor) || (!game.user?.isGM && !actor.isOwner)) return false;
   uiState.autoHudTokenId = null;
   uiState.startupIgnoreControlledTokens = true;
   mainHudSubsystem.captureStartupControlledTokens();
@@ -5550,18 +5579,18 @@ async function waitForStandardStatusOutcome(actor, statusId, active, timeout = 1
 
 function focusedStatusTarget(actor = uiState.actor) {
   if (uiState.manualActorId) {
-    const manualActor = game.actors?.get?.(uiState.manualActorId) ?? actor;
+    const manualActor = game.actors?.get?.(uiState.manualActorId);
     // A Group Actor is a group context, never a single status target. Its members
     // are resolved below through activeHudGroupEntries().
-    if (manualActor && !isDnd5eGroupActor(manualActor) && (!actor || manualActor === actor || manualActor.id === actor.id)) {
-      return { token: uiState.token, actor: manualActor };
+    if (manualActor && !isDnd5eGroupActor(manualActor) && (!actor || sameHudActor(manualActor, actor))) {
+      return { token: actorSceneToken(manualActor), actor: manualActor };
     }
   }
   const entries = activeHudGroupEntries();
   if (entries.length <= 1) return null;
   const focused = activeMultiFocusToken(entries);
   if (!focused?.actor) return null;
-  if (actor && focused.actor !== actor && focused.actor.id !== actor.id) return null;
+  if (actor && !sameHudActor(focused.actor, actor)) return null;
   return { token: hudGroupEntryToken(focused), actor: focused.actor };
 }
 
@@ -5634,7 +5663,7 @@ async function deleteFocusedConfiguredStatus(actor, statusId) {
 
 async function runFocusedActorStatusAction(actor, statusId, active) {
   const target = focusedStatusTarget(actor);
-  if (!target?.actor) return false;
+  if (!hudTargetCanExecute(target)) return false;
   const currentlyActive = actorHasConfiguredStatus(target.actor, statusId);
   const shouldBeActive = Boolean(active);
   if (shouldBeActive === currentlyActive) return false;
@@ -5674,6 +5703,7 @@ async function runManualActorGroupStatusAction(actor, statusId, active) {
 }
 
 async function runConfiguredStatusAction(actor, statusId, active) {
+  if (!selectedTokenTargets(actor).length) return false;
   if (focusedStatusTarget(actor)) return runFocusedActorStatusAction(actor, statusId, active);
   if (manualActorGroupActive() || groupTokenModeActive()) return runManualActorGroupStatusAction(actor, statusId, active);
   return runStandardTokenHudStatusAction(actor, statusId, active);
@@ -5703,6 +5733,7 @@ async function runStandardTokenHudStatusAction(actor, statusId, active) {
     // listener rather than calling Actor/ActiveEffect APIs or an internal action
     // handler from dio-combat-hud.
     await hud.bind(anchor.token);
+    if (!hudTargetCanExecute(anchor)) return false;
     const root = hud.element;
     const selector = `[data-action="effect"][data-status-id="${CSS.escape(String(statusId))}"]`;
     const button = root?.querySelector?.(selector);
@@ -5758,6 +5789,7 @@ async function setSelectedStatusWithDuration(actor, statusId, value, unit) {
   const targets = uniqueStatusTargets(actor);
   await runConfiguredStatusAction(actor, String(statusId), true);
   for (const target of targets) {
+    if (!hudTargetCanExecute(target)) continue;
     const effect = actorConfiguredStatusEffect(target.actor, statusId);
     if (!effect) continue;
     await setEffectTimer(effect, amount, normalizedUnit);
@@ -7314,7 +7346,9 @@ async function setHudResourceValue(actor, kind, rawValue) {
 }
 
 async function adjustActorStat(actor, kind, action, amount = 0) {
-  if (!canUseStatAdjuster(actor)) return;
+  // The caller fixes the group at launch. Never re-evaluate the live HUD selection
+  // when executing the next member's adjustment.
+  if (!actor || (!game.user?.isGM && (!actor.isOwner || !moduleSetting("allowPlayerResourcePanel", false)))) return;
   const delta = Math.max(0, Math.trunc(Number(amount) || 0));
   if (kind === "hp" && ["temp-down", "temp-zero", "temp-up"].includes(action)) {
     const hp = actor.system?.attributes?.hp ?? {};
@@ -7358,11 +7392,15 @@ function uniqueStatTargets(actor) {
 }
 
 async function runTargetSequence(targets, callback, errorLabel = "Multi-token action failed") {
-  const snapshot = Array.from(targets ?? []);
+  const snapshot = Array.from(targets ?? [], target => ({ ...target }));
   const results = [];
   for (const originalTarget of snapshot) {
     const target = { ...originalTarget, multiTokenOperation: snapshot.length > 1 };
     try {
+      if (!hudTargetCanExecute(target)) {
+        results.push({ status: "fulfilled", value: false });
+        continue;
+      }
       results.push({ status: "fulfilled", value: await callback(target) });
     } catch (reason) {
       results.push({ status: "rejected", reason });
@@ -7373,6 +7411,7 @@ async function runTargetSequence(targets, callback, errorLabel = "Multi-token ac
 }
 
 async function adjustSelectedActorStats(actor, kind, action, amount = 0) {
+  if (!canUseStatAdjuster(actor)) return;
   const targets = uniqueStatTargets(actor);
   const groupSelected = activeHudGroupEntries().length > 1;
   if (!targets.length) return;
@@ -7712,6 +7751,7 @@ function remoteRollDelegationRequested(event = null) {
 
 async function runRollForTarget(target, roll, event, localRoll) {
   const delegate = remoteRollDelegationRequested(event);
+  if (!hudTargetCanExecute(target)) return false;
   if (!delegate) return localRoll(event);
 
   const owner = activeRemoteRollOwner(target?.actor);
@@ -7722,13 +7762,13 @@ async function runRollForTarget(target, roll, event, localRoll) {
 
   // Cancellation, permission loss, disconnect, or a remote error all return the
   // normal configuration dialog to the requesting GM for this same Actor.
-  return localRoll(normalizedRemoteRollEvent(event));
+  return hudTargetCanExecute(target) ? localRoll(normalizedRemoteRollEvent(event)) : false;
 }
 
 async function runSelectedTokenAction(actor, callback, { concurrent=false }={}) {
   const targets = selectedTokenTargets(actor);
   if (!targets.length) return;
-  if (targets.length === 1) return callback(targets[0]);
+  if (targets.length === 1) return hudTargetCanExecute(targets[0]) ? callback(targets[0]) : false;
   if (!concurrent) return runTargetSequence(targets, callback, "Multi-token action failed");
 
   // Delegated roll prompts are UI requests rather than state mutations. Start
@@ -7740,7 +7780,7 @@ async function runSelectedTokenAction(actor, callback, { concurrent=false }={}) 
   const tasks = snapshot.map(originalTarget => {
     const target = { ...originalTarget, multiTokenOperation: snapshot.length > 1 };
     try {
-      return Promise.resolve(callback(target));
+      return Promise.resolve(hudTargetCanExecute(target) ? callback(target) : false);
     } catch (reason) {
       console.error(`${MODULE_ID} | Multi-token roll request failed`, target?.token?.id ?? target?.actor?.id ?? "unknown", reason);
       return Promise.reject(reason);
@@ -7970,7 +8010,8 @@ function closePlayerActorPicker() {
 }
 
 async function activateActorPickerGroup(actorIds) {
-  const actors = [...new Set(actorIds)].map(id => game.actors?.get?.(id)).filter(actorPickerEligible);
+  const actors = [...new Set(actorIds)].map(id => game.actors?.get?.(id))
+    .filter(actor => actorPickerEligible(actor) && (game.user?.isGM || actor.isOwner));
   if (actors.length < 2) {
     if (actors[0]) openHudForActor(actors[0]);
     return false;
@@ -8539,7 +8580,7 @@ const mainHudSubsystem = createMainHudSubsystem({
     equipmentCandidates, equipmentItemCanAttune, equipmentItemUsable, equippedHudContainers, escapeHTML,
     estimateHudNumberWidth, executableCandidates, executeEntry, exhaustionDescription, exhaustionLevel,
     formatMovementElevationNumber, formatMovementNumber, formatSvgNumber, groupActorModeEntries, groupTokenModeEntries,
-    groupTokenModeSource, handCandidates, handContextAction, hudGroupEntryById, hudGroupEntryToken, isDnd5eGroupActor,
+    groupTokenModeSource, handCandidates, handContextAction, hudGroupEntryById, hudGroupEntryToken, hudActorCanRead, hudTokenCanRead, isDnd5eGroupActor,
     isTwoHanded, itemCandidates, itemKey, itemUses, kindFromActivation, layoutSettings, localize, magicResource,
     manualActorGroupEntries, moduleSetting, movementControlModel, normalizeSlotKeys, normalizedEffectTimerUnit, normalizedTimedEffectShiftRightClickMode,
     openActorSheet, pinnedEntry, pointAlongLine, positionedStyle, radialChildBackdropMarkup, renderCharacterIdentityTooltip,

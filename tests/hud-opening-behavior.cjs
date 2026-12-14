@@ -60,7 +60,7 @@ async function load(file) {
  const mod=await load(path.join(root,'scripts/main.js')); await mod.evaluate(); context.api=mod.namespace;
 const api = context.api, state = api.uiState, canvas = context.canvas;
 
-function actor(type, i) {return {id:'a'+i,type,name:'Actor '+i,img:'test.png',isOwner:false,items:[],effects:[],flags:{},getFlag(scope,key){if(scope==='dnd5espellpoints')throw new Error('Flag scope "dnd5espellpoints" is not valid or not currently active');return this.flags?.[scope]?.[key];},system:{attributes:{hp:{value:15,max:20},ac:{value:14},movement:{walk:30,units:'ft'}},details:{},traits:{},spells:{},currency:{}}};}
+function actor(type, i) {return {id:'a'+i,type,name:'Actor '+i,img:'test.png',isOwner:true,items:[],effects:[],flags:{},getFlag(scope,key){if(scope==='dnd5espellpoints')throw new Error('Flag scope "dnd5espellpoints" is not valid or not currently active');return this.flags?.[scope]?.[key];},system:{attributes:{hp:{value:15,max:20},ac:{value:14},movement:{walk:30,units:'ft'}},details:{},traits:{},spells:{},currency:{}}};}
 const actors=[actor('character',0),actor('npc',1),actor('group',2)];
 actors[2].system={members:actors.slice(0,2).map(actor=>({actor})),isGroup:true,attributes:{travel:{}},details:{xp:{value:0}},currency:{}};
 function renderActor(a) {
@@ -77,6 +77,7 @@ for(const isGM of [true,false]) {
  for(const count of [0,1,2,4]) {
   const group=actors[2];
   group.system.members=Array.from({length:count},(_,i)=>actor(i%2?'npc':'character',10+i)).map(actor=>({actor}));
+  for (const {actor:member} of group.system.members) context.game.actors.set(member.id,member);
   renderActor(group);
   assert.ok(rootNode.innerHTML.includes('dio-hud-group-token-portrait-surface'));
   assert.ok(rootNode.innerHTML.includes('is-multi-token'));

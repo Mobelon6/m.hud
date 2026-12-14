@@ -20,6 +20,7 @@ const suites = [
   'effect-source-lifecycle.cjs',
   'hud-opening-behavior.cjs',
   'multitoken-focus-behavior.cjs',
+  'actor-context-validity.cjs',
   'target-selection-lifecycle.cjs',
   'spell-points-resource.cjs',
   'dnd5e-area-compatibility.cjs',

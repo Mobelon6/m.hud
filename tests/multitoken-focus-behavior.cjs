@@ -148,6 +148,7 @@ async function clickPortrait(id, shiftKey = false) {
   const linked = { id: 'linked', actor: base, controlled: false, isOwner: true };
   const u1 = { id: 'u1', actor: synthetic1, controlled: true, isOwner: true };
   const u2 = { id: 'u2', actor: synthetic2, controlled: true, isOwner: true };
+  context.game.actors.set(base.id,base);
   canvas.tokens.placeables = [u1, u2, linked];
   assert.equal(api.actorSceneToken(base), linked);
   assert.equal(api.actorSceneToken(synthetic1), u1);

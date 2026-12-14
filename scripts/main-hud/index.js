@@ -18,7 +18,7 @@ export function createMainHudSubsystem(deps) {
     equipmentCandidates, equipmentItemCanAttune, equipmentItemUsable, equippedHudContainers, escapeHTML,
     estimateHudNumberWidth, executableCandidates, executeEntry, exhaustionDescription, exhaustionLevel,
     formatMovementElevationNumber, formatMovementNumber, formatSvgNumber, groupActorModeEntries, groupTokenModeEntries,
-    groupTokenModeSource, handCandidates, handContextAction, hudGroupEntryById, hudGroupEntryToken, isDnd5eGroupActor,
+    groupTokenModeSource, handCandidates, handContextAction, hudGroupEntryById, hudGroupEntryToken, hudActorCanRead, hudTokenCanRead, isDnd5eGroupActor,
     isTwoHanded, itemCandidates, itemKey, itemUses, kindFromActivation, layoutSettings, localize, magicResource,
     manualActorGroupEntries, moduleSetting, movementControlModel, normalizeSlotKeys, normalizedEffectTimerUnit, normalizedTimedEffectShiftRightClickMode,
     openActorSheet, pinnedEntry, pointAlongLine, positionedStyle, radialChildBackdropMarkup, renderCharacterIdentityTooltip,
@@ -1458,7 +1458,7 @@ export function createMainHudSubsystem(deps) {
     if (uiState.hudCanvasChanging) return null;
     if (uiState.autoHudTokenId) {
       const token = collectionContents(canvas?.tokens?.placeables).find(t => tokenIdentity(t) === uiState.autoHudTokenId);
-      if (!token?.actor || (!game.user?.isGM && (!token.isOwner || !token.actor.isOwner || token.document?.hidden || token.visible === false))) {
+      if (!hudTokenCanRead(token)) {
         uiState.autoHudTokenId = null;
         return null;
       }
@@ -1496,7 +1496,7 @@ export function createMainHudSubsystem(deps) {
     }
     if (uiState.manualActorId) {
       const manualActor = game.actors?.get?.(uiState.manualActorId);
-      if (manualActor) {
+      if (hudActorCanRead(manualActor)) {
         if (isDnd5eGroupActor(manualActor)) {
           const sourceToken = actorSceneToken(manualActor);
           const entries = groupActorModeEntries(manualActor, sourceToken);
@@ -1511,7 +1511,7 @@ export function createMainHudSubsystem(deps) {
       }
       uiState.manualActorId = null;
     }
-    const controlled = (canvas?.tokens?.controlled ?? []).filter(token => !startupControlledTokenSuppressed(token));
+    const controlled = (canvas?.tokens?.controlled ?? []).filter(token => hudTokenCanRead(token) && !startupControlledTokenSuppressed(token));
     if (controlled.length === 1) {
       uiState.stickyCanvasGroupIds = [String(controlled[0].id ?? controlled[0].document?.id ?? "")].filter(Boolean);
       if (isDnd5eGroupActor(controlled[0].actor)) {

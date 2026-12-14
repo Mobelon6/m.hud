@@ -1,0 +1,56 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const source = fs.readFileSync(path.join(__dirname,'../scripts/main.js'),'utf8');
+const names = ['collectionContents','hudActorCanRead','hudTokenCanRead','hudTargetCanExecute','sameHudActor','actorSceneToken','isDnd5eGroupActor','groupActorMemberActors','runTargetSequence'];
+const functions = names.map(name => {
+  const start = source.indexOf('function '+name+'(');
+  assert.ok(start >= 0, name);
+  return source.slice(name==='runTargetSequence'?start-6:start,source.indexOf('\n}\n',start)+2);
+}).join('\n');
+const actor = id => ({id,uuid:'Actor.'+id,isOwner:true});
+const a=actor('a'), b=actor('b'), c=actor('c'), d=actor('d');
+const game={user:{isGM:false},actors:new Map([a,b,c,d].map(x=>[x.id,x])),scenes:new Map()};
+const canvas={tokens:{placeables:[]}};
+const api=vm.runInNewContext(functions+'\n;({hudActorCanRead,hudTokenCanRead,hudTargetCanExecute,actorSceneToken,groupActorMemberActors,runTargetSequence})',{game,canvas,console,MODULE_ID:'dio-combat-hud'});
+(async()=>{
+  const target=actor=>({actor,token:null});
+  assert.equal(api.hudTargetCanExecute(target(a)),true);
+  const seen=[];
+  const snapshots=[target(a),target(b),target(c),target(d)];
+  const result=await api.runTargetSequence(snapshots,async t=>{
+    seen.push(t.actor.id);
+    if(t.actor===a) { await Promise.resolve(); b.isOwner=false; game.actors.delete(c.id); snapshots[3].actor=c; }
+  });
+  assert.deepEqual(seen,['a','d']);
+  assert.equal(result.length,4);
+  assert.equal(result[1].value,false);
+  assert.equal(result[2].value,false);
+  game.actors.set(c.id,{...c});
+  assert.equal(api.hudTargetCanExecute(target(c)),false,'same UUID replacement is not captured document');
+  const observer=actor('observer'); observer.isOwner=false; observer.testUserPermission=(_u,level)=>level==='OBSERVER';
+  const group={type:'group',system:{members:[{actor:a},{actor:b},{actor:observer}]}};
+  assert.deepEqual(Array.from(api.groupActorMemberActors(group)),[a,observer]);
+  assert.equal(api.hudTargetCanExecute(target(observer)),false);
+  game.user.isGM=true;
+  assert.equal(api.hudTargetCanExecute(target(b)),true);
+  assert.equal(api.hudTargetCanExecute(target(c)),false);
+  game.user.isGM=false;
+  const scene={id:'s',tokens:new Map()};game.scenes.set(scene.id,scene);
+  const synthetic={id:'a',uuid:'Scene.s.Token.t.Actor.a',isToken:true,isOwner:true};
+  const token={id:'t',actor:synthetic,isOwner:true};
+  const document={id:'t',parent:scene,actor:synthetic,object:token};token.document=document;
+  scene.tokens.set(document.id,document);
+  canvas.tokens.placeables=[token];
+  assert.equal(api.hudTargetCanExecute({actor:synthetic,token}),true);
+  assert.equal(api.hudTargetCanExecute(target(synthetic)),false);
+  assert.equal(api.hudTargetCanExecute({actor:a,token}),false);
+  document.hidden=true;assert.equal(api.hudTargetCanExecute({actor:synthetic,token}),false);
+  document.hidden=false;token.visible=false;assert.equal(api.hudTargetCanExecute({actor:synthetic,token}),false);
+  token.visible=true;scene.tokens.delete(document.id);assert.equal(api.hudTargetCanExecute({actor:synthetic,token}),false);
+  scene.tokens.set(document.id,document);document.object={...token};
+  assert.equal(api.hudTargetCanExecute({actor:synthetic,token}),false,'destroyed placeable cannot be reused');
+  console.log('PASS: actor-context-validity.cjs');
+})().catch(error=>{console.error(error);process.exit(1);});
