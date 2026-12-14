@@ -83,7 +83,7 @@ for (const suite of suites) {
   }
 }
 if (failed.length) {
-  console.error(`FAIL: ${failed.length}/${suites.length} suites: ${failed.join(', ')}`);
+  console.error(`FAIL: ${failed.length}/${suites.length} suites: ${failed.join(', ')}; ${suites.length - failed.length}/${suites.length} passed.`);
   process.exitCode = 1;
 } else {
   console.log(`PASS: ${suites.length} consolidated regression suites.`);

@@ -97,7 +97,7 @@ assert.match(carousel, /const canRoll = combatantCanRollInitiative\(combatant\) 
 assert.match(carousel, /if \(combat\?\.started && hasInitiative\) return;[\s\S]*?rollCombatantInitiative\(combatant, combat, event, \{ allowStarted: true \}\)/, 'the normal initiative action must work for missing initiative during an already-started combat without rerolling set initiative');
 assert.match(carousel, /game\.user\?\.isGM && event\?\.shiftKey/);
 assert.match(carousel, /requestRemoteOwnerRoll\?\.\(owner, \{ actor, token \}, \{ kind: "initiative" \}\)/);
-assert.match(main, /case "initiative":[\s\S]*?rollInitiative\(actor, token, null\)/);
+assert.match(main, /case "initiative":[\s\S]*?rollInitiative\(actor, token, null, \{ target: \{ actor, token, tokenDocument \} \}\)/);
 
 // Running combat keeps Core initiative order stable so already-acted cards remain left of the current turn,
 // and appends one full preview of the next round instead of ending in empty center-padding space.

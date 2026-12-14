@@ -74,5 +74,16 @@ const api=vm.runInNewContext('const hudInitiativePending=new WeakSet();\n'+code+
  assert.equal(await api.rollInitiative(actor,token),combat);
  assert.equal(history.at(-1).roll.fixed,'12');assert.equal(history.at(-1).mode,'public');assert.equal(dialogCalls,dialogsBefore);
  assert.equal(first.getInitiativeRoll,original);
+ // A real Combatant normally inherits its method. Restore the prototype
+ // lookup, not just a function of the same identity, after the native roll.
+ delete first.getInitiativeRoll;
+ Object.setPrototypeOf(first,{getInitiativeRoll:original});
+ assert.equal(await api.rollInitiative(actor,token),combat);
+ assert.equal(first.getInitiativeRoll,original);
+ assert.equal(Object.hasOwn(first,'getInitiativeRoll'),false);
+ Object.preventExtensions(first);
+ const prior=history.length;
+ assert.equal(await api.rollInitiative(actor,token),false);
+ assert.equal(history.length,prior);
  console.log('PASS: initiative-dialog-context.cjs');
 })().catch(error=>{console.error(error);process.exitCode=1;});
