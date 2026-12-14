@@ -21,3 +21,5 @@
 0.2.524: Diagnostics storage.js владеет очередью/штатным query/FilePicker, local-menu.js — ручным GM UI и экспортом, local-report.js — формированием локального/общего архива, client.js/core.js — сбором. Не связывать транспорт с игровыми запросами и HUD.
 
 0.2.525: storage.js агрегирует принятые пакеты в один JSON schemaVersion 2 за GM-сеанс; пять разделов, per-client provenance и absolute counts, выбранная папка используется без суффиксов. Протокол очереди v1 не меняется. Старые файлы не очищаются.
+
+Этап 3A: единый источник адресатов команд selectedTokenTargets() — activeHudGroupEntries(), индивидуальный focus или отображаемая группа, Group source не участвует как creature. Document-level dedup отдельно от token-level действий. Не вводить параллельный менеджер состояния. Реальные владельцы/риски и последовательность этапа: [audit/ACTOR-CONTEXT.md](audit/ACTOR-CONTEXT.md).

@@ -97,10 +97,21 @@ async function clickPortrait(id, shiftKey = false) {
   await clickPortrait('t3'); render(); expectFocus('t3', actors[3], tokens[3]);
   assert.equal(controls, 0, 'focus changes never select or control scene Tokens');
   assert.equal(releases, 4, 'only explicit Shift actions release Tokens');
-  // Exit focus keeps pinned composition, but mass commands still follow scene selection.
-  state.multiFocusTokenId = null; tokens[1].control(); render();
+  // Clicking the same portrait exits focus without changing Canvas selection.
+  await clickPortrait('t3'); render();
+  assert.equal(state.multiFocusTokenId, null);
   assert.equal(state.actor, actors[0], 'full pinned composition uses its own first member');
-  assert.equal(api.selectedTokenTargets()[0].actor, actors[1], 'unfocused scene commands retain live selection semantics');
+  assert.equal(canvas.tokens.controlled.length, 0);
+  assert.deepEqual(Array.from(api.selectedTokenTargets(), t => t.actor), actors, 'zero selected tokens still targets all displayed actors');
+  tokens[1].control(); render();
+  assert.deepEqual(Array.from(api.selectedTokenTargets(), t => t.actor), actors, 'unfocused group commands ignore the smaller Canvas subset');
+  assert.deepEqual(Array.from(api.selectedUniqueActors()), actors);
+  // One Actor document may be represented by two linked tokens, but mutations deduplicate it.
+  const original = tokens[3].actor;
+  tokens[3].actor = actors[0];
+  assert.equal(api.selectedTokenTargets().length, 4, 'token-specific operations retain token contexts');
+  assert.equal(api.selectedUniqueActors().length, 3, 'linked Actor documents are mutated once');
+  tokens[3].actor = original;
   // Deletion of a focused Token invalidates the focus, never another Actor's data.
   await clickPortrait('t2'); render();
   canvas.tokens.placeables = tokens.filter(t => t.id !== 't2'); render();
@@ -115,6 +126,9 @@ async function clickPortrait(id, shiftKey = false) {
   const group = { ...actors[0], id: 'group', type: 'group', name: 'Group', system: { ...actors[0].system, members: actors.map(actor => ({ actor })) } };
   context.game.actors.set(group.id, group); state.manualGroupActorIds = []; state.manualActorId = group.id; state.multiFocusTokenId = null;
   for (const actor of actors) { const id = `group-member:group:${actor.id}`; await clickPortrait(id); render(); expectFocus(id, actor, tokens[actors.indexOf(actor)]); }
+  await clickPortrait('group-member:group:a3'); render();
+  assert.equal(state.multiFocusTokenId, null);
+  assert.deepEqual(Array.from(api.selectedTokenTargets(), t => t.actor), actors, 'group source is excluded from member commands');
   // autoPlayer=false still suppresses restored scene selection until explicit interaction.
   context.game.user.isGM = false; canvas.tokens.controlled = [...tokens];
   state.manualActorId = null; state.manualGroupActorIds = []; state.multiFocusTokenId = null; state.lastActor = null;

@@ -885,44 +885,23 @@ function hudGroupEntryById(entryId, entries = activeHudGroupEntries()) {
 
 function selectedTokenTargets(fallbackActor = uiState.actor) {
   const groupEntries = activeHudGroupEntries();
-  // Focus belongs to the displayed HUD composition, not to scene selection.
-  // A released but still displayed portrait must remain an individual command
-  // target; otherwise its actions/resources would affect the controlled subset.
-  const focusedEntry = groupEntries.length > 1 ? activeMultiFocusToken(groupEntries) : null;
-  if (focusedEntry?.actor && !focusedEntry._dioGroupSource) {
-    return [{ token: hudGroupEntryToken(focusedEntry), actor: focusedEntry.actor }];
+  const focused = groupEntries.length > 1 ? activeMultiFocusToken(groupEntries) : null;
+  if (focused?.actor && !focused._dioGroupSource) {
+    return [{ token: hudGroupEntryToken(focused), actor: focused.actor }];
   }
-  if (groupTokenModeSource(groupEntries)) {
-    const focused = activeMultiFocusToken(groupEntries);
-    if (focused?._dioGroupMember && focused.actor) return [{ token: hudGroupEntryToken(focused), actor: focused.actor }];
-    return groupEntries
-      .filter(entry => entry?._dioGroupMember && entry.actor)
+  // Commands follow the displayed composition, not the live Canvas selection.
+  // Group source is an aggregate Actor, not an additional creature target.
+  const entries = groupTokenModeSource(groupEntries)
+    ? groupEntries.filter(entry => entry?._dioGroupMember && entry.actor)
+    : groupEntries;
+  if (groupEntries.length) {
+    return entries.filter(entry => entry?.actor)
       .map(entry => ({ token: hudGroupEntryToken(entry), actor: entry.actor }));
   }
   if (uiState.manualActorId) {
-    const manualActor = game.actors?.get?.(uiState.manualActorId) ?? fallbackActor;
-    if (manualActor) return [{ token: uiState.token, actor: manualActor }];
+    const manualActor = game.actors?.get?.(uiState.manualActorId);
+    return manualActor ? [{ token: actorSceneToken(manualActor), actor: manualActor }] : [];
   }
-  const manualEntries = manualActorGroupEntries();
-  if (manualEntries.length > 1) {
-    const focused = activeMultiFocusToken(manualEntries);
-    if (focused?.actor) return [{ token: hudGroupEntryToken(focused), actor: focused.actor }];
-    return manualEntries.map(entry => ({ token: hudGroupEntryToken(entry), actor: entry.actor })).filter(target => target.actor);
-  }
-  const tokens = controlledActorTokens();
-  if (tokens.length > 1) {
-    const focused = activeMultiFocusToken(tokens);
-    if (focused?.actor) return [{ token: focused, actor: focused.actor }];
-    return tokens.map(token => ({ token, actor: token.actor })).filter(target => target.actor);
-  }
-  if (tokens.length === 1) return [{ token: tokens[0], actor: tokens[0].actor }];
-  const stickyEntries = stickyCanvasGroupEntries();
-  if (stickyEntries.length > 1) {
-    const focused = activeMultiFocusToken(stickyEntries);
-    if (focused?.actor) return [{ token: focused, actor: focused.actor }];
-    return stickyEntries.map(token => ({ token, actor: token.actor })).filter(target => target.actor);
-  }
-  if (stickyEntries.length === 1) return [{ token: stickyEntries[0], actor: stickyEntries[0].actor }];
   return fallbackActor ? [{ token: uiState.token, actor: fallbackActor }] : [];
 }
 
@@ -1003,19 +982,19 @@ function schedulePortraitSingleClick(tokenId) {
 function selectMultiPortraitToken(tokenId) {
   const target = hudGroupEntryById(tokenId);
   if (!target?.actor || target._dioGroupSource) return false;
-  uiState.statEditor = null;
-  uiState.movementMenu = false;
-  uiState.statusMenu = false;
-  uiState.statusMenuAnchor = null;
-  uiState.statusDurationEditor = null;
-  uiState.rollPanel = null;
-  uiState.radialOpen = false;
-  uiState.multiCommandOpen = false;
-  uiState.chooser = null;
-  uiState.chooserAnchor = null;
-  uiState.equipmentMenu = false;
-  uiState.equipmentMenuAnchor = null;
-  uiState.inspirationControlsActorId = null;
+  resetHudPopovers();
+  const id = target.id ?? target.document?.id ?? tokenId;
+  if (uiState.multiFocusTokenId === id) {
+    uiState.multiFocusTokenId = null;
+    const entries = activeHudGroupEntries();
+    const first = groupTokenModeSource(entries) ?? entries[0];
+    if (first?.actor) {
+      uiState.actor = first.actor;
+      uiState.token = hudGroupEntryToken(first);
+    }
+    scheduleRender();
+    return true;
+  }
   uiState.multiFocusTokenId = target.id ?? target.document?.id ?? tokenId;
   uiState.token = target._dioGroupMember ? (target._dioGroupSourceToken ?? hudGroupEntryToken(target)) : hudGroupEntryToken(target);
   uiState.actor = target.actor;
@@ -1171,7 +1150,6 @@ function selectedUniqueActors(fallbackActor = uiState.actor) {
     const key = actor.uuid ?? actor.id ?? actor;
     if (!unique.has(key)) unique.set(key, actor);
   }
-  if (!unique.size && fallbackActor) unique.set(fallbackActor.uuid ?? fallbackActor.id ?? fallbackActor, fallbackActor);
   return [...unique.values()];
 }
 
@@ -7350,7 +7328,6 @@ function uniqueStatTargets(actor) {
     // would double the requested delta, so retain one token context per document.
     if (!unique.has(key)) unique.set(key, target);
   }
-  if (!unique.size && actor) unique.set(actor.uuid ?? actor.id ?? actor, { actor, token: uiState.token });
   return [...unique.values()];
 }
 
@@ -7372,8 +7349,9 @@ async function runTargetSequence(targets, callback, errorLabel = "Multi-token ac
 async function adjustSelectedActorStats(actor, kind, action, amount = 0) {
   const targets = uniqueStatTargets(actor);
   const groupSelected = activeHudGroupEntries().length > 1;
-  if (targets.length <= 1) {
-    const target = { ...(targets[0] ?? { actor, token: uiState.token }), multiTokenOperation: groupSelected };
+  if (!targets.length) return;
+  if (targets.length === 1) {
+    const target = { ...targets[0], multiTokenOperation: groupSelected };
     return adjustActorStat(target.actor, kind, action, amount);
   }
   return runTargetSequence(
@@ -7723,7 +7701,8 @@ async function runRollForTarget(target, roll, event, localRoll) {
 
 async function runSelectedTokenAction(actor, callback, { concurrent=false }={}) {
   const targets = selectedTokenTargets(actor);
-  if (targets.length <= 1) return callback(targets[0] ?? { actor, token: uiState.token });
+  if (!targets.length) return;
+  if (targets.length === 1) return callback(targets[0]);
   if (!concurrent) return runTargetSequence(targets, callback, "Multi-token action failed");
 
   // Delegated roll prompts are UI requests rather than state mutations. Start

@@ -124,7 +124,8 @@ assert.match(source, /function activeHudGroupEntries\(\)[\s\S]*manualActorGroupA
 assert.match(source, /async function activateActorPickerGroup\(actorIds\)[\s\S]*uiState\.manualGroupActorIds = actors\.map\(actor => String\(actor\.id\)\)/);
 const pickerGroupBlock = source.slice(source.indexOf('async function activateActorPickerGroup'), source.indexOf('async function commitPlayerActorPickerShiftSelection'));
 assert.doesNotMatch(pickerGroupBlock, /releaseAll|\.control\(|GroupRequiresTokens|unavailable/, 'picker-created Actor groups must not require or alter current Canvas token selection');
-assert.match(source, /function selectedTokenTargets[\s\S]*manualActorGroupEntries\(\)[\s\S]*hudGroupEntryToken\(focused\)[\s\S]*manualEntries\.map/);
+// Target routing is covered by the real click/selection behavior suite.
+assert.match(source, /function selectedTokenTargets[\s\S]*activeHudGroupEntries\(\)[\s\S]*hudGroupEntryToken\(focused\)/);
 assert.match(source, /function selectMultiPortraitToken[\s\S]*hudGroupEntryById\(tokenId\)[\s\S]*hudGroupEntryToken\(target\)/);
 assert.match(source, /function resolveCurrentActor\(\)[\s\S]*manualActorGroupEntries\(\)[\s\S]*hudGroupEntryToken\(entry\)/);
 assert.match(source, /async function runManualActorGroupStatusAction[\s\S]*createFocusedConfiguredStatus[\s\S]*deleteFocusedConfiguredStatus/);
