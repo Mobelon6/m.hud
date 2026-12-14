@@ -136,7 +136,9 @@ async function clickPortrait(id, shiftKey = false) {
   assert.equal(api.mainHudSubsystem.resolveCurrentActor(), null);
   // Model an explicitly opened HUD while restored controls are still suppressed.
   state.actor = actors[0];
-  // An explicit visible portrait focus can resolve even if startup suppression differs.
+  // Model an explicit native selection event; restored selection alone stays closed.
+  api.mainHudSubsystem.onStartupPointerDown({button:0,target:{id:"board"}});
+  assert.equal(api.mainHudSubsystem.onStartupTokenControl(tokens[2],true),true);
   await clickPortrait('t2'); render(); expectFocus('t2', actors[2], tokens[2]);
   console.log('PASS: multitoken-focus-behavior.cjs');
 })().catch(error => { console.error(error); process.exit(1); });

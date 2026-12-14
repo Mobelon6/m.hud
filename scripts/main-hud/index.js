@@ -36,6 +36,7 @@ export function createMainHudSubsystem(deps) {
   } = deps;
 
   const obscuredElements = new Map();
+  const combatRounds = new Map();
   const nativeInterfaceDock = createNativeInterfaceDock({ coreUIScale, syncPlayersActorButtonsGeometry });
 
   function renderRightPanelsToggle() {
@@ -1121,9 +1122,12 @@ export function createMainHudSubsystem(deps) {
     removeEntryPreview(true);
     hideHandTooltip();
     hideControlTooltip();
+    // A render queued before a scene teardown must not erase a retained Actor-backed context.
+    if (uiState.hudCanvasChanging) return;
     const actor = resolveCurrentActor();
     if (!actor) {
-      removeHUD();
+      // A render between pointer-down and native control must not cancel the gesture.
+      removeHUD({manual: false});
       return;
     }
     uiState.actor = actor;
@@ -1265,29 +1269,202 @@ export function createMainHudSubsystem(deps) {
     }
   }
 
-  function onStartupTokenControl(token, controlledState) {
-    if (!uiState.startupIgnoreControlledTokens) return;
-    const id = tokenIdentity(token);
-    if (!id) return;
-    if (controlledState) uiState.startupIgnoredControlledTokenIds.add(id);
-    else uiState.startupIgnoredControlledTokenIds.delete(id);
+  function clearCanvasSelectionIntent() {
+    if (uiState.canvasSelectionIntentTimer !== null) clearTimeout(uiState.canvasSelectionIntentTimer);
+    uiState.canvasSelectionIntentTimer = null;
+    uiState.canvasSelectionIntent = false;
   }
 
-  function onStartupPointerDown(event) {
-    if (!uiState.startupIgnoreControlledTokens) return false;
-    if (Number(event?.button ?? 0) !== 0) return false;
+  function onStartupTokenControl(token, controlledState, explicit = false) {
+    if (uiState.hudCanvasChanging) return false;
+    if (uiState.portraitSceneSelectionMutating) return true;
+    if (!uiState.startupIgnoreControlledTokens) return true;
+    const id = tokenIdentity(token);
+    if (!id) return false;
+    if ((explicit || uiState.canvasSelectionIntent) && controlledState) {
+      uiState.startupIgnoreControlledTokens = false;
+      uiState.startupIgnoredControlledTokenIds.clear();
+      uiState.autoHudTokenId = null;
+      return true;
+    }
+    // An explicitly released auto-opened Token obeys the same deselection setting.
+    if ((explicit || uiState.canvasSelectionIntent) && !controlledState && uiState.autoHudTokenId === id &&
+        !game.settings.get(MODULE_ID, "keepLast")) {
+      uiState.autoHudTokenId = null;
+      uiState.actor = null;
+      uiState.lastActor = null;
+      uiState.token = null;
+      scheduleRender();
+    }
+    // Restored control and programmatic selection alone cannot open a closed HUD.
+    if (controlledState) uiState.startupIgnoredControlledTokenIds.add(id);
+    else uiState.startupIgnoredControlledTokenIds.delete(id);
+    return false;
+  }
+
+  function onStartupPointerDown(event, allowReselect = false) {
+    clearCanvasSelectionIntent();
+    if (uiState.hudCanvasChanging || Number(event?.button ?? 0) !== 0 || event?.isTrusted === false) return false;
     const canvasElement = canvas?.app?.canvas ?? canvas?.app?.view ?? null;
     const isCanvasTarget = event?.target?.id === "board" || Boolean(canvasElement && event?.target === canvasElement);
     if (!isCanvasTarget) return false;
-    // Only real primary-button user interaction with the canvas releases the startup guard.
-    // Programmatic/restored token control during world load therefore cannot
-    // resurrect the HUD when autoPlayer is disabled.
-    uiState.startupIgnoreControlledTokens = false;
-    uiState.startupIgnoredControlledTokenIds?.clear?.();
+    // The pointer alone is not selection. Wait for the native controlToken event.
+    const hovered = allowReselect && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey
+      ? canvas?.tokens?.hover : null;
+    uiState.canvasSelectionIntent = {
+      reselectId: hovered?.controlled ? tokenIdentity(hovered) : null,
+      x: event.clientX, y: event.clientY
+    };
     return true;
   }
 
+  function onCanvasPointerUp(event, reselect) {
+    const intent = uiState.canvasSelectionIntent;
+    if (!intent) return;
+    if (uiState.canvasSelectionIntentTimer !== null) clearTimeout(uiState.canvasSelectionIntentTimer);
+    // Allow Core's pointer-up/box-selection handling in this same event.
+    // Core need not emit controlToken when a selected Token is clicked again.
+    uiState.canvasSelectionIntentTimer = setTimeout(() => {
+      if (uiState.canvasSelectionIntent !== intent) return;
+      try {
+        if (uiState.startupIgnoreControlledTokens && intent.reselectId && event?.isTrusted !== false &&
+            event && Number(event.button ?? 0) === 0 &&
+            Math.hypot(event.clientX - intent.x, event.clientY - intent.y) <= 4) {
+          const token = canvas?.tokens?.hover;
+          if (token?.controlled && tokenIdentity(token) === intent.reselectId &&
+              (game.user?.isGM || token.isOwner) && canvas.tokens.controlled.includes(token)) reselect?.(token);
+        }
+      } finally { clearCanvasSelectionIntent(); }
+    }, 0);
+  }
+
+  function guardRestoredControl() {
+    uiState.startupIgnoreControlledTokens = true;
+    uiState.startupIgnoredControlledTokenIds.clear();
+    captureStartupControlledTokens();
+  }
+
+  function autoOpenCandidate(combat = null) {
+    if (!canvas?.ready || uiState.hudCanvasChanging) return null;
+    const sceneId = canvas.scene?.id;
+    const combatants = combat ? collectionContents(combat.combatants) : null;
+    const tokens = collectionContents(canvas.tokens?.placeables).filter(token => {
+      const actor = token?.actor;
+      if (actor?.type !== "character") return false;
+      if (!game.user?.isGM && (!token.isOwner || !actor.isOwner || token.document?.hidden || token.visible === false ||
+          (typeof token.can === "function" && !token.can(game.user, "control")))) return false;
+      if (!combatants) return true;
+      return combatants.some(c => {
+        if (c.token?.uuid && token.document?.uuid) return c.token.uuid === token.document.uuid;
+        const id = c.token?.id ?? c.tokenId;
+        const scene = c.token?.parent?.id ?? c.sceneId ?? combat.scene?.id;
+        return Boolean(scene && scene === sceneId && id === tokenIdentity(token));
+      });
+    });
+    const main = game.user?.character;
+    // A synthetic Token can belong to the assigned base Actor, but commands
+    // must continue to use the actual Token's Actor document.
+    const assigned = main ? tokens.filter(t => t.actor === main || (main.uuid && t.actor.uuid === main.uuid) ||
+      (main.id && t.document?.actorId === main.id)) : [];
+    const candidates = assigned.length ? assigned : tokens;
+    if (candidates.length === 1) return candidates[0];
+    // Multiple representations of one assigned Actor: use its sole selected token.
+    // Different eligible Actors without a designated character are ambiguous.
+    if (assigned.length > 1) {
+      const selected = assigned.filter(t => t.controlled);
+      if (selected.length === 1) return selected[0];
+    }
+    return null;
+  }
+
+  function tryAutoOpen(kind, combat = null) {
+    const key = game.user?.isGM
+      ? (kind === "scene" ? "autoGMScene" : "autoGMCombat")
+      : (kind === "scene" ? "autoPlayer" : "autoPlayerCombat");
+    if (!game.settings.get(MODULE_ID, key) || uiState.actor || uiState.manualActorId || uiState.manualGroupActorIds.length) return null;
+    const token = autoOpenCandidate(combat);
+    if (!token) return null;
+    guardRestoredControl();
+    uiState.autoHudTokenId = tokenIdentity(token);
+    uiState.actor = token.actor;
+    uiState.lastActor = token.actor;
+    uiState.token = token;
+    return token.actor;
+  }
+
+  function onCanvasReady() {
+    const redrawn = uiState.hudCanvasChanging;
+    uiState.hudCanvasChanging = false;
+    const sceneId = canvas?.scene?.id;
+    if (!sceneId) return null;
+    if (!uiState.hudReady) {
+      guardRestoredControl();
+      return null;
+    }
+    if (uiState.hudSceneId === sceneId) {
+      // A redraw of the same scene is not a new auto-opening event.
+      if (redrawn) {
+        guardRestoredControl();
+        if (uiState.actor && !uiState.manualActorId && !uiState.manualGroupActorIds.length && !uiState.autoHudTokenId) {
+          for (const id of uiState.stickyCanvasGroupIds) uiState.startupIgnoredControlledTokenIds.delete(id);
+        }
+      }
+      return null;
+    }
+    uiState.hudSceneId = sceneId;
+    uiState.autoHudTokenId = null;
+    uiState.stickyCanvasGroupIds = [];
+    clearPortraitSceneSelectionContext();
+    if (!uiState.manualActorId && !uiState.manualGroupActorIds.length) {
+      uiState.actor = null;
+      uiState.lastActor = null;
+      uiState.multiFocusTokenId = null;
+    }
+    guardRestoredControl();
+    return tryAutoOpen("scene");
+  }
+
+  function onCanvasTearDown() {
+    // Preserve explicit Actor-backed composition across scenes. Token ids are
+    // kept only until canvasReady decides whether this was a redraw or a new scene.
+    const group = groupTokenModeSource(activeHudGroupEntries());
+    if (group?.actor && !uiState.manualActorId) uiState.manualActorId = group.actor.id;
+    uiState.hudCanvasChanging = true;
+    clearCanvasSelectionIntent();
+    cancelPortraitSingleClick();
+    uiState.token = null;
+    guardRestoredControl();
+  }
+
+  function rememberCombat(combat) {
+    if (combat?.id) combatRounds.set(combat.id, Number(combat.round ?? 0));
+  }
+
+  function forgetCombat(combat) {
+    if (combat?.id) combatRounds.delete(combat.id);
+  }
+
+  function onCombatUpdated(combat, changes = {}) {
+    if (!combat?.id || !Object.hasOwn(changes, "round")) return null;
+    const previous = combatRounds.get(combat.id) ?? combat.previous?.round;
+    const round = Number(combat.round ?? changes.round);
+    rememberCombat(combat);
+    // updateCombat is delivered to players too; combatStart runs only on initiator.
+    if (!uiState.hudReady || previous == null || Number(previous) > 0 || !(round > 0) || combat.started === false) return null;
+    return tryAutoOpen("combat", combat);
+  }
+
   function resolveCurrentActor() {
+    if (uiState.hudCanvasChanging) return null;
+    if (uiState.autoHudTokenId) {
+      const token = collectionContents(canvas?.tokens?.placeables).find(t => tokenIdentity(t) === uiState.autoHudTokenId);
+      if (!token?.actor || (!game.user?.isGM && (!token.isOwner || !token.actor.isOwner || token.document?.hidden || token.visible === false))) {
+        uiState.autoHudTokenId = null;
+        return null;
+      }
+      uiState.token = token;
+      return token.actor;
+    }
     // Portrait Shift-selection pins the displayed composition even when some
     // scene Tokens are released. Resolve explicit focus from that same source,
     // rather than falling back to the smaller live controlled-token array.
@@ -1358,7 +1535,8 @@ export function createMainHudSubsystem(deps) {
       }
       return controlled.find(token => token?.actor)?.actor ?? null;
     }
-    const stickyEntries = stickyCanvasGroupEntries().filter(token => !startupControlledTokenSuppressed(token));
+    const keepLast = Boolean(game.settings.get(MODULE_ID, "keepLast"));
+    const stickyEntries = keepLast ? stickyCanvasGroupEntries().filter(token => !startupControlledTokenSuppressed(token)) : [];
     if (stickyEntries.length > 1) {
       const focused = activeMultiFocusToken(stickyEntries);
       const entry = focused?.actor ? focused : stickyEntries[0];
@@ -1378,39 +1556,19 @@ export function createMainHudSubsystem(deps) {
       return stickyEntries[0].actor ?? null;
     }
     uiState.multiFocusTokenId = null;
-    if (uiState.actor) return uiState.actor;
-    if (game.settings.get(MODULE_ID, "keepLast") && uiState.lastActor) return uiState.lastActor;
+    // A canvas-backed Actor is never resurrected without a live token context.
+    // Explicit Actor-backed contexts were handled above.
     return null;
   }
 
   function initializeAutoPlayerOnReady() {
-    // autoPlayer is deliberately a one-shot startup preference. It must not
-    // become a permanent actor-resolution fallback, otherwise closing the HUD
-    // or clearing token control can unexpectedly reopen the profile character.
-    if (game.user?.isGM) {
-      uiState.startupIgnoreControlledTokens = false;
-      uiState.startupIgnoredControlledTokenIds?.clear?.();
-      return null;
-    }
-    const enabled = Boolean(game.settings.get(MODULE_ID, "autoPlayer"));
-    uiState.startupIgnoredControlledTokenIds ??= new Set();
-    uiState.startupIgnoredControlledTokenIds.clear();
-    uiState.startupIgnoreControlledTokens = !enabled;
-    if (!enabled) {
-      // Foundry can restore/establish token control while the canvas is loading.
-      // Treat that as startup state, not as an explicit request to open Dio.
-      captureStartupControlledTokens();
-      uiState.actor = null;
-      uiState.token = null;
-      uiState.stickyCanvasGroupIds = [];
-      return null;
-    }
-    const actor = game.user?.character ?? null;
-    if (!actor) return null;
-    uiState.actor = actor;
-    return actor;
+    uiState.hudReady = true;
+    for (const combat of collectionContents(game.combats)) rememberCombat(combat);
+    guardRestoredControl();
+    if (canvas?.ready) return onCanvasReady();
+    return null;
   }
-  
+
   function scheduleRender() {
     if (uiState.renderQueued) return;
     uiState.renderQueued = true;
@@ -1433,7 +1591,7 @@ export function createMainHudSubsystem(deps) {
     }
   }
   
-  function removeHUD() {
+  function removeHUD({manual = true} = {}) {
     document.getElementById(ROOT_ID)?.remove();
     removeEntryPreview(true);
     hideHandTooltip(true);
@@ -1441,7 +1599,12 @@ export function createMainHudSubsystem(deps) {
     restoreInterfaceCollision();
     nativeInterfaceDock.clear();
     uiState.actor = null;
+    uiState.lastActor = null;
     uiState.token = null;
+    uiState.autoHudTokenId = null;
+    uiState.multiFocusTokenId = null;
+    if (manual) clearCanvasSelectionIntent();
+    guardRestoredControl();
     uiState.radialOpen = false;
     uiState.rollPanel = null;
     uiState.chooser = null;
@@ -2821,6 +2984,13 @@ export function createMainHudSubsystem(deps) {
     captureStartupControlledTokens,
     onStartupTokenControl,
     onStartupPointerDown,
+    onCanvasPointerUp,
+    clearCanvasSelectionIntent,
+    onCanvasReady,
+    onCanvasTearDown,
+    onCombatUpdated,
+    rememberCombat,
+    forgetCombat,
     applyInterfaceCollision,
     closeStatEditorOnOutsideClick,
     closeSelectionMenusOnOutsideClick,

@@ -850,6 +850,11 @@ function activeHudGroupEntries() {
       : [];
   }
 
+  if (uiState.autoHudTokenId) {
+    const token = controlledTokenById(uiState.autoHudTokenId);
+    return token?.actor ? [token] : [];
+  }
+
   // Shift-selection from portrait segments intentionally keeps the original
   // multi-token composition visible even after one of its Tokens is released.
   // Selection highlighting then reflects the live controlled state without
@@ -860,20 +865,23 @@ function activeHudGroupEntries() {
     if (entries.length) return entries;
   }
 
-  const controlled = controlledActorTokens();
+  const controlled = controlledActorTokens().filter(token => !uiState.startupIgnoreControlledTokens ||
+    !uiState.startupIgnoredControlledTokenIds.has(String(token.id ?? token.document?.id ?? "")));
   if (controlled.length === 1 && isDnd5eGroupActor(controlled[0].actor)) return groupTokenModeEntries(controlled[0]);
   if (controlled.length) return controlled;
 
-  const sticky = stickyCanvasGroupEntries();
+  const sticky = game.settings.get(MODULE_ID, "keepLast")
+    ? stickyCanvasGroupEntries().filter(token => !uiState.startupIgnoreControlledTokens ||
+      !uiState.startupIgnoredControlledTokenIds.has(String(token.id ?? token.document?.id ?? ""))) : [];
   if (sticky.length === 1 && isDnd5eGroupActor(sticky[0].actor)) return groupTokenModeEntries(sticky[0]);
   if (sticky.length) return sticky;
 
   // Scene changes invalidate scene-local Token ids. If the HUD still owns a Group Actor,
   // rebuild the same group composition directly from Actor.system.members instead of
   // degrading the Group Actor into the normal solo-character HUD.
-  const actor = isDnd5eGroupActor(uiState.actor)
+  const actor = game.settings.get(MODULE_ID, "keepLast") && isDnd5eGroupActor(uiState.actor)
     ? uiState.actor
-    : (isDnd5eGroupActor(uiState.lastActor) ? uiState.lastActor : null);
+    : (game.settings.get(MODULE_ID, "keepLast") && isDnd5eGroupActor(uiState.lastActor) ? uiState.lastActor : null);
   return actor ? groupActorModeEntries(actor, actorSceneToken(actor)) : [];
 }
 
@@ -884,6 +892,7 @@ function hudGroupEntryById(entryId, entries = activeHudGroupEntries()) {
 }
 
 function selectedTokenTargets(fallbackActor = uiState.actor) {
+  if (uiState.hudCanvasChanging) return [];
   const groupEntries = activeHudGroupEntries();
   const focused = groupEntries.length > 1 ? activeMultiFocusToken(groupEntries) : null;
   if (focused?.actor && !focused._dioGroupSource) {
@@ -941,6 +950,11 @@ function resetHudPopovers() {
 
 function openHudForActor(actor) {
   if (!actor) return false;
+  uiState.autoHudTokenId = null;
+  uiState.startupIgnoreControlledTokens = true;
+  mainHudSubsystem.captureStartupControlledTokens();
+  clearPortraitSceneSelectionContext();
+  cancelPortraitSingleClick();
   uiState.manualActorId = actor.id;
   uiState.manualGroupActorIds = [];
   uiState.stickyCanvasGroupIds = [];
@@ -7955,6 +7969,11 @@ async function activateActorPickerGroup(actorIds) {
   // that live Token context; members from another Scene (or with no placed
   // Token at all) remain fully valid Actor participants for Actor-level HUD
   // operations.
+  uiState.autoHudTokenId = null;
+  uiState.startupIgnoreControlledTokens = true;
+  mainHudSubsystem.captureStartupControlledTokens();
+  clearPortraitSceneSelectionContext();
+  cancelPortraitSingleClick();
   uiState.manualActorId = null;
   uiState.stickyCanvasGroupIds = [];
   uiState.manualGroupActorIds = actors.map(actor => String(actor.id));
@@ -9038,7 +9057,8 @@ function getMainHudSettingsConfigClass() {
     };
 
     static async handleSubmit(_event, form, _formData) {
-      for (const key of ["autoPlayer", "keepLast", "hideOverlap", "doubleClickPortraitSheet"]) {
+      const autoKeys = game.user?.isGM ? ["autoGMScene", "autoGMCombat"] : ["autoPlayer", "autoPlayerCombat"];
+      for (const key of [...autoKeys, "keepLast", "hideOverlap", "doubleClickPortraitSheet"]) {
         await game.settings.set(MODULE_ID, key, Boolean(form?.querySelector?.(`[name="${key}"]`)?.checked));
       }
       const recentRaw = Number(form?.querySelector?.('[name="actorPickerRecentCount"]')?.value ?? 5);
@@ -9061,7 +9081,11 @@ function getMainHudSettingsConfigClass() {
       element.className = "dio-token-hud-settings-content";
       element.innerHTML = `
         <p class="dio-token-hud-settings-hint">${escapeHTML(localize("DIOHUD.Settings.MainHudMenu.Hint"))}</p>
-        ${subsystemSettingsCheckboxMarkup("autoPlayer", "DIOHUD.Settings.AutoPlayer.Name", "DIOHUD.Settings.AutoPlayer.Hint", Boolean(moduleSetting("autoPlayer", false)))}
+        ${gm
+          ? subsystemSettingsCheckboxMarkup("autoGMScene", "DIOHUD.Settings.AutoGMScene.Name", "DIOHUD.Settings.AutoGMScene.Hint", Boolean(moduleSetting("autoGMScene", false)))
+            + subsystemSettingsCheckboxMarkup("autoGMCombat", "DIOHUD.Settings.AutoGMCombat.Name", "DIOHUD.Settings.AutoGMCombat.Hint", Boolean(moduleSetting("autoGMCombat", false)))
+          : subsystemSettingsCheckboxMarkup("autoPlayer", "DIOHUD.Settings.AutoPlayer.Name", "DIOHUD.Settings.AutoPlayer.Hint", Boolean(moduleSetting("autoPlayer", false)))
+            + subsystemSettingsCheckboxMarkup("autoPlayerCombat", "DIOHUD.Settings.AutoPlayerCombat.Name", "DIOHUD.Settings.AutoPlayerCombat.Hint", Boolean(moduleSetting("autoPlayerCombat", false)))}
         ${subsystemSettingsCheckboxMarkup("keepLast", "DIOHUD.Settings.KeepLast.Name", "DIOHUD.Settings.KeepLast.Hint", Boolean(moduleSetting("keepLast", false)))}
         ${subsystemSettingsCheckboxMarkup("hideOverlap", "DIOHUD.Settings.HideOverlap.Name", "DIOHUD.Settings.HideOverlap.Hint", Boolean(moduleSetting("hideOverlap", true)))}
         ${subsystemSettingsCheckboxMarkup("doubleClickPortraitSheet", "DIOHUD.Settings.DoubleClickPortraitSheet.Name", "DIOHUD.Settings.DoubleClickPortraitSheet.Hint", Boolean(moduleSetting("doubleClickPortraitSheet", true)))}
@@ -9578,6 +9602,13 @@ function registerSettings() {
     default: false,
     onChange: rerender
   });
+  for (const [key, label] of [["autoPlayerCombat", "AutoPlayerCombat"], ["autoGMScene", "AutoGMScene"], ["autoGMCombat", "AutoGMCombat"]]) {
+    game.settings.register(MODULE_ID, key, {
+      name: `DIOHUD.Settings.${label}.Name`,
+      hint: `DIOHUD.Settings.${label}.Hint`,
+      scope: "client", config: false, type: Boolean, default: false
+    });
+  }
   game.settings.register(MODULE_ID, CALENDAR_REALTIME_SYNC_SETTING, {
     name: "DIOHUD.Settings.CalendarRealTimeSync.Name",
     hint: "DIOHUD.Settings.CalendarRealTimeSync.Hint",
@@ -10113,7 +10144,10 @@ Hooks.once("init", () => {
     rollInitiative,
     activeRemoteRollOwner,
     requestRemoteOwnerRoll,
-    resourceStyle: () => layoutSettings()
+    resourceStyle: () => layoutSettings(),
+    onExplicitTokenSelection: (token, controlled) => {
+      if (uiState.startupIgnoreControlledTokens) onHudTokenControl(token, controlled, true);
+    }
   });
   registerSettings();
   // Foundry v14 owns effect countdown; expiry policy is configured by Core/DAE.
@@ -10186,7 +10220,7 @@ Hooks.once("ready", async () => {
   document.addEventListener("keyup", event => targetingSubsystem.handleKeyUp(event), true);
   document.addEventListener("pointerdown", event => {
     if (preventOutOfRangeSpellPlacementClick(event)) return;
-    mainHudSubsystem.onStartupPointerDown(event);
+    mainHudSubsystem.onStartupPointerDown(event, sceneControlName() === "tokens" && sceneToolName() === "select" && !targetingSubsystem.active());
     targetingSubsystem.onPointerDown(event);
   }, true);
   document.addEventListener("pointermove", event => {
@@ -10194,11 +10228,18 @@ Hooks.once("ready", async () => {
     targetingSubsystem.onPointerMove(event);
   }, true);
   document.addEventListener("pointerup", event => {
+    mainHudSubsystem.onCanvasPointerUp(event, token => {
+      if (sceneControlName() === "tokens" && sceneToolName() === "select" && !targetingSubsystem.active()) onHudTokenControl(token, true);
+    });
     if (preventOutOfRangeSpellPlacementClick(event)) return;
     targetingSubsystem.onPointerUp(event);
   }, true);
   document.addEventListener("click", preventOutOfRangeSpellPlacementClick, true);
-  document.addEventListener("pointercancel", event => targetingSubsystem.onPointerCancel(event), true);
+  document.addEventListener("pointercancel", event => {
+    mainHudSubsystem.clearCanvasSelectionIntent();
+    targetingSubsystem.onPointerCancel(event);
+  }, true);
+  window.addEventListener("blur", mainHudSubsystem.clearCanvasSelectionIntent);
   document.addEventListener("contextmenu", event => targetingSubsystem.onContextMenu(event), true);
   document.addEventListener("keydown", onHudDistanceIndicatorAltKey, true);
   document.addEventListener("keyup", onHudDistanceIndicatorAltKey, true);
@@ -10313,32 +10354,37 @@ Hooks.on("closeApplicationV2", onHudUseApplicationClosed);
 Hooks.on("preMoveToken", (tokenDocument, movement, operation) => movementRulerSubsystem.onPreMoveToken(tokenDocument, movement, operation));
 Hooks.on("moveToken", onTokenMoved);
 Hooks.on("moveToken", (tokenDocument, movement, operation, user) => movementRulerSubsystem.onTokenMoved(tokenDocument, movement, operation, user));
-Hooks.on("controlToken", (token, controlledState) => {
-  mainHudSubsystem.onStartupTokenControl(token, controlledState);
-  uiState.movementMenu = false;
-  uiState.equipmentMenu = false;
-  uiState.equipmentMenuAnchor = null;
-  if (uiState.portraitSceneSelectionMutating) {
+function onHudTokenControl(token, controlledState, explicit = false) {
+  const updateHUD = mainHudSubsystem.onStartupTokenControl(token, controlledState, explicit);
+  if (updateHUD) {
+    uiState.movementMenu = false;
+    uiState.equipmentMenu = false;
+    uiState.equipmentMenuAnchor = null;
+    if (uiState.portraitSceneSelectionMutating) {
+      scheduleRender();
+      return;
+    }
+    // Any normal Canvas selection outside the portrait Shift workflow returns HUD
+    // grouping to the regular controlToken-driven behavior.
+    if (uiState.portraitSceneSelectionContext) clearPortraitSceneSelectionContext();
+    const controlled = controlledActorTokens();
+    if (controlledState) {
+      uiState.autoHudTokenId = null;
+      uiState.manualActorId = null;
+      uiState.manualGroupActorIds = [];
+      if (game.user?.isGM && token?.actor) void recordRecentGMActor(token.actor);
+    }
+    if (controlled.length) uiState.stickyCanvasGroupIds = controlled.map(entry => String(entry?.id ?? entry?.document?.id ?? "")).filter(Boolean);
+    else if (!game.settings.get(MODULE_ID, "keepLast")) uiState.stickyCanvasGroupIds = [];
+    const groupEntries = activeHudGroupEntries();
+    if (groupEntries.length <= 1 || !activeMultiFocusToken(groupEntries)) uiState.multiFocusTokenId = null;
     scheduleRender();
-    return;
   }
-  // Any normal Canvas selection outside the portrait Shift workflow returns HUD
-  // grouping to the regular controlToken-driven behavior.
-  if (uiState.portraitSceneSelectionContext) clearPortraitSceneSelectionContext();
-  const controlled = controlledActorTokens();
-  if (controlledState) {
-    uiState.manualActorId = null;
-    uiState.manualGroupActorIds = [];
-    if (game.user?.isGM && token?.actor) void recordRecentGMActor(token.actor);
-  }
-  if (controlled.length) uiState.stickyCanvasGroupIds = controlled.map(entry => String(entry?.id ?? entry?.document?.id ?? "")).filter(Boolean);
-  const groupEntries = activeHudGroupEntries();
-  if (groupEntries.length <= 1 || !activeMultiFocusToken(groupEntries)) uiState.multiFocusTokenId = null;
-  scheduleRender();
   combatCarousel?.syncSelection?.();
   scheduleMovementRangeOverlayRefresh();
   scheduleHudTargetDistanceIndicatorRefresh();
-});
+}
+Hooks.on("controlToken", onHudTokenControl);
 Hooks.on("controlToken", onCustomAltTokenHudControl);
 Hooks.on("renderTokenHUD", decorateCoreTokenHud);
 Hooks.on("renderTokenHUD", onCustomAltTokenHudRenderHud);
@@ -10367,8 +10413,7 @@ Hooks.on("canvasReady", () => {
   // ordinary HUD/resource work next, then the remaining canvas subsystems.
   infoCardsSubsystem.onCanvasReady();
   tokenHighlightingSubsystem.onCanvasReady();
-  clearPortraitSceneSelectionContext();
-  mainHudSubsystem.captureStartupControlledTokens();
+  mainHudSubsystem.onCanvasReady();
   scheduleRender();
   for (const token of canvas.tokens?.placeables ?? []) scheduleTokenResourceBarLayout(token);
   movementRangeClear();
@@ -10376,7 +10421,7 @@ Hooks.on("canvasReady", () => {
   turnIndicatorSubsystem.onCanvasReady();
   movementRulerSubsystem.onCanvasReady();
 });
-Hooks.on("canvasTearDown", () => { areaPreviewTargeting.onCanvasTearDown(); targetingSubsystem.onCanvasTearDown(); combatCarousel.remove(); infoCardsSubsystem.onCanvasTearDown(); tokenHighlightingSubsystem.onCanvasTearDown(); movementRangeSubsystem.clear(); tokenDistanceSubsystem.onCanvasTearDown(); turnIndicatorSubsystem.onCanvasTearDown(); movementRulerSubsystem.onCanvasTearDown(); });
+Hooks.on("canvasTearDown", () => { mainHudSubsystem.onCanvasTearDown(); areaPreviewTargeting.onCanvasTearDown(); targetingSubsystem.onCanvasTearDown(); combatCarousel.remove(); infoCardsSubsystem.onCanvasTearDown(); tokenHighlightingSubsystem.onCanvasTearDown(); movementRangeSubsystem.clear(); tokenDistanceSubsystem.onCanvasTearDown(); turnIndicatorSubsystem.onCanvasTearDown(); movementRulerSubsystem.onCanvasTearDown(); });
 Hooks.on("drawToken", token => targetingSubsystem.onTokenDrawOrRefresh(token));
 Hooks.on("refreshToken", token => targetingSubsystem.onTokenDrawOrRefresh(token));
 Hooks.on("drawToken", token => scheduleTokenResourceBarLayout(token));
@@ -10390,6 +10435,8 @@ Hooks.on("refreshToken", token => turnIndicatorSubsystem.onTokenDrawOrRefresh(to
 Hooks.on("drawToken", () => scheduleCustomAltTokenHudRefresh({ refreshContent: true }));
 Hooks.on("refreshToken", () => scheduleCustomAltTokenHudRefresh({ refreshContent: false }));
 Hooks.on("deleteToken", token => {
+  // A deleted displayed Token must not remain as a stale HUD address.
+  if (token?.parent?.id === canvas?.scene?.id) scheduleRender();
   areaPreviewTargeting.onTokensChanged(token);
   targetingSubsystem.onDeleteToken(token);
   infoCardsSubsystem.onTokenDeleted(token);
@@ -10403,7 +10450,10 @@ Hooks.on("hoverToken", onHudDistanceIndicatorHoverToken);
 Hooks.on("hoverToken", (token, hovered) => movementRulerSubsystem.onHoverToken(token, hovered));
 Hooks.on("hoverToken", onCustomAltTokenHudHover);
 // A Group card can reference Actors with no scene Token of their own.
-Hooks.on("deleteActor", () => scheduleCustomAltTokenHudRefresh({ refreshContent: true }));
+Hooks.on("deleteActor", () => {
+  scheduleCustomAltTokenHudRefresh({ refreshContent: true });
+  scheduleRender();
+});
 Hooks.on("updateActor", (actor, changes) => {
   const walletFlagChanged = foundry.utils.hasProperty(changes ?? {}, `flags.${MODULE_ID}.${WALLET_CONTAINER_FLAG}`)
     || foundry.utils.hasProperty(changes ?? {}, `flags.${MODULE_ID}.-=${WALLET_CONTAINER_FLAG}`);
@@ -10583,7 +10633,10 @@ Hooks.on("createCombat", () => {
 Hooks.on("createCombatant", () => { combatCarousel.render(); turnIndicatorSubsystem.refresh(); movementRulerSubsystem.onCombatantChanged(); });
 Hooks.on("updateCombatant", () => { combatCarousel.render(); turnIndicatorSubsystem.refresh(); movementRulerSubsystem.onCombatantChanged(); });
 Hooks.on("deleteCombatant", () => { combatCarousel.render(); turnIndicatorSubsystem.refresh(); movementRulerSubsystem.onCombatantChanged(); });
+Hooks.on("createCombat", combat => mainHudSubsystem.rememberCombat(combat));
+Hooks.on("deleteCombat", combat => mainHudSubsystem.forgetCombat(combat));
 Hooks.on("updateCombat", (combat, changes = {}) => {
+  mainHudSubsystem.onCombatUpdated(combat, changes);
   calendarSync.resetAnchor();
   areaLifecycle.onTime("updateCombat", { combat, changes });
   scheduleRender();

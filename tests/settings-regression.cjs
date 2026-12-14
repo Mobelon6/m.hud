@@ -27,13 +27,11 @@ const autoPlayerBlock = source.match(/game\.settings\.register\(MODULE_ID, "auto
 assert.ok(autoPlayerBlock, "autoPlayer setting must remain registered");
 assert.match(autoPlayerBlock[0], /default: false/);
 assert.doesNotMatch(source, /return game\.settings\.get\(MODULE_ID, "autoPlayer"\) \? game\.user\.character/);
-assert.match(source, /function initializeAutoPlayerOnReady\(\)[\s\S]*?const enabled = Boolean\(game\.settings\.get\(MODULE_ID, "autoPlayer"\)\);[\s\S]*?uiState\.startupIgnoreControlledTokens = !enabled;[\s\S]*?if \(!enabled\) \{[\s\S]*?captureStartupControlledTokens\(\);[\s\S]*?uiState\.actor = null;[\s\S]*?return null;[\s\S]*?const actor = game\.user\?\.character \?\? null;[\s\S]*?uiState\.actor = actor;/);
+// Behavior is verified by the real lifecycle tests rather than the old profile fallback.
+for (const key of ["autoPlayerCombat", "autoGMScene", "autoGMCombat"]) assert.ok(source.includes(key));
 assert.match(source, /function startupControlledTokenSuppressed\(token\)/);
-assert.match(source, /const controlled = \(canvas\?\.tokens\?\.controlled \?\? \[\]\)\.filter\(token => !startupControlledTokenSuppressed\(token\)\)/);
-assert.match(source, /const stickyEntries = stickyCanvasGroupEntries\(\)\.filter\(token => !startupControlledTokenSuppressed\(token\)\)/);
-assert.match(source, /function onStartupPointerDown\(event\)[\s\S]*?Number\(event\?\.button \?\? 0\) !== 0[\s\S]*?const isCanvasTarget =[\s\S]*?startupIgnoreControlledTokens = false/);
-assert.match(source, /mainHudSubsystem\.onStartupTokenControl\(token, controlledState\)/);
-assert.match(source, /mainHudSubsystem\.captureStartupControlledTokens\(\);\s*scheduleRender\(\);/);
+assert.match(source, /mainHudSubsystem\.onStartupTokenControl\(token, controlledState, explicit\)/);
+assert.match(source, /mainHudSubsystem\.onCanvasReady\(\);\s*scheduleRender\(\);/);
 assert.match(source, /mainHudSubsystem\.initializeAutoPlayerOnReady\(\);\s*scheduleRender\(\);/);
 }
 

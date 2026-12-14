@@ -261,7 +261,8 @@ export function createCombatCarouselSubsystem({
   rollInitiative,
   activeRemoteRollOwner,
   requestRemoteOwnerRoll,
-  resourceStyle
+  resourceStyle,
+  onExplicitTokenSelection = null
 } = {}) {
   let renderQueued = false;
   let ready = false;
@@ -1354,6 +1355,7 @@ export function createCombatCarouselSubsystem({
     } catch (_error) {
       return false;
     }
+    if (token.controlled) onExplicitTokenSelection?.(token, true);
     return Boolean(token.controlled);
   }
 
@@ -1370,6 +1372,7 @@ export function createCombatCarouselSubsystem({
     } catch (_error) {
       return false;
     }
+    onExplicitTokenSelection?.(token, Boolean(token.controlled));
     return true;
   }
 

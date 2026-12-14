@@ -143,7 +143,9 @@ assert.match(carousel, /for \(const other of canvas\?\.tokens\?\.controlled \?\?
 assert.match(carousel, /token\.control\?\.\(\{ releaseOthers: false, pan: false, renderSidebar: true \}\)/);
 assert.match(carousel, /root\.addEventListener\(\"dblclick\"[\s\S]*?panToCombatantToken/);
 assert.match(carousel, /canvas\.animatePan\(\{ x: center\.x, y: center\.y, duration: 220 \}\)/);
-assert.match(main, /Hooks\.on\(\"controlToken\"[\s\S]*?combatCarousel\?\.syncSelection\?\.\(\)/);
+assert.match(main, /function onHudTokenControl\([\s\S]*?combatCarousel\?\.syncSelection\?\.\(\)/);
+assert.match(main, /Hooks\.on\("controlToken", onHudTokenControl\)/);
+assert.match(carousel, /onExplicitTokenSelection\?\.\(token, true\)/);
 assert.match(carousel, /syncSelection: syncSceneSelection/);
 
 // Only the left edge keeps centering clearance. The right edge is minimal because the next-round preview

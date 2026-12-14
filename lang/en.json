@@ -79,8 +79,20 @@
     },
     "Settings": {
       "AutoPlayer": {
-        "Name": "Automatically show HUD for players",
-        "Hint": "When entering the world, automatically open the HUD for the character assigned to the user's profile."
+        "Name": "Open HUD on scene load (player)",
+        "Hint": "Open for your assigned eligible character on the scene, or the sole eligible character. No automatic choice if ambiguous."
+      },
+      "AutoPlayerCombat": {
+        "Name": "Open HUD when combat starts (player)",
+        "Hint": "Open for an eligible owned character taking part in the new combat on the viewed scene. Do not reopen on later turns."
+      },
+      "AutoGMScene": {
+        "Name": "Open HUD on scene load (GM)",
+        "Hint": "Open for the assigned eligible character or the sole character on the viewed scene. Do not choose arbitrarily."
+      },
+      "AutoGMCombat": {
+        "Name": "Open HUD when combat starts (GM)",
+        "Hint": "Open for the assigned eligible combat character or the sole eligible character in the new combat on the viewed scene."
       },
       "KeepLast": {
         "Name": "Keep the last actor",

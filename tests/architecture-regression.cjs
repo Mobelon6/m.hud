@@ -259,7 +259,7 @@ assert.match(main, /Hooks\.on\("targetToken", \(user, token, targeted\) => targe
 assert.match(main, /Hooks\.on\("createRegion"/);
 assert.match(main, /Hooks\.on\("deleteRegion"/);
 assert.match(main, /targetingSubsystem\.onUpdateToken\(token, changes, operation\)/);
-assert.match(main, /document\.addEventListener\("pointerdown", event => \{[\s\S]*?mainHudSubsystem\.onStartupPointerDown\(event\);[\s\S]*?targetingSubsystem\.onPointerDown\(event\);[\s\S]*?\}, true\)/);
+assert.match(main, /document\.addEventListener\("pointerdown", event => \{[\s\S]*?mainHudSubsystem\.onStartupPointerDown\(event, [^\n]+\);[\s\S]*?targetingSubsystem\.onPointerDown\(event\);[\s\S]*?\}, true\)/);
 assert.match(targeting, /canvas\.tokens\.activate\(\{ tool \}\)/);
 assert.match(targeting, /layer\.setTargets\(wanted, \{ mode: "replace" \}\)/);
 assert.match(targeting, /token\.document\.testInsideRegion\?\.\(region\)/);

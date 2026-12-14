@@ -15,10 +15,12 @@ const root = path.resolve(process.argv[2] || path.join(__dirname,'..'));
 
 const listeners = new Map();
 let mounted = false, timerId = 0, controls = 0, releases = 0, doubleClick = false;
+const hudSettings = new Map();
 const timers = new Map();
 const rootNode = {
   id: 'dio-combat-hud-root', dataset: {}, style: { setProperty() {} },
   querySelector: () => null, querySelectorAll: () => [], contains: () => false,
+  remove() { mounted = false; },
   addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, []); listeners.get(type).push(fn); },
   classList: { contains: () => false, add() {}, remove() {} },
   getBoundingClientRect: () => ({ width: 1180, height: 560, left: 0, top: 0 })
@@ -39,7 +41,7 @@ const context = vm.createContext({
   game: {
     user: { id: 'gm', isGM: true, role: 4 }, actors: new Map(), modules: new Map(), system: { id: 'dnd5e' }, users:[],
     i18n: { lang: 'ru', localize: key => key, format: key => key },
-    settings: { get: (_module, key) => key === 'doubleClickPortraitSheet' ? doubleClick : undefined }
+    settings: { get: (_module, key) => key === 'doubleClickPortraitSheet' ? doubleClick : hudSettings.get(key) }
   },
   CONST: {}, ui: {notifications:{}}, MutationObserver: class {observe() {}}, ResizeObserver: class {observe() {}}, CONFIG: { DND5E: {}, statusEffects: [] },
   canvas: { ready: false, tokens: { controlled: [], placeables: [] } },
@@ -112,5 +114,66 @@ for(const token of pair) {
 // Objects/vehicles and an Actor without any optional resource data also open.
 for(const type of ['vehicle','object'])renderActor(actor(type,20));
 const empty=actor('npc',21);empty.system={};renderActor(empty);
+// Lifecycle on real separate modules. Use an owned character and an NPC.
+const char=actors[0], npc=actors[1];
+char.isOwner=true;
+const token={id:'owned',actor:char,isOwner:true,document:{id:'owned',uuid:'Scene.one.Token.owned',parent:{id:'one'},texture:{src:'test.png'}},controlled:true};
+const other={id:'npc',actor:npc,isOwner:true,document:{id:'npc',texture:{src:'test.png'}}};
+context.game.user.isGM=false; context.game.user.character=char;
+canvas.ready=true; canvas.scene={id:'one'}; canvas.tokens.placeables=[token,other];canvas.tokens.controlled=[token];
+api.mainHudSubsystem.removeHUD();
+api.mainHudSubsystem.initializeAutoPlayerOnReady();api.mainHudSubsystem.renderHUD();
+assert.equal(state.actor,null,'restored selection does not open');
+assert.equal(api.mainHudSubsystem.onStartupTokenControl(token,true),false);
+api.mainHudSubsystem.onStartupPointerDown({button:0,target:{id:'board'}});
+api.mainHudSubsystem.renderHUD();assert.equal(state.actor,null,'pointer alone does not open');
+assert.equal(api.mainHudSubsystem.onStartupTokenControl(token,true),true);
+api.mainHudSubsystem.renderHUD();assert.equal(state.actor,char);
+canvas.tokens.controlled=[];token.controlled=false;api.mainHudSubsystem.renderHUD();assert.equal(state.actor,null,'keepLast false closes');
+hudSettings.set('keepLast',true);
+api.mainHudSubsystem.onStartupPointerDown({button:0,target:{id:'board'}});
+assert.equal(api.mainHudSubsystem.onStartupTokenControl(token,true),true);
+canvas.tokens.controlled=[token];api.mainHudSubsystem.renderHUD();
+canvas.tokens.controlled=[];api.mainHudSubsystem.renderHUD();assert.equal(state.actor,char,'keepLast true retains live scene token');
+api.mainHudSubsystem.removeHUD();api.mainHudSubsystem.renderHUD();assert.equal(state.actor,null,'manual close overrides keepLast');
+canvas.tokens.controlled=[token];token.controlled=true;canvas.tokens.hover=token;
+api.mainHudSubsystem.onStartupTokenControl(token,true);
+api.mainHudSubsystem.onStartupPointerDown({button:0,target:{id:'board'},clientX:10,clientY:20},true);
+api.mainHudSubsystem.onCanvasPointerUp({button:0,clientX:10,clientY:20},t=>api.mainHudSubsystem.onStartupTokenControl(t,true));
+for (const [id,fn] of [...timers]) {timers.delete(id);fn();}
+api.mainHudSubsystem.renderHUD();assert.equal(state.actor,char,'clicking an already controlled token reopens explicitly');
+api.mainHudSubsystem.removeHUD();canvas.tokens.controlled=[];token.controlled=false;canvas.tokens.hover=null;
+api.mainHudSubsystem.onStartupPointerDown({button:0,target:{id:'board'}});
+api.mainHudSubsystem.onCanvasPointerUp();
+for (const [id,fn] of [...timers]) {timers.delete(id);fn();}
+assert.equal(api.mainHudSubsystem.onStartupTokenControl(token,true),false,'expired pointer intent cannot open');
+api.mainHudSubsystem.renderHUD();assert.equal(state.actor,null);
+hudSettings.set('autoPlayer',true);
+api.mainHudSubsystem.onCanvasReady();api.mainHudSubsystem.renderHUD();assert.equal(state.actor,null,'same scene ready does not reopen');
+api.mainHudSubsystem.onCanvasTearDown();canvas.scene={id:'two'};
+api.mainHudSubsystem.onCanvasReady();api.mainHudSubsystem.renderHUD();assert.equal(state.actor,char,'new scene opens assigned owned character');
+assert.equal(api.selectedTokenTargets()[0].token,token);
+api.mainHudSubsystem.onCanvasTearDown();assert.equal(api.selectedTokenTargets().length,0);
+api.mainHudSubsystem.onCanvasReady();api.mainHudSubsystem.renderHUD();assert.equal(state.actor,char,'same-scene redraw preserves an open HUD');
+api.mainHudSubsystem.removeHUD();hudSettings.set('autoPlayerCombat',true);
+const encounter={id:'combat',round:0,started:false,combatants:[{tokenId:'owned',sceneId:'two'}]};
+api.mainHudSubsystem.rememberCombat(encounter);encounter.round=1;encounter.started=true;
+api.mainHudSubsystem.onCombatUpdated(encounter,{round:1});api.mainHudSubsystem.renderHUD();assert.equal(state.actor,char,'combat starts for player');
+api.mainHudSubsystem.removeHUD();encounter.round=2;
+api.mainHudSubsystem.onCombatUpdated(encounter,{round:2});api.mainHudSubsystem.renderHUD();assert.equal(state.actor,null,'later round does not reopen');
+context.game.user.isGM=true;context.game.user.character=null;
+api.mainHudSubsystem.onCanvasTearDown();canvas.scene={id:'three'};api.mainHudSubsystem.onCanvasReady();api.mainHudSubsystem.renderHUD();assert.equal(state.actor,null,'GM uses separate settings');
+hudSettings.set('autoGMScene',true);api.mainHudSubsystem.onCanvasTearDown();canvas.scene={id:'four'};api.mainHudSubsystem.onCanvasReady();api.mainHudSubsystem.renderHUD();assert.equal(state.actor,char,'GM scene option selects sole character');
+api.mainHudSubsystem.removeHUD();api.mainHudSubsystem.onCanvasTearDown();canvas.scene={id:'five'};
+const char2={...char,id:'second'};canvas.tokens.placeables=[token,{id:'second',actor:char2,isOwner:true,document:{id:'second'}}];
+api.mainHudSubsystem.onCanvasReady();api.mainHudSubsystem.renderHUD();assert.equal(state.actor,null,'ambiguous characters do not open');
+hudSettings.set('autoGMCombat',true);
+const gmEncounter={id:'gm-combat',round:0,started:false,combatants:[{tokenId:'second',sceneId:'five'}]};
+api.mainHudSubsystem.rememberCombat(gmEncounter);gmEncounter.round=1;gmEncounter.started=true;
+api.mainHudSubsystem.onCombatUpdated(gmEncounter,{round:1});api.mainHudSubsystem.renderHUD();
+assert.equal(state.actor,char2,'GM combat setting selects only an eligible participant');
+api.mainHudSubsystem.removeHUD();context.game.user.isGM=false;context.game.user.character=char;
+api.mainHudSubsystem.onCanvasTearDown();canvas.scene={id:'six'};token.document.hidden=true;char2.isOwner=false;
+api.mainHudSubsystem.onCanvasReady();api.mainHudSubsystem.renderHUD();assert.equal(state.actor,null,'hidden or unowned characters are not auto-opened');
 console.log('PASS: HUD opening with strict flag scopes, solo/Group/member/multi focus, GM/player, API/identifier/legacy lookup and itemless actors (real ES modules, modeled Core/DOM).');
 })().catch(e=>{console.error(e);process.exitCode=1;});

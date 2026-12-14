@@ -23,3 +23,5 @@
 0.2.525: storage.js агрегирует принятые пакеты в один JSON schemaVersion 2 за GM-сеанс; пять разделов, per-client provenance и absolute counts, выбранная папка используется без суффиксов. Протокол очереди v1 не меняется. Старые файлы не очищаются.
 
 Этап 3A: единый источник адресатов команд selectedTokenTargets() — activeHudGroupEntries(), индивидуальный focus или отображаемая группа, Group source не участвует как creature. Document-level dedup отдельно от token-level действий. Не вводить параллельный менеджер состояния. Реальные владельцы/риски и последовательность этапа: [audit/ACTOR-CONTEXT.md](audit/ACTOR-CONTEXT.md).
+
+3B: жизненный цикл остаётся в scripts/main-hud/index.js, состояние в state.js, хуки в main.js. Граница автоматического открытия — события scene/combat и явный native selection; отдельный auto token context, без постоянного profile fallback, polling или изменения Core selection. Carousel сообщает о явном выборе через необязательный callback; независимые обновления карусели/движения сохраняются даже при подавлении Main HUD. Детали и пределы проверки — audit/ACTOR-CONTEXT.md.
