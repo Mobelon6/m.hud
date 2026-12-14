@@ -7433,12 +7433,12 @@ function statAdjusterMarkup(actor, kind) {
 
 function statAdjustmentSpec(actor, kind) {
   if (kind === "hp") {
-    const hp = actor.system?.attributes?.hp ?? {};
-    return {
-      path: "system.attributes.hp.value",
-      value: Number(hp.value ?? 0),
-      max: Math.max(0, Number(hp.max ?? 0))
-    };
+    const hp = actor?.system?.attributes?.hp;
+    if (!hp || hp.value == null || (hp.effectiveMax ?? hp.max) == null) return null;
+    const value = Number(hp.value);
+    const max = Number(hp.effectiveMax ?? hp.max);
+    if (!Number.isFinite(value) || !Number.isFinite(max)) return null;
+    return { path: "system.attributes.hp.value", value, max: Math.max(0, max) };
   }
   if (kind === "sp") {
     const magic = magicResource(actor);
@@ -7453,51 +7453,90 @@ function statAdjustmentSpec(actor, kind) {
   return null;
 }
 
-async function setHudResourceValue(actor, kind, rawValue) {
-  if (!canEditHudResourceValues(actor)) return false;
-  const spec = statAdjustmentSpec(actor, kind);
-  if (!spec?.path) return false;
+function resourceActorCanWrite(actor) {
+  return Boolean(actor && hudTargetCanExecute({ actor, tokenDocument: actor.isToken ? actor.token : null }));
+}
+
+function resourceSpecCanWrite(actor, spec) {
+  if (!spec?.path || !Number.isFinite(spec.value) || !Number.isFinite(spec.max)) return false;
+  const document = spec.resource?.document ?? actor;
+  if (!document || typeof document.update !== "function" || (!game.user?.isGM && !document.isOwner)) return false;
+  return document === actor || actor.items?.get?.(document.id) === document;
+}
+
+async function setHudResourceValue(actor, kind, rawValue, target = null) {
+  const valid = () => canEditHudResourceValues(actor) && resourceActorCanWrite(actor) &&
+    (!target || (target.actor === actor && hudTargetCanExecute(target)));
+  if (!valid()) return false;
+  const captured = statAdjustmentSpec(actor, kind);
+  if (!resourceSpecCanWrite(actor, captured) || rawValue == null || String(rawValue).trim() === "") return false;
   const value = Number(rawValue);
   if (!Number.isFinite(value)) return false;
-  const rounded = Math.trunc(value);
-  const next = Math.max(0, Math.min(spec.max, rounded));
-  if (next === spec.value) return true;
-  if (spec.resource) return spellPointsResource.write(spec.resource, next);
-  await actor.update({ [spec.path]: next });
-  return true;
+  return queueActorLayoutOperation(actor, async () => {
+    if (!valid()) return false;
+    const spec = statAdjustmentSpec(actor, kind);
+    if (!resourceSpecCanWrite(actor, spec) || spec.path !== captured.path ||
+        spec.resource?.document !== captured.resource?.document) return false;
+    const next = Math.max(0, Math.min(spec.max, Math.trunc(value)));
+    if (next === spec.value) return true;
+    if (spec.resource) return spellPointsResource.write(spec.resource, next);
+    await actor.update({ [spec.path]: next });
+    return true;
+  });
 }
 
 async function adjustActorStat(actor, kind, action, amount = 0) {
   // The caller fixes the group at launch. Never re-evaluate the live HUD selection
   // when executing the next member's adjustment.
-  if (!actor || (!game.user?.isGM && (!actor.isOwner || !moduleSetting("allowPlayerResourcePanel", false)))) return;
-  const delta = Math.max(0, Math.trunc(Number(amount) || 0));
+  if (!resourceActorCanWrite(actor) || (!game.user?.isGM && !moduleSetting("allowPlayerResourcePanel", false))) return false;
+  const numeric = Number(amount);
+  if (!Number.isFinite(numeric) || numeric < 0) return false;
+  const delta = Math.trunc(numeric);
+  const spec = statAdjustmentSpec(actor, kind);
+  if (!resourceSpecCanWrite(actor, spec)) return false;
   if (kind === "hp" && ["temp-down", "temp-zero", "temp-up"].includes(action)) {
-    const hp = actor.system?.attributes?.hp ?? {};
+    const hp = actor.system.attributes.hp;
     const currentTemp = Math.max(0, Math.trunc(Number(hp.temp ?? 0) || 0));
     let nextTemp = currentTemp;
     if (action === "temp-zero") nextTemp = 0;
     else if (action === "temp-down") nextTemp = currentTemp - delta;
     else if (action === "temp-up") nextTemp = currentTemp + delta;
     nextTemp = Math.max(0, Math.trunc(Number(nextTemp) || 0));
-    await actor.update({ "system.attributes.hp.temp": nextTemp });
-    return;
+    if (!Number.isFinite(nextTemp)) return false;
+    if (nextTemp !== currentTemp) await actor.update({ "system.attributes.hp.temp": nextTemp });
+    return true;
   }
-  const spec = statAdjustmentSpec(actor, kind);
-  if (!spec?.path) return;
+  // The arrow receives already-calculated damage, not a damage formula.
+  // Consume temporary HP first, in one update, without applying resistance
+  // a second time or changing the temporary maximum HP.
+  if (kind === "hp" && action === "down") {
+    const temp = Math.max(0, Number(actor.system.attributes.hp.temp ?? 0));
+    if (!Number.isFinite(temp)) return false;
+    const absorbed = Math.min(temp, delta);
+    const nextHp = Math.max(0, Math.min(spec.max, spec.value - (delta - absorbed)));
+    const changes = {};
+    if (absorbed) changes["system.attributes.hp.temp"] = temp - absorbed;
+    if (nextHp !== spec.value) changes[spec.path] = nextHp;
+    if (Object.keys(changes).length) await actor.update(changes);
+    return true;
+  }
   let next = spec.value;
   if (action === "zero") next = 0;
   else if (action === "full") next = spec.max;
   else if (action === "down") next = spec.value - delta;
   else if (action === "up") next = spec.value + delta;
-  else return;
-  next = Math.max(0, Math.min(spec.max, Math.trunc(Number(next) || 0)));
+  else return false;
+  next = Math.max(0, Math.min(spec.max, Math.trunc(next)));
   if (kind === "hp" && action === "zero") {
-    await actor.update({ [spec.path]: next, "system.attributes.hp.temp": 0 });
-    return;
+    if (spec.value !== 0 || Number(actor.system.attributes.hp.temp ?? 0) !== 0) {
+      await actor.update({ [spec.path]: next, "system.attributes.hp.temp": 0 });
+    }
+    return true;
   }
+  if (next === spec.value) return true;
   if (spec.resource) return spellPointsResource.write(spec.resource, next);
   await actor.update({ [spec.path]: next });
+  return true;
 }
 
 function uniqueStatTargets(actor) {
@@ -7535,17 +7574,16 @@ async function runTargetSequence(targets, callback, errorLabel = "Multi-token ac
 async function adjustSelectedActorStats(actor, kind, action, amount = 0) {
   if (!canUseStatAdjuster(actor)) return;
   const targets = uniqueStatTargets(actor);
-  const groupSelected = activeHudGroupEntries().length > 1;
-  if (!targets.length) return;
-  if (targets.length === 1) {
-    const target = { ...targets[0], multiTokenOperation: groupSelected };
+  if (!targets.length) return false;
+  const captured = targets.map(target => ({ ...target, spec: statAdjustmentSpec(target.actor, kind) }));
+  const execute = target => queueActorLayoutOperation(target.actor, () => {
+    if (!hudTargetCanExecute(target)) return false;
+    const spec = statAdjustmentSpec(target.actor, kind);
+    if (!spec || spec.path !== target.spec?.path || spec.resource?.document !== target.spec?.resource?.document) return false;
     return adjustActorStat(target.actor, kind, action, amount);
-  }
-  return runTargetSequence(
-    targets,
-    target => adjustActorStat(target.actor, kind, action, amount),
-    "Multi-token stat adjustment failed"
-  );
+  });
+  if (captured.length === 1) return execute(captured[0]);
+  return runTargetSequence(captured, execute, "Multi-token stat adjustment failed");
 }
 
 function normalizedRemoteRollEvent(_event = null) {
@@ -8776,6 +8814,7 @@ const mainHudSubsystem = createMainHudSubsystem({
     rollSelectedDeathSave, rollSelectedInitiative, rollSelectedSkill, rollSelectedTool, runHudUse, schedulePortraitSingleClick,
     selectMultiPortraitToken, selectedResource, selectedResourceItemIds, selectedUniqueActors, setActorExhaustionLevel,
     setCharacterIdentityTooltipVisible, setHudResourceValue, setMovementType, setSelectedStatus, setSelectedStatusWithDuration,
+    selectedTokenTargets,
     slotChooserType, slotContextAction, spellEntries, spellLevel, statAdjusterMarkup, stickyCanvasGroupEntries,
     syncEffectGeometry, syncMovementGeometry, syncPlayersActorButtonsGeometry, syncRollPopoverGeometry, toggleCandidate, toggleEquipmentItemState,
     togglePassiveEffectFromHud, togglePortraitSceneTokenSelection, uiState, undoLastMovement, updateActorLayout,

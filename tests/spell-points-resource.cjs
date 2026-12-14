@@ -7,10 +7,11 @@ let active=true,canEdit=true,selection=[],group=[];
 const game={user:{isGM:false},actors:new Map(),modules:{get:()=>({active})}};
 const canvas={tokens:{placeables:[]}};
 const context=vm.createContext({console,game,canvas,moduleSetting:()=>canEdit,localize:key=>key,
+ handEquipmentReconcileQueues:new Map(),
  canEditHudResourceValues:()=>canEdit,canUseStatAdjuster:()=>canEdit,
  selectedTokenTargets:()=>selection,activeHudGroupEntries:()=>group,uiState:{token:null},MODULE_ID:'dio-combat-hud'});
 vm.runInContext(loadSpellPointsSource()+'\nglobalThis.spellPointsResource=createSpellPointsResourceAdapter({localize});',context);
-for(const name of ['collectionContents','hudActorCanRead','hudTokenCanRead','hudTargetCanExecute','magicResource','statAdjustmentSpec','setHudResourceValue','adjustActorStat','uniqueStatTargets','runTargetSequence','adjustSelectedActorStats'])vm.runInContext(method(name),context);
+for(const name of ['collectionContents','hudActorCanRead','hudTokenCanRead','hudTargetCanExecute','magicResource','statAdjustmentSpec','resourceActorCanWrite','resourceSpecCanWrite','queueActorLayoutOperation','setHudResourceValue','adjustActorStat','uniqueStatTargets','runTargetSequence','adjustSelectedActorStats'])vm.runInContext(method(name),context);
 const makeActor=(id,type='character')=>{
  const actor={id,uuid:'Actor.'+id,type,isOwner:true,items:new Map(),flags:{},writes:[],
  getFlag(scope,key){
@@ -19,7 +20,7 @@ const makeActor=(id,type='character')=>{
  },
  system:{attributes:{hp:{value:30,max:40,temp:4}},resources:{tertiary:{value:99,max:120,label:'Spell Points'}},spells:{spell1:{value:2,max:4}}},
  async update(update){this.writes.push(update);}};
- const item={id:'sp-'+id,type:'feat',name:'Переименованная мана',parent:actor,writes:[],
+ const item={id:'sp-'+id,type:'feat',isOwner:true,name:'Переименованная мана',parent:actor,writes:[],
   system:{identifier:'spell-points',uses:{max:38,value:23,spent:15}},async update(update){this.writes.push(update);
    for(const [key,value] of Object.entries(update))this.system.uses[key.split('.').at(-1)]=value;}};
  actor.items.set(item.id,item);game.actors.set(id,actor);return{actor,item};

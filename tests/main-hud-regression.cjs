@@ -73,7 +73,7 @@ assert.match(source, /function canEditHudResourceValues\(actor\)/);
 assert.match(source, /allowPlayerHpSpEdit/);
 assert.match(source, /data-resource-value-edit="hp"/);
 assert.match(source, /data-resource-value-edit="sp"/);
-assert.match(source, /async function setHudResourceValue\(actor, kind, rawValue\)/);
+assert.match(source, /async function setHudResourceValue\(actor, kind, rawValue, target = null\)/);
 assert.match(css, /\.dio-hud-resource-value-input \{/);
 assert.match(css, /pointer-events: auto;/);
 

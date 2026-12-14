@@ -29,6 +29,7 @@ export function createMainHudSubsystem(deps) {
     rollSelectedDeathSave, rollSelectedInitiative, rollSelectedSkill, rollSelectedTool, runHudUse, schedulePortraitSingleClick,
     selectMultiPortraitToken, selectedResource, selectedResourceItemIds, selectedUniqueActors, setActorExhaustionLevel,
     setCharacterIdentityTooltipVisible, setHudResourceValue, setMovementType, setSelectedStatus, setSelectedStatusWithDuration,
+    selectedTokenTargets,
     slotChooserType, slotContextAction, spellEntries, spellLevel, statAdjusterMarkup, stickyCanvasGroupEntries,
     syncEffectGeometry, syncMovementGeometry, syncPlayersActorButtonsGeometry, syncRollPopoverGeometry, toggleCandidate, toggleEquipmentItemState,
     togglePassiveEffectFromHud, togglePortraitSceneTokenSelection, uiState, undoLastMovement, updateActorLayout,
@@ -37,6 +38,7 @@ export function createMainHudSubsystem(deps) {
 
   const obscuredElements = new Map();
   const combatRounds = new Map();
+  const resourceInputContexts = new WeakMap();
   const nativeInterfaceDock = createNativeInterfaceDock({ coreUIScale, syncPlayersActorButtonsGeometry });
 
   function renderRightPanelsToggle() {
@@ -56,7 +58,7 @@ export function createMainHudSubsystem(deps) {
     const fullMultiMode = multiPortraitMode && !groupSoloMode;
     const hp = actor.system?.attributes?.hp ?? {};
     const hpValue = Number(hp.value ?? 0);
-    const hpMax = Number(hp.max ?? 0);
+    const hpMax = Number(hp.effectiveMax ?? hp.max ?? 0);
     const hpTemp = Math.max(0, Number(hp.temp ?? 0));
     const showTempHp = hpTemp > 0;
     const ac = Number(actor.system?.attributes?.ac?.value ?? actor.system?.attributes?.ac ?? 0);
@@ -1220,6 +1222,17 @@ export function createMainHudSubsystem(deps) {
         ${fullMultiMode ? "" : renderChooser(actor, layout)}
         ${fullMultiMode ? "" : renderEquipmentMenu(actor)}
       </div>`;
+    const resourceInputs = root.querySelectorAll?.(".dio-hud-resource-value-input[data-resource-value-edit]") ?? [];
+    if (resourceInputs.length) {
+      const resourceActor = uiState.actor;
+      const resourceTarget = selectedTokenTargets(resourceActor).find(target => target.actor === resourceActor);
+      for (const input of resourceInputs) {
+        if (resourceTarget) resourceInputContexts.set(input, {
+          target: resourceTarget,
+          document: input.dataset.resourceValueEdit === "sp" ? magicResource(resourceActor).document : resourceActor
+        });
+      }
+    }
     if (!existing) {
       document.body.append(root);
       activateRootListeners(root);
@@ -2478,9 +2491,12 @@ export function createMainHudSubsystem(deps) {
       const input = event.target.closest?.(".dio-hud-resource-value-input[data-resource-value-edit]");
       if (!(input instanceof HTMLInputElement)) return;
       event.stopPropagation();
-      const actor = uiState.actor;
-      if (!canEditHudResourceValues(actor)) return scheduleRender();
+      const context = resourceInputContexts.get(input);
+      const actor = context?.target?.actor;
       const kind = input.dataset.resourceValueEdit;
+      if (!actor || actor !== uiState.actor || !hudTargetCanExecute(context.target) ||
+          !canEditHudResourceValues(actor) ||
+          (kind === "sp" && magicResource(actor).document !== context.document)) return scheduleRender();
       const original = String(input.dataset.originalValue ?? "");
       const raw = String(input.value ?? "").trim();
       if (!raw.length || !Number.isFinite(Number(raw))) {
@@ -2489,7 +2505,7 @@ export function createMainHudSubsystem(deps) {
       }
       if (raw === original) return;
       try {
-        const updated = await setHudResourceValue(actor, kind, raw);
+        const updated = await setHudResourceValue(actor, kind, raw, context.target);
         if (!updated) input.value = original;
       } catch (error) {
         console.error(`${MODULE_ID} | Direct resource value update failed`, kind, error);

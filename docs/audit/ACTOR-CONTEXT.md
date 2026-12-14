@@ -45,3 +45,5 @@ actorSceneToken возвращает единственный подходящи
 3C: CI №11 66/66 PASS; live в 3F. 3D начат с локальной очереди и hand state (см. PROGRESS). Следующий шаг versatile/unarmed после CI.
 
 3D: CI №12 66/67 PASS; фикстуры hand-area-use исправлены. Native versatile grip и clone identity — см. PROGRESS/COMPATIBILITY; следующий CI, unarmed.
+
+3E начат: HP/temp/effectiveMax и captured resource write (см. PROGRESS/TESTING). Остаток: Activity counters, SP/slots, права/вдохновение/exhaustion/UI; unarmed blocker сохраняется.
