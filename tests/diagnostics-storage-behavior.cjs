@@ -3,10 +3,10 @@ async function exerciseStorage(createDiagnosticStorage, createDiagnosticsCore, c
   let checks=0;
   const eq=(x,y,label)=>{if(!Object.is(x,y))throw Error((label??"equal")+": "+JSON.stringify(x)+" != "+JSON.stringify(y));checks++};
   const ok=(v,label)=>{if(!v)throw Error(label??"expected truthy");checks++};
-  const disk=new Map(), directories=new Set(["worlds/world","reports"]), reservations=new Map();
-  let active="gm", root="", ids=0, uploads=0, deny=false, dropAck=false;
+  const disk=new Map(), directories=new Set(["modules/dio-combat-hud","modules/dio-combat-hud/reports","reports"]), reservations=new Map();
+  let active="gm", root="", ids=0, uploads=0, deny=false, dropAck=false, lastPacket;
   const services=new Map(), users=[{id:"gm",isGM:true,active:true},{id:"p",isGM:false,active:true}];
-  function fixture(userId) {
+  function fixture(userId, reload=false) {
     const user=users.find(u=>u.id===userId), callbacks=new Map(), timers=new Map();
     const core=createDiagnosticsCore({sessionId:"session-"+(++ids),clientId:"client-"+(++ids)});
     core.setIdentity({worldId:"world",userId,role:user.isGM?4:1,sceneId:"hiddenScene"});
@@ -16,6 +16,7 @@ async function exerciseStorage(createDiagnosticStorage, createDiagnosticsCore, c
     function error(msg){core.capture(msg,{context:{actorUuid:"Actor.secret"}});for(const fn of listeners)fn();}
     const peers=users.map(u=>({...u,async query(name,data){
       eq(name,"dio-combat-hud.diagnosticReport");
+      if(data.kind==="report")lastPacket=data.raw;
       const reply=await services.get(u.id).handle(data,{user});
       if(dropAck && data.kind==="report"){dropAck=false;throw Error("lost ACK");}
       return reply;
@@ -24,7 +25,7 @@ async function exerciseStorage(createDiagnosticStorage, createDiagnosticsCore, c
     const reserve=reservations.get(userId)??new Map();reservations.set(userId,reserve);
     const host={
       game:{user,users:peers,world:{id:"world"},ready:true,settings:{register(){},get(){return root},async set(_m,_k,v){root=v}}},
-      CONFIG:{queries:{}},crypto:{randomUUID:()=>"queue-"+(++ids)},
+      CONFIG:{queries:{}},crypto:{randomUUID:()=>"queue-"+(++ids)},performance:{getEntriesByType:()=>[{type:reload?"reload":"navigate"}]},
       Hooks:{on(n,fn){callbacks.set(n,fn);return n},once(n,fn){callbacks.set(n,fn);return n},off(n){callbacks.delete(n)}},
       sessionStorage:{getItem:k=>reserve.get(k),setItem:(k,v)=>reserve.set(k,v),removeItem:k=>reserve.delete(k)},
       setTimeout(fn){const id=++ids;timers.set(id,fn);return id},clearTimeout:id=>timers.delete(id),
@@ -48,21 +49,22 @@ async function exerciseStorage(createDiagnosticStorage, createDiagnosticsCore, c
   p.error("player failure");p.error("player failure");
   eq(p.timers.size,1,"burst is batched");
   await p.service.flush();eq(p.service.status().queue.pending,0);eq(uploads,1);
-  const raw=[...disk.values()][0], parsed=JSON.parse(raw);
-  eq(parsed.snapshot.errors[0].count,2);eq(parsed.scope.userId,"p");
-  eq("sceneId" in parsed.snapshot.identity,false);eq("actorUuid" in parsed.snapshot.errors[0].context,false);
+  const storedPath=[...disk.keys()][0], parsed=JSON.parse(disk.get(storedPath));
+  const raw=lastPacket;
+  eq(parsed.errors[0].count,2);eq(parsed.errors[0].userId,"p");
+  eq(disk.size,1);ok(storedPath.startsWith("modules/dio-combat-hud/reports/dio-report-world_"));
+  eq("sceneId" in parsed.errors[0],false);eq("actorUuid" in parsed.errors[0].context,false);
   eq((await gm.service.handle({kind:"report",raw},{user:users[0]})).status,"rejected");
   eq((await gm.service.handle({kind:"report",raw},{user:users[1]})).status,"ack");eq(uploads,1,"identical replay does not upload");
-  const conflict=JSON.parse(raw);conflict.snapshot.errors[0].count=3;
-  eq((await gm.service.handle({kind:"report",raw:JSON.stringify(conflict)},{user:users[1]})).status,"conflict");
-  eq(uploads,1);eq((await p.service.handle({kind:"flush"},{user:users[1]})).status,"rejected");
+  eq(disk.size,1);eq((await p.service.handle({kind:"flush"},{user:users[1]})).status,"rejected");
   p.error("player failure");dropAck=true;await p.service.flush();eq(p.service.status().queue.pending,1);eq(uploads,2);
-  p.callbacks.get("userConnected")();await p.service.flush();eq(p.service.status().queue.pending,0);eq(uploads,2);
+  p.callbacks.get("userConnected")();await p.service.flush();eq(p.service.status().queue.pending,0);eq(uploads,2);eq(disk.size,1);
   active=null;p.error("offline");await p.service.flush();eq(p.service.status().queue.pending,1);eq(p.service.status().status,"waiting-gm");ok(p.reserve.size);
   p.service.dispose();
   const restored=fixture("p");eq(restored.service.status().queue.pending,1);
   active="gm";restored.callbacks.get("userConnected")();await restored.service.flush();eq(restored.service.status().queue.pending,0);
   gm.error("gm failure");await gm.service.flush();
+  eq(disk.size,1,"all clients use one report");
   const all=await gm.service.collect({refreshPeers:true});
   eq(all.failures.length,0);eq(all.unavailable.length,0);
   eq(all.errors.find(r=>r.error.message==="player failure").count,3,"cumulative reports merged");
@@ -73,11 +75,28 @@ async function exerciseStorage(createDiagnosticStorage, createDiagnosticsCore, c
   let denied=false;try{await restored.service.saveDirectory("reports")}catch{denied=true}eq(denied,true);
   denied=false;try{await gm.service.saveDirectory("../secret")}catch{denied=true}eq(denied,true);
   await gm.service.saveDirectory("reports");gm.error("new folder");await gm.service.flush();
-  ok([...disk.keys()].some(k=>k.startsWith("reports/dio-diagnostics-world/")));
-  ok([...disk.keys()].some(k=>k.startsWith("worlds/world/")),"old reports retained");
+  ok([...disk.keys()].some(k=>k.startsWith("reports/dio-report-world_")));
+  ok(disk.has(storedPath),"old report retained");
   deny=true;restored.error("write failure");await restored.service.flush();eq(restored.service.status().queue.pending,1);
   deny=false;restored.callbacks.get("userConnected")();await restored.service.flush();eq(restored.service.status().queue.pending,0);
-  eq(gm.service.status().lastPath.startsWith("reports/dio-diagnostics-world/"),true);
+  eq(gm.service.status().lastPath.startsWith("reports/dio-report-world_"),true);
+  eq(disk.size,2,"only one report per chosen directory");
+  gm.service.dispose();
+  const reloadedGM=fixture("gm",true);reloadedGM.error("after GM reload");await reloadedGM.service.flush();
+  eq(disk.size,2,"same-tab GM reload reuses report");
+  ok((await reloadedGM.service.collect()).errors.some(r=>r.error.message==="new folder"));
+  const moved=(await reloadedGM.service.collect()).errors;
+  ok(moved.some(r=>r.error.message==="player failure"),"moving folder keeps current session records");
+  reloadedGM.service.dispose();
+  const nextGM=fixture("gm");nextGM.error("next session");await nextGM.service.flush();
+  eq(disk.size,3,"fresh navigation creates one new session file");
+  const nextReport=await nextGM.service.collect();
+  ok(nextReport.errors.some(r=>r.error.message==="next session"));eq(nextReport.errors.some(r=>r.error.message==="new folder"),false);
+  const nextPath=nextGM.service.status().lastPath, beforeBroken=disk.get(nextPath);
+  disk.set(nextPath,"malformed");nextGM.error("after corruption");await nextGM.service.flush();
+  eq(disk.get(nextPath),"malformed","invalid existing report not overwritten");eq(nextGM.service.status().queue.pending,1);
+  disk.set(nextPath,beforeBroken);nextGM.callbacks.get("userConnected")();await nextGM.service.flush();eq(nextGM.service.status().queue.pending,0);
+  nextGM.service.dispose();
   gm.service.dispose();restored.service.dispose();
   return checks;
 }
