@@ -14,10 +14,11 @@ const tokens=['a','b','c'].map((id,i)=>({id,actor:{id:'actor'+id},isVisible:true
  setTarget(value){const old=user.targets.has(this);if(value)user.targets.add(this);else user.targets.delete(this);
   if(old!==value)Hooks.callAll('targetToken',user,this,value);}}));
 const region={id:'r',documentName:'Region',flags:{dnd5e:{activity:'Activity.slow'}},parent:null};
-const canvas={scene:{id:'scene',regions:[region]},canvasCoordinatesFromClient:p=>p,
+const canvas={scene:{id:'scene',regions:[region],tokens:new Map()},canvasCoordinatesFromClient:p=>p,
  tokens:{controlled:[],placeables:tokens,get:id=>tokens.find(t=>t.id===id),activate(){},setTargets(ids){
   for(const token of tokens)token.setTarget(ids.has(token.id));}}};region.parent=canvas.scene;
-const state={app:null,root:null,context:null,cachedTargetIds:new Set(),manuallyDisabledTargetIds:new Set(),
+for(const token of tokens){Object.assign(token.document,{parent:canvas.scene,object:token});canvas.scene.tokens.set(token.id,token.document);}
+const state={app:null,scene:null,root:null,context:null,cachedTargetIds:new Set(),manuallyDisabledTargetIds:new Set(),
  suppressedTargetEvents:new Map(),cachedTargetPresentation:new Map(),history:[],targetHookId:null,tokenUpdateHookId:null,
  relationFilter:'all',includeUnconscious:true,wrapsCorners:true};
 const context=vm.createContext({console,Hooks,canvas,game:{user},performance:{now:()=>1},
@@ -73,6 +74,22 @@ context.targetingSubsystem.onUpdateRegion(region);context.targetingSubsystem.onU
 assert.deepEqual(ids(),['b']);
 context.clearHudTargetConfirmationTargets();flush();context.undoHudTargetConfirmationTarget();flush();
 assert.deepEqual(ids(),['b'],'Undo deliberately restores the last selection');
+// Privacy: a visible cached target that becomes hidden must not keep its
+// portrait, restore through Undo, or be acquired by a late native event.
+state.cachedTargetPresentation.set('b',{name:'secret'});
+tokens[1].isVisible=false;context.syncHudTargetSelectionFromCache({resumeNative:false});flush();
+assert.deepEqual(ids(),[]);assert.equal(state.cachedTargetIds.has('b'),false);
+assert.equal(state.cachedTargetPresentation.has('b'),false);
+assert.equal(state.manuallyDisabledTargetIds.has('b'),false);
+assert.equal(context.restoreHudTargetConfirmationSnapshot({cachedTargetIds:['b']}),true);flush();
+assert.deepEqual(ids(),[]);assert.equal(state.cachedTargetIds.has('b'),false);
+tokens[1].setTarget(true);flush();assert.deepEqual(ids(),[],'late invisible target is rejected');
+tokens[1].isVisible=true;tokens[1].setTarget(true);flush();assert.deepEqual(ids(),['b'],'explicit visible selection still works');
+const originalScene=canvas.scene;
+canvas.scene={id:'remote',tokens:new Map([['b',tokens[1].document]])};
+assert.equal(context.hudTargetTokenById('b'),null);
+assert.equal(context.beginHudTargetConfirmation(app),false,'same application must not migrate across scenes');
+canvas.scene=originalScene;
 // An old pointer completion cannot undo a later clear or act in a new phase.
 context.targetingSubsystem.onPointerDown(pointer(0,20,20,600));
 context.targetingSubsystem.onPointerUp(pointer(0,20,20,610));context.clearHudTargetConfirmationTargets();flush();

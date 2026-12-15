@@ -322,6 +322,7 @@ const playersActorButtonsState = {
 
 const hudTargetConfirmationState = {
   app: null,
+  scene: null,
   root: null,
   context: null,
   targetHookId: null,
@@ -2336,9 +2337,10 @@ const targetingSubsystem = createTargetingSubsystem({
         for (const id of Array.from(targetIds ?? [])) {
           const key = String(id ?? "");
           if (!key) continue;
-          hudTargetConfirmationState.cachedTargetIds.add(key);
           const token = hudTargetTokenById(key);
-          if (token) hudTargetContextPresentation(token);
+          if (!token) continue;
+          hudTargetConfirmationState.cachedTargetIds.add(key);
+          hudTargetContextPresentation(token);
         }
       }
       scheduleHudTargetConfirmationRender();
@@ -2830,8 +2832,15 @@ function hudTargetRangeSourceToken(activity = hudTargetConfirmationActivity(), s
 
 function hudTargetTokenById(id) {
   const wanted = String(id ?? "");
-  if (!wanted) return null;
-  return Array.from(canvas?.tokens?.placeables ?? []).find(token => hudTargetTokenId(token) === wanted) ?? null;
+  const scene = hudTargetConfirmationState.scene;
+  if (!wanted || !scene || scene !== canvas?.scene) return null;
+  const doc = scene.tokens?.get?.(wanted);
+  const token = doc?.object;
+  if (!doc || doc.parent !== scene || token?.document !== doc || token.destroyed) return null;
+  if (game.user?.isGM) return token;
+  if (doc.hidden) return null;
+  try { return token.isVisible === true ? token : null; }
+  catch (_error) { return null; }
 }
 
 function hudTargetCachedTokens() {
@@ -2840,6 +2849,8 @@ function hudTargetCachedTokens() {
     const token = hudTargetTokenById(id);
     if (!token?.document) {
       hudTargetConfirmationState.cachedTargetIds.delete(id);
+      hudTargetConfirmationState.manuallyDisabledTargetIds.delete(id);
+      hudTargetConfirmationState.cachedTargetPresentation.delete(id);
       continue;
     }
     tokens.push(token);
@@ -2899,6 +2910,13 @@ function setHudTargetState(token, targeted, { suppressCache = false } = {}) {
 
 function syncHudTargetSelectionFromCache({ resumeNative = true } = {}) {
   if (!hudTargetConfirmationState.app) return 0;
+  if (hudTargetConfirmationState.scene !== canvas?.scene) {
+    hudTargetCachedTokens();
+    return 0;
+  }
+  // Prune inaccessible cards even during grace-turn detachment; do not
+  // resume or write another workflow's native target pool.
+  const available = hudTargetCachedTokens();
   if (targetingSubsystem.active() && !targetingSubsystem.nativeTargetsAttached()) {
     if (!resumeNative) {
       scheduleHudTargetConfirmationRender();
@@ -2913,7 +2931,7 @@ function syncHudTargetSelectionFromCache({ resumeNative = true } = {}) {
   const activeIds = new Set(hudTargetSelectedTokens().map(hudTargetTokenId).filter(Boolean));
   let changed = 0;
 
-  for (const token of hudTargetCachedTokens()) {
+  for (const token of available) {
     const id = hudTargetTokenId(token);
     const shouldTarget = !hudTargetConfirmationState.manuallyDisabledTargetIds.has(id)
       && hudTargetPassesUiFilters(token, sourceToken);
@@ -2979,6 +2997,7 @@ function teardownHudTargetConfirmation(application = null) {
   tokenDistanceSubsystem.teardownTargetConfirmationOverlay();
   removeHudTargetConfirmationRoot();
   hudTargetConfirmationState.app = null;
+  hudTargetConfirmationState.scene = null;
   hudTargetConfirmationState.context = null;
   hudTargetConfirmationState.cachedTargetIds = new Set();
   hudTargetConfirmationState.cachedTargetPresentation = new Map();
@@ -3108,7 +3127,7 @@ function ensureHudTargetConfirmationRoot() {
 
 function hudTargetContextPresentation(token) {
   const id = hudTargetTokenId(token);
-  if (!id) return null;
+  if (!id || hudTargetTokenById(id) !== token) return null;
   const cached = hudTargetConfirmationState.cachedTargetPresentation.get(id);
   if (cached) return cached;
 
@@ -3239,7 +3258,7 @@ function setHudTargetConfirmationFlag(flag, active) {
 
 function toggleHudTargetConfirmationCachedTarget(id) {
   const key = String(id ?? "");
-  if (!key || !hudTargetConfirmationState.cachedTargetIds.has(key)) return false;
+  if (!key || !hudTargetConfirmationState.cachedTargetIds.has(key) || !hudTargetTokenById(key)) return false;
   pushHudTargetConfirmationHistory();
   const disabled = hudTargetConfirmationState.manuallyDisabledTargetIds.has(key);
   if (disabled) hudTargetConfirmationState.manuallyDisabledTargetIds.delete(key);
@@ -3325,9 +3344,11 @@ function beginHudTargetConfirmation(application, context = null) {
     uiState.hudUseSession.targetCleanupTimer = 0;
   }
   const isNewApplication = hudTargetConfirmationState.app !== application;
+  if (!isNewApplication && hudTargetConfirmationState.scene !== canvas?.scene) return false;
   if (hudTargetConfirmationState.app && isNewApplication) teardownHudTargetConfirmation();
   if (isNewApplication) areaPreviewTargeting.restoreConfirmedTargets(application?.data?.activity);
   hudTargetConfirmationState.app = application;
+  if (isNewApplication) hudTargetConfirmationState.scene = canvas?.scene ?? null;
   hudTargetConfirmationState.context = context ?? hudTargetConfirmationState.context;
   if (!hudTargetTimerHolds.has(application)) {
     const hold = combatCarousel.beginInteractionHold("targets", application?.data?.activity, application?.id ?? uiState.hudUseSession?.id);
@@ -3346,16 +3367,18 @@ function beginHudTargetConfirmation(application, context = null) {
     hudTargetConfirmationState.relationFilter = "all";
     hudTargetConfirmationState.includeUnconscious = true;
     hudTargetConfirmationState.wrapsCorners = true;
-    hudTargetConfirmationState.cachedTargetIds = new Set(hudTargetSelectedTokens().map(hudTargetTokenId).filter(Boolean));
+    const selected = hudTargetSelectedTokens().filter(token => hudTargetTokenById(hudTargetTokenId(token)) === token);
+    hudTargetConfirmationState.cachedTargetIds = new Set(selected.map(hudTargetTokenId).filter(Boolean));
     hudTargetConfirmationState.cachedTargetPresentation = new Map();
-    cacheHudTargetConfirmationPresentations(hudTargetSelectedTokens());
+    cacheHudTargetConfirmationPresentations(selected);
     hudTargetConfirmationState.manuallyDisabledTargetIds = new Set();
     hudTargetConfirmationState.suppressedTargetEvents.clear();
     hudTargetConfirmationState.history = [];
   }
   if (hudTargetConfirmationState.targetHookId === null) {
     hudTargetConfirmationState.targetHookId = Hooks.on("targetToken", (user, token, targeted) => {
-      if (user !== game.user || !hudTargetConfirmationState.app) return;
+      if (user !== game.user || !hudTargetConfirmationState.app
+        || hudTargetConfirmationState.scene !== canvas?.scene) return;
       // Foundry exposes one target pool per User. Once this targeting session
       // crosses into the next combatant's turn it becomes logically detached
       // from that pool, so self-target/start-of-turn workflows may use it
@@ -3377,6 +3400,15 @@ function beginHudTargetConfirmation(application, context = null) {
       // Midi may already have rejected a target in an earlier hook. Update
       // both owners from the actual pool, rather than an older event argument.
       targeted = game.user?.targets?.has(token) === true;
+      if (hudTargetTokenById(id) !== token) {
+        // Never cache an invisible, destroyed or replaced Token from a late
+        // native/Midi hook. Release only this actual target, not a same-ID one.
+        if (targeted) setHudTargetState(token, false, { suppressCache: true });
+        hudTargetCachedTokens();
+        scheduleHudTargetConfirmationRender();
+        scheduleHudTargetDistanceIndicatorRefresh();
+        return;
+      }
       targetingSubsystem.noteExplicitTargetState(token, targeted);
 
       pushHudTargetConfirmationHistory();
@@ -3398,7 +3430,8 @@ function beginHudTargetConfirmation(application, context = null) {
   }
   if (hudTargetConfirmationState.tokenUpdateHookId === null) {
     hudTargetConfirmationState.tokenUpdateHookId = Hooks.on("updateToken", (_document, changes) => {
-      if (!hudTargetConfirmationState.app || !changes) return;
+      if (!hudTargetConfirmationState.app || !changes
+        || _document?.parent !== hudTargetConfirmationState.scene || _document.parent !== canvas?.scene) return;
       const relevant = ["x", "y", "elevation", "width", "height", "hidden"].some(key => key in changes);
       if (relevant) {
         scheduleHudTargetRangeHighlightRefresh();
@@ -11029,6 +11062,11 @@ Hooks.on("deleteToken", token => {
   if (token?.parent?.id === canvas?.scene?.id) scheduleRender();
   areaPreviewTargeting.onTokensChanged(token);
   targetingSubsystem.onDeleteToken(token);
+  if (hudTargetConfirmationState.app && token?.parent === hudTargetConfirmationState.scene
+    && token.parent === canvas?.scene) {
+    hudTargetCachedTokens();
+    scheduleHudTargetConfirmationRender();
+  }
   infoCardsSubsystem.onTokenDeleted(token);
   tokenHighlightingSubsystem.onTokenDeleted(token);
   tokenDistanceSubsystem.onTokenDeleted(token);
@@ -11346,6 +11384,11 @@ for (const hookName of ["sightRefresh", "visibilityRefresh"]) {
     movementRulerSubsystem.onVisibilityRefresh();
     areaPreviewTargeting.onVisibilityChanged();
     targetingSubsystem.onVisibilityChanged();
+    if (hudTargetConfirmationState.app) {
+      const before = hudTargetConfirmationState.cachedTargetIds.size;
+      hudTargetCachedTokens();
+      if (before !== hudTargetConfirmationState.cachedTargetIds.size) syncHudTargetSelectionFromCache({ resumeNative: false });
+    }
     tokenDistanceSubsystem.onMeasurementChanged();
     combatCarousel.render();
     turnIndicatorSubsystem.refresh();
