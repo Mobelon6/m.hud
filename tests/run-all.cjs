@@ -28,6 +28,7 @@ const suites = [
   'inspiration-exhaustion-context.cjs',
   'd20-revision-pool.cjs',
   'd20-revision-native.cjs',
+  'd20-revision-candidates.cjs',
   'charge-edit-context.cjs',
   'effect-hud-permissions.cjs',
   'status-target-context.cjs',
