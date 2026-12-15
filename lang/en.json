@@ -1,6 +1,7 @@
 {
   "DIOHUD": {
     "ActivityRequests": {
+      "ChatPlaceholder": "GM request. Controls are available in the responsible GM's current session.",
       "Title": "GM requests",
       "Actor": "Actor",
       "Activity": "Activity",
