@@ -4340,8 +4340,8 @@ function formatMovementElevationNumber(value) {
 function movementLevelFloorElevation(tokenDocument) {
   const scene = tokenDocument?.parent ?? canvas?.scene ?? null;
   const levelId = String(tokenDocument?.level ?? "").trim();
-  let level = canvas?.level ?? null;
-  if (!level && levelId) level = scene?.levels?.get?.(levelId) ?? null;
+  let level = levelId ? scene?.levels?.get?.(levelId) ?? null : null;
+  if (!level && scene === canvas?.scene && (!levelId || canvas?.level?.id === levelId)) level = canvas?.level ?? null;
   level ??= scene?.initialLevel ?? null;
 
   // Foundry v14's Placeable HUD expresses elevation relative to the active
@@ -4392,14 +4392,33 @@ function currentMovementType(tokenDocument, entries) {
   return entries.reduce((best, entry) => Number(entry.value) > Number(best.value) ? entry : best, entries[0])?.type ?? null;
 }
 
+// Native movement cost is expressed in Scene units, while DnD5e speed uses
+// the Actor's movement units. Keep persisted cost unchanged and convert only
+// at the model boundary; DnD5e intentionally uses 5 ft = 1.5 m.
+function convertMovementUnits(value, fromUnit, toUnit) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
+  const from = String(fromUnit ?? "").trim(), to = String(toUnit ?? "").trim();
+  if (value === 0 || from === to) return value;
+  const units = CONFIG?.DND5E?.movementUnits ?? {};
+  const a = Number(units[from]?.conversion), b = Number(units[to]?.conversion);
+  if (!Number.isFinite(a) || a <= 0 || !Number.isFinite(b) || b <= 0) return null;
+  const converted = value * (a / b);
+  return Number.isFinite(converted) ? converted : null;
+}
+
 function movementControlModel(actor, token = uiState.token) {
   const entries = movementEntries(actor);
   if (!entries.length) return null;
   const tokenDocument = movementDocument(token);
   const selectedType = currentMovementType(tokenDocument, entries);
   const state = tokenDocument ? movementTurnState(tokenDocument, false) : null;
-  const values = movementDisplayValues(entries, selectedType, state?.spent ?? 0);
+  const actorUnit = entries[0].unit;
+  const sceneUnit = String(tokenDocument?.parent?.grid?.units ?? "").trim() || actorUnit;
+  const spent = convertMovementUnits(state?.spent ?? 0, sceneUnit, actorUnit);
+  if (spent === null) return null;
+  const values = movementDisplayValues(entries, selectedType, spent);
   if (!values) return null;
+  const sceneBudget = convertMovementUnits(values.selectedRemaining, actorUnit, sceneUnit);
   const selectedTotal = Math.max(0, Number(values.selected.value) || 0);
   const display = `${formatMovementNumber(values.selectedRemaining)} / ${formatMovementNumber(selectedTotal)} ${values.selected.unit}`;
   const relativeElevation = tokenDocument ? movementRelativeElevation(tokenDocument) : 0;
@@ -4414,6 +4433,7 @@ function movementControlModel(actor, token = uiState.token) {
     showElevation,
     elevationDisplay: showElevation ? `(${formatMovementElevationNumber(roundedRelativeElevation)})` : "",
     spent: values.spent,
+    sceneBudget,
     inTurn: Boolean(state),
     canUndo: Boolean(state?.history?.length && tokenDocument?.isOwner !== false)
   };
@@ -11034,11 +11054,12 @@ Hooks.on("updateActor", (actor, changes) => {
   // Token itself did not move. Recalculate only for the single currently
   // controlled Token that belongs to this Actor; the shared spent counter is
   // intentionally preserved.
-  const movementSpeedChanged = foundry.utils.hasProperty(changes ?? {}, "system.attributes.movement");
+  const movementSpeedChanged = foundry.utils.hasProperty(changes ?? {}, "system.attributes.movement")
+    || changedActorKeys.some(key => key === "system.attributes" || key === "system.attributes.movement" || key.startsWith("system.attributes.movement."));
   if (movementSpeedChanged) {
     const selectedId = movementRangeSelectedTokenId();
     const selectedToken = selectedId ? (canvas?.tokens?.controlled ?? []).find(token => String(token?.id ?? token?.document?.id ?? "") === selectedId) ?? null : null;
-    if (selectedToken && String(selectedToken.actor?.id ?? "") === String(actor.id ?? "")) {
+    if (selectedToken && sameHudActor(selectedToken.actor, actor)) {
       scheduleMovementRangeOverlayRefresh();
     }
     if (String(hudActorId ?? "") === String(actor.id ?? "")) rerenderCoreTokenHud();

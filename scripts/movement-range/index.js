@@ -125,8 +125,12 @@ export function createMovementRangeSubsystem(deps) {
       return;
     }
     const model = movementControlModel(token.actor, token);
-    const selected = model?.entries?.find(entry => entry.type === model.selectedType) ?? model?.selected;
-    const budget = Math.max(0, Number(selected?.remaining ?? (Number(model?.selected?.value ?? 0) - Number(model?.spent ?? 0))) || 0);
+    const budget = model?.sceneBudget;
+    if (!Number.isFinite(budget) || budget < 0) {
+      movementRangeOverlayState.cache = null;
+      movementRangeOverlayState.tokenId = null;
+      return;
+    }
     const blocked = movementRangeBlockingOffsets(token);
     // Vision clipping must always be redrawn. Reachability can be reused only
     // when visible blockers and the movement inputs still match. In particular,
@@ -226,7 +230,9 @@ export function createMovementRangeSubsystem(deps) {
     if (!a || !b) return false;
     const levelA = String(a.level ?? "").trim();
     const levelB = String(b.level ?? "").trim();
-    if (levelA && levelB) return levelA === levelB;
+    if (levelA && levelB && levelA !== levelB) return false;
+    // A Level can contain several elevations (for example a flying Token).
+    // Same Level alone does not establish that the Tokens share a plane.
     const elevationA = Number(a.elevation ?? 0);
     const elevationB = Number(b.elevation ?? 0);
     if (Number.isFinite(elevationA) && Number.isFinite(elevationB)) {
@@ -674,8 +680,8 @@ export function createMovementRangeSubsystem(deps) {
     if (!token || movementRangePending(token)) return;
     const model = movementControlModel(token.actor, token);
     if (!model) return;
-    const selected = model.entries.find(entry => entry.type === model.selectedType) ?? model.selected;
-    const budget = Math.max(0, Number(selected?.remaining ?? (Number(model.selected?.value ?? 0) - Number(model.spent ?? 0))) || 0);
+    const budget = model.sceneBudget;
+    if (!Number.isFinite(budget) || budget < 0) return;
     const blockedOffsets = movementRangeBlockingOffsets(token);
     const reached = movementRangeReachableCells(token, budget, model.selectedType, blockedOffsets);
     if (generation !== movementRangeOverlayState.generation) return;

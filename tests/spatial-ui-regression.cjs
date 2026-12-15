@@ -48,7 +48,9 @@ assert.match(ringFn, /const radius = Math\.max\(minimumRadius, crowdRadius\)/);
 // Visibility-sensitive overlays must use Foundry's semantic Token#isVisible,
 // never PIXI.visible, or Invisible/unseen tokens can leak through UI geometry.
 const blockerFn = range.match(/function movementRangeBlockingOffsets\(token\) \{[\s\S]*?\n  \}/)?.[0] ?? '';
-assert.match(blockerFn, /other\.isVisible === false/);
+assert.match(blockerFn, /!movementRangeVisibleToken\(other\)/);
+const visibleFn = range.match(/function movementRangeVisibleToken\(token\) \{[\s\S]*?\n  \}/)?.[0] ?? '';
+assert.match(visibleFn, /!token\.document\.hidden && token\.isVisible === true/);
 assert.doesNotMatch(blockerFn, /other\.visible === false/);
 assert.match(turns, /token\.isVisible\s*(?:===|!==)\s*false/);
 assert.doesNotMatch(turns, /token\.visible === false/);

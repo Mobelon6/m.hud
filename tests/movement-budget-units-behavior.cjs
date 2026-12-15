@@ -1,0 +1,38 @@
+'use strict';
+const fs=require('node:fs');
+const path=require('node:path');
+const assert=require('node:assert/strict');
+const main=fs.readFileSync(path.join(__dirname,'../scripts/main.js'),'utf8');
+const range=fs.readFileSync(path.join(__dirname,'../scripts/movement-range/index.js'),'utf8');
+function run(mainSource, rangeSource) {
+  const scene={grid:{units:'m'},levels:new Map([['a',{id:'a',elevation:{base:10}}],['b',{id:'b',elevation:{base:20}}]])};
+  const canvas={scene,grid:{distance:1.5},level:scene.levels.get('a')};
+  const CONFIG={DND5E:{movementUnits:{ft:{conversion:1},m:{conversion:10/3},mi:{conversion:5280}}}};
+  let state={spent:1.5,history:[]};
+  const token={document:{parent:scene,level:'b',elevation:22,isOwner:true}};
+  const env={CONFIG,canvas,uiState:{token},movementEntries:()=>[{type:'walk',value:30,unit:'ft'},{type:'fly',value:60,unit:'ft'}],movementDocument:t=>t.document,currentMovementType:()=> 'walk',movementTurnState:()=>state,formatMovementNumber:v=>String(v),formatMovementElevationNumber:v=>String(v)};
+  const f=new Function(...Object.keys(env),mainSource+'\nreturn {convertMovementUnits,movementControlModel,movementRelativeElevation};')(...Object.values(env));
+  const plane=new Function('canvas',rangeSource+'\nreturn movementRangeSamePlane;')(canvas);
+  let n=0;const eq=(a,b)=>{assert.deepEqual(a,b);n++;};
+  const near=(a,b)=>{assert.ok(Math.abs(a-b)<1e-8, a+' != '+b);n++;};
+  near(f.convertMovementUnits(30,'ft','m'),9);near(f.convertMovementUnits(1.5,'m','ft'),5);
+  eq(f.convertMovementUnits(5,'custom','custom'),5);
+  eq(f.convertMovementUnits(5,'ft','custom'),null);
+  eq(f.convertMovementUnits(0,'custom','ft'),0);
+  eq(f.convertMovementUnits(Infinity,'ft','ft'),null);
+  const model=f.movementControlModel({},token);
+  eq(model.entries.map(x=>x.remaining),[25,55]);near(model.sceneBudget,7.5);eq(model.display,'25 / 30 ft');
+  eq(f.movementRelativeElevation(token.document),2);
+  scene.grid.units='ft';state.spent=5;near(f.movementControlModel({},token).sceneBudget,25);
+  scene.grid.units='unknown';eq(f.movementControlModel({},token),null);
+  state.spent=0;eq(f.movementControlModel({},token).sceneBudget,null);
+  eq(plane({level:'a',elevation:0},{level:'b',elevation:0}),false);
+  eq(plane({level:'a',elevation:0},{level:'a',elevation:3}),false);
+  eq(plane({level:'a',elevation:0},{level:'a',elevation:0}),true);
+  eq(plane({elevation:0},{elevation:0.1}),true);
+  eq(plane({elevation:0},{elevation:3}),false);
+  return n;
+}
+const names=['convertMovementUnits','movementControlModel','movementDisplayValues','movementLevelFloorElevation','movementRelativeElevation'];
+const extract=(s,names,indent)=>names.map(name=>{const start=s.indexOf(indent+'function '+name+'(');assert.ok(start>=0,name);return s.slice(start,s.indexOf('\n'+indent+'}',start)+indent.length+2);}).join('\n');
+console.log('PASS movement units and plane model: '+run(extract(main,names,''),extract(range,['movementRangeSamePlane'],'  '))+' assertions');

@@ -198,7 +198,7 @@ function movement() {
   const q = scheduler(); let collisions = 0, visibility = 0, clipped = false, wall = false, budget = 10;
   const doc = (id, x) => ({ id, x, y: 0, elevation: 0, width: 1, height: 1, isOwner: true,
     getMovementOrigin: p => p, getOccupiedGridSpaceOffsets(p) { return [{ i: Math.floor((p?.y ?? this.y) / 100), j: Math.floor((p?.x ?? this.x) / 100) }]; } });
-  const token = { id: 'caster', actor: {}, document: doc('caster', 0), checkCollision() { collisions++; return wall; } };
+  const token = { id: 'caster', actor: {}, document: doc('caster', 0), isVisible: true, checkCollision() { collisions++; return wall; } };
   const blocker = { id: 'blocker', actor: {}, document: doc('blocker', 100), isVisible: true };
   let fill, hole = false;
   const graphics = { fills: [], clear() { this.fills = []; fill = null; },
@@ -211,7 +211,13 @@ function movement() {
     getTopLeftPoint: p => ({ x: p.j * 100, y: p.i * 100 }), getCenterPoint: p => ({ x: p.j * 100 + 50, y: p.i * 100 + 50 }),
     getVertices: p => [{ x: p.j * 100, y: p.i * 100 }, { x: p.j * 100 + 100, y: p.i * 100 }, { x: p.j * 100 + 100, y: p.i * 100 + 100 }, { x: p.j * 100, y: p.i * 100 + 100 }],
     getAdjacentOffsets: p => [-1, 0, 1].flatMap(i => [-1, 0, 1].filter(j => i || j).map(j => ({ i: p.i + i, j: p.j + j }))) };
-  const canvas = { ready: true, grid, scene: { grid }, tokens: { controlled: [token], placeables: [token, blocker] },
+  const scene = { id: 'scene', grid, tokens: new Map() };
+  for (const t of [token, blocker]) {
+    t.document.parent = scene;
+    t.document.object = t;
+    scene.tokens.set(t.document.id, t.document);
+  }
+  const canvas = { ready: true, grid, scene, tokens: { controlled: [token], placeables: [token, blocker] },
     dimensions: { uiScale: 1, sceneRect: { contains: () => true } },
     visibility: { tokenVision: true, testVisibility() { visibility++; return !clipped; } },
     interface: { grid: { clearHighlightLayer() { graphics.clear(); }, getHighlightLayer: () => graphics } } };
@@ -219,7 +225,7 @@ function movement() {
     CONFIG: { Token: { movement: { actions: { walk: {} } } } }, PIXI: { LINE_CAP: { ROUND: 1 }, LINE_JOIN: { ROUND: 1 } } }, {
     MODULE_ID: 'dio-combat-hud', moduleSetting: () => true, layoutSettings: () => ({ movementRangeCornerSmoothing: 0 }),
     normalizeHexColor: () => '#ffffff', clampNumber: (v, a, b, f) => v ?? f,
-    movementControlModel: () => ({ selectedType: 'walk', selected: { value: budget }, entries: [{ type: 'walk', remaining: budget }] }) });
+    movementControlModel: () => ({ selectedType: 'walk', sceneBudget: budget, selected: { value: budget }, entries: [{ type: 'walk', remaining: budget }] }) });
   const inside = (point, points) => {
     let result = false;
     for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
