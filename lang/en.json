@@ -652,7 +652,7 @@
       },
       "CalendarRealTimeSync": {
         "Name": "Synchronize calendar clock with real time",
-        "Hint": "When enabled, outside combat and while the game is unpaused, Foundry world time advances 1:1 with real time. Pausing stops automatic advancement. During an active combat, real time is not used: the D&D5e combat clock advances world time normally (1 round = 6 seconds). When disabled, world time changes only through normal Foundry actions such as manual time advancement and combat progression. Use only one automatic clock. Dio synchronization is suspended while Simple Calendar/its compatibility bridge clock is active or its status is unknown."
+        "Hint": "When enabled, the elected active GM advances Foundry world time 1:1 with real time outside active combat and while unpaused. During combat the system owns time progression (normally 1 round = 6 seconds). When disabled, Dio does not advance time automatically; Foundry, manual adjustments and other modules may still advance it. Use only one automatic clock. Dio suspends its clock while Simple Calendar/its compatibility bridge is running, paused or its status is unknown."
       },
       "DeleteInstantRegionsAfterDamage": {
         "Name": "Delete instant regions after damage roll",
@@ -660,7 +660,7 @@
       },
       "DeleteRegionsOnSpellExpiry": {
         "Name": "Delete regions when spell duration expires",
-        "Hint": "For every spell with a finite duration, creates a separate caster Active Effect “Maintenance: [name]”. Linked area UUIDs are stored on that effect and deleted when it expires or is deleted. Concentration spells use a separate maintenance effect in addition to the native concentration effect."
+        "Hint": "For activities with a supported finite duration that create areas, links the areas to the current native concentration or matching caster effect when identifiable. For a non-concentration use without a suitable controller, creates a fallback Maintenance effect; ambiguous controllers are not guessed. Linked areas are cleaned up when their controller ends. Disabling Dio cleanup does not remove existing native dependency links."
       },
       "Submenus": {
         "Save": "Save"
@@ -689,7 +689,7 @@
       },
       "EffectTimerMaxUnit": {
         "Name": "Maximum effect timer unit",
-        "Hint": "Sets the upper duration boundary registered for automatic countdown and expiry. The selected unit and all smaller units are processed; longer effects keep their configured duration but are not automatically counted down or expired. For example, Month includes seconds, rounds, minutes, hours, days, and months."
+        "Hint": "Sets the upper unit boundary for numeric Actor effect timers handled by Dio's registry reconciliation. The selected unit and all smaller units are included (rounds and turns share a rank). Longer numeric timers retain their configured duration but are excluded from this registration. Event-only effects and native Item enchantments retain their native lifecycle; other modules can manage expiry independently."
       },
       "TimedEffectShiftRightClick": {
         "Name": "Shift+RMB on an effect with duration",
