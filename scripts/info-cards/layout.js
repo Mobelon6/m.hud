@@ -412,3 +412,55 @@ export function layoutInfoCards(entries, { viewport, multiple = false, obstacles
   const placed = plans.flat();
   return [...placed, ...layoutReadableFallback(off, { viewport, multiple: true, obstacles, routes, reserved: placed })];
 }
+
+// Cache only geometry, never Token, Actor or DOM objects. A rigid camera
+// translation can reuse a composition without re-running the collision solver.
+export function snapshotInfoCardLayout(placements, { viewport, multiple, obstacles, routes }) {
+  if (!multiple || !placements.length || routes?.rects?.length || routes?.segments?.length) return null;
+  return { viewport: { ...viewport },
+    obstacles: obstacles.map(o => ({ id: o.id, rect: { ...o.rect } })),
+    placements: placements.map(p => ({ rect: { ...p.rect }, anchor: { ...p.anchor },
+      corner: p.corner, side: p.side, offscreen: p.offscreen,
+      item: { id: p.item.id, center: { ...p.item.center }, tokenRect: { ...p.item.tokenRect },
+        width: p.item.width, height: p.item.height, body: p.item.body ? { ...p.item.body } : null } })) };
+}
+
+export function reuseInfoCardLayout(snapshot, entries, { viewport, multiple, obstacles, routes }) {
+  if (!snapshot || !multiple || routes?.rects?.length || routes?.segments?.length
+    || snapshot.placements.length !== entries.length || snapshot.obstacles.length !== obstacles.length) return null;
+  const keys = ["left", "top", "right", "bottom"];
+  const same = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) < .001;
+  if (!keys.every(k => same(snapshot.viewport[k], viewport[k]))) return null;
+  const items = new Map(entries.map(e => [e.id, e]));
+  const first = snapshot.placements[0]?.item, current = items.get(first?.id);
+  if (!current) return null;
+  const dx = current.center.x - first.center.x, dy = current.center.y - first.center.y;
+  // Large pans can materially change the available map area. Re-plan normally.
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || Math.hypot(dx, dy) > 24) return null;
+  const shifted = (a, b) => keys.every(k => same(a[k] + (k === "left" || k === "right" ? dx : dy), b[k]));
+  const inside = r => r.left >= viewport.left && r.right <= viewport.right && r.top >= viewport.top && r.bottom <= viewport.bottom;
+  const intersects = r => r.right > viewport.left && r.left < viewport.right && r.bottom > viewport.top && r.top < viewport.bottom;
+  const oldObstacles = new Map(snapshot.obstacles.map(o => [o.id, o.rect]));
+  for (const o of obstacles) {
+    const old = oldObstacles.get(o.id);
+    // Edge transitions, including obstacles without cards, require a fresh solve.
+    if (!old || !shifted(old, o.rect) || inside(old) !== inside(o.rect)
+      || intersects(old) !== intersects(o.rect)) return null;
+  }
+  const result = [];
+  for (const p of snapshot.placements) {
+    const item = items.get(p.item.id);
+    if (!item || p.offscreen || !inside(p.item.tokenRect) || !inside(item.tokenRect)
+      || !same(item.width, p.item.width) || !same(item.height, p.item.height)
+      || !shifted(p.item.tokenRect, item.tokenRect)
+      || !same(item.center.x, p.item.center.x + dx) || !same(item.center.y, p.item.center.y + dy)) return null;
+    const body = item.body ?? null, oldBody = p.item.body;
+    if (Boolean(body) !== Boolean(oldBody) || body && !Object.keys(oldBody).every(k => same(body[k], oldBody[k]))) return null;
+    const c = candidate(item, p.rect.left + dx, p.rect.top + dy, viewport);
+    result.push({ ...c, item, side: p.side, offscreen: false });
+  }
+  const oldScore = compositionScore(snapshot.placements, snapshot.obstacles);
+  const nextScore = compositionScore(result, obstacles);
+  if (nextScore.some((v, i) => v > oldScore[i] + .001)) return null;
+  return result;
+}

@@ -1,4 +1,4 @@
-import { layoutInfoCards } from "./layout.js";
+import { layoutInfoCards, snapshotInfoCardLayout, reuseInfoCardLayout } from "./layout.js";
 
 // Token callout-card subsystem: hover/Alt cards, visibility policy, settings, and layout.
 // Token silhouette highlighting/native border suppression is owned by token-highlighting/.
@@ -65,6 +65,7 @@ export function createInfoCardsSubsystem(deps) {
     refreshFrame: 0,
     positionFrame: 0,
     pendingRefreshContent: false,
+    layoutSnapshot: null,
     viewportObserver: null
   };
 
@@ -683,7 +684,11 @@ export function createInfoCardsSubsystem(deps) {
     const obstacles = multiple ? (canvas.tokens?.placeables ?? [])
       .filter(customAltTokenHudTokenVisible).map(customAltTokenHudTokenObstacle).filter(Boolean) : [];
     const routes = multiple ? routeAvoidanceZones?.() ?? {} : {};
-    for (const placement of layoutInfoCards(entries, { viewport, multiple, obstacles, routes })) {
+    const options = { viewport, multiple, obstacles, routes };
+    const placements = reuseInfoCardLayout(customAltTokenHudState.layoutSnapshot, entries, options)
+      ?? layoutInfoCards(entries, { viewport, multiple, obstacles, routes });
+    customAltTokenHudState.layoutSnapshot = snapshotInfoCardLayout(placements, options);
+    for (const placement of placements) {
       const { item, rect, anchor, corner, offscreen } = placement;
       const entry = item.entry, size = entry.cardSize;
       // Only an unusually small viewport needs scaling; measure/collision geometry
@@ -729,6 +734,7 @@ export function createInfoCardsSubsystem(deps) {
     customAltTokenHudState.refreshFrame = 0;
     customAltTokenHudState.positionFrame = 0;
     customAltTokenHudState.pendingRefreshContent = false;
+    customAltTokenHudState.layoutSnapshot = null;
     for (const entry of customAltTokenHudState.entries.values()) customAltTokenHudDestroyEntry(entry);
     customAltTokenHudState.entries.clear();
     customAltTokenHudState.root?.remove?.();

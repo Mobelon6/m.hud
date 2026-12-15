@@ -34,5 +34,43 @@ function run(source, assert) {
   }
   return {checks,rows};
 }
-const result=run(fs.readFileSync(path.join(__dirname,'../scripts/info-cards/layout.js'),'utf8'),assert);
+function runPan(source, assert) {
+  const api=new Function(source.replace(/^export /gm,"")+'\nreturn {layoutInfoCards,compositionScore,snapshotInfoCardLayout,reuseInfoCardLayout};')();
+  const viewport={left:0,top:0,right:900,bottom:550};
+  const base=Array.from({length:24},(_,i)=>{const x=300+i%6*55,y=185+Math.floor(i/6)*55;
+    return {id:String(i),center:{x,y},width:136,height:55,tokenRect:{left:x-22.5,right:x+22.5,top:y-22.5,bottom:y+22.5}};});
+  const moved=(dx,dy)=>base.map(e=>({...e,center:{x:e.center.x+dx,y:e.center.y+dy},tokenRect:{left:e.tokenRect.left+dx,right:e.tokenRect.right+dx,top:e.tokenRect.top+dy,bottom:e.tokenRect.bottom+dy}}));
+  const options=entries=>({viewport,multiple:true,obstacles:entries.map(e=>({id:e.id,rect:e.tokenRect})),routes:{}});
+  let checks=0;const eq=(a,b)=>{assert.equal(a,b);checks++;};const ok=a=>eq(Boolean(a),true);
+  const initial=api.layoutInfoCards(base,options(base));
+  let prev=initial,snapshot=api.snapshotInfoCardLayout(prev,options(base));
+  const geometry=JSON.stringify(api.compositionScore(prev,options(base).obstacles));
+  for(let i=1;i<=4;i++){
+    const entries=moved(i*2,i), opts=options(entries), next=api.reuseInfoCardLayout(snapshot,entries,opts);
+    ok(next);eq(next.length,24);eq(JSON.stringify(api.compositionScore(next,opts.obstacles)),geometry);
+    for(const p of next){const old=prev.find(o=>o.item.id===p.item.id);
+      eq(p.rect.left-old.rect.left,2);eq(p.rect.top-old.rect.top,1);eq(p.item,entries.find(e=>e.id===p.item.id));}
+    prev=next;snapshot=api.snapshotInfoCardLayout(next,opts);
+  }
+  const entries=moved(8,4),opts=options(entries);
+  ok(api.reuseInfoCardLayout(snapshot,entries,opts));
+  eq(api.reuseInfoCardLayout(snapshot,entries,{...opts,multiple:false}),null);
+  eq(api.reuseInfoCardLayout(snapshot,entries,{...opts,viewport:{...viewport,right:899}}),null);
+  eq(api.reuseInfoCardLayout(snapshot,entries,{...opts,routes:{rects:[{left:10,top:10,right:20,bottom:20}]}}),null);
+  eq(api.reuseInfoCardLayout(snapshot,entries.slice(1),{...opts,obstacles:opts.obstacles.slice(1)}),null);
+  eq(api.reuseInfoCardLayout(snapshot,entries.map((e,i)=>i===0?{...e,width:e.width+1}:e),opts),null);
+  eq(api.reuseInfoCardLayout(snapshot,entries.map((e,i)=>i===0?{...e,body:{x:1}}:e),opts),null);
+  eq(api.reuseInfoCardLayout(snapshot,entries,{...opts,obstacles:opts.obstacles.map((o,i)=>i===0?{...o,rect:{...o.rect,left:o.rect.left+1}}:o)}),null);
+  const far=moved(100,0);eq(api.reuseInfoCardLayout(snapshot,far,options(far)),null);
+  const edge=moved(-290,0);eq(api.reuseInfoCardLayout(snapshot,edge,options(edge)),null);
+  eq(api.snapshotInfoCardLayout(initial,{...options(base),routes:{segments:[{}]}}),null);
+  eq(api.snapshotInfoCardLayout(initial,{...options(base),multiple:false}),null);
+  const foreign=entries.map(e=>({...e,entry:{actor:{secret:'private'}}}));
+  const current=api.reuseInfoCardLayout(snapshot,foreign,opts);
+  ok(current);ok(!JSON.stringify(api.snapshotInfoCardLayout(current,opts)).includes('private'));
+  return {checks,initial,stable:prev,base,viewport};
+}
+const source=fs.readFileSync(path.join(__dirname,'../scripts/info-cards/layout.js'),'utf8');
+const result=run(source,assert), pan=runPan(source,assert);
 console.log('PASS Info Card composition: '+result.checks+' assertions; '+JSON.stringify(result.rows));
+console.log('PASS Info Card pan stability: '+pan.checks+' assertions');
