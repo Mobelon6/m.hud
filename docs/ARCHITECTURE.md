@@ -61,3 +61,5 @@
 5B: scripts/roll-revision/candidates.js — local visible editable candidate and opaque stale-context guard; exact speaker/author, inspiration owner, provider verification required. No source of server authority or write transaction.
 
 5C: scripts/roll-revision/animation.js — isolated post-commit extra-die presentation, verified audience and no duplicate native update animation contract required; no roll creation or mutation. Late Midi reconciliation not implemented.
+
+5D: scripts/roll-revision/lifecycle.js — local orchestration uses injected existing exact Actor queue and candidate snapshot; roll-first verified receipt, one debit, conditional restore only proven not-applied, unknown blocks local actor/message revisions; no server transaction, production writers/UI remain unconnected.

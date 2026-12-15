@@ -31,6 +31,7 @@ const suites = [
   'd20-revision-candidates.cjs',
   'd20-revision-probe.cjs',
   'd20-revision-animation.cjs',
+  'd20-revision-lifecycle.cjs',
   'charge-edit-context.cjs',
   'effect-hud-permissions.cjs',
   'status-target-context.cjs',
