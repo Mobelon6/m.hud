@@ -82,6 +82,8 @@ const INSTANT_REGION_CLEANUP_SETTING = "deleteInstantRegionsAfterDamage";
 const TIMED_REGION_CLEANUP_SETTING = "deleteRegionsOnSpellExpiry";
 const SUBSYSTEM_SETTINGS_MIGRATION_SETTING = "subsystemSettingsV398Migrated";
 const pendingInstantAreaDocuments = new Map();
+let instantDamageRollOwners = new WeakMap();
+let instantAreaOwners = new WeakMap();
 const pendingHudWorkflowTargetCleanups = [];
 let hudTargetCycle = 0;
 const hudWorkflowTargetCycles = new WeakMap();
@@ -10146,25 +10148,86 @@ async function deleteAreaLifecycleDocuments(uuids, reason = "") {
   return deleted;
 }
 
-function queueInstantAreaDocuments(activity, documents) {
+// Identity is the actual usage card or Midi workflow, never the activity UUID alone.
+function queueInstantAreaDocuments(activity, usageConfig, results, documents) {
   const key = activityAreaLifecycleKey(activity);
-  const uuids = areaLifecycleDocumentUuids(documents);
-  if (!key || !uuids.length) return false;
-  const queue = pendingInstantAreaDocuments.get(key) ?? [];
-  queue.push({ uuids, createdAt: Date.now() });
-  pendingInstantAreaDocuments.set(key, queue.slice(-8));
+  const workflow = usageConfig?.workflow;
+  const message = results?.message;
+  const identity = workflow && typeof workflow === "object" ? workflow
+    : message?.id && game.messages?.get(message.id) === message ? message : null;
+  if (!key || !identity || !documents?.length) return false;
+  const previous = pendingInstantAreaDocuments.get(identity);
+  if (previous) return false;
+  const areas = [...new Set(documents)].filter(document =>
+    ["Region", "MeasuredTemplate"].includes(document?.documentName)
+    && globalThis.fromUuidSync?.(document.uuid, { strict: false }) === document);
+  if (!areas.length) return false;
+  const record = { identity, key, areas };
+  for (const document of areas) instantAreaOwners.set(document, record);
+  pendingInstantAreaDocuments.set(identity, record);
+  // Bounded client-local state. Eviction leaves the area intact, never guesses.
+  if (pendingInstantAreaDocuments.size > 256) {
+    pendingInstantAreaDocuments.delete(pendingInstantAreaDocuments.keys().next().value);
+  }
   return true;
 }
 
-async function cleanupLatestInstantAreaDocuments(activity) {
-  const key = activityAreaLifecycleKey(activity);
-  if (!key) return false;
-  const queue = pendingInstantAreaDocuments.get(key);
-  if (!queue?.length) return false;
-  const record = queue.pop();
-  if (!queue.length) pendingInstantAreaDocuments.delete(key);
-  await deleteAreaLifecycleDocuments(record?.uuids ?? [], "instant-damage-roll");
-  return true;
+function captureInstantDamageRolls(rolls, config, message) {
+  if (!moduleSetting(INSTANT_REGION_CLEANUP_SETTING, false) || !rolls?.length) return;
+  const data = message?.data;
+  const origins = new Set([
+    data?.["flags.dnd5e.originatingMessage"], data?.flags?.dnd5e?.originatingMessage,
+    data?.["system.origin"], data?.system?.origin,
+    config?.event?.target?.closest?.("[data-message-id]")?.dataset?.messageId
+  ].filter(id => typeof id === "string" && id));
+  if (origins.size !== 1) return;
+  const card = game.messages?.get([...origins][0]);
+  const record = pendingInstantAreaDocuments.get(card);
+  if (!record || record.key !== activityAreaLifecycleKey(config?.subject)) return;
+  for (const roll of rolls) if (roll && typeof roll === "object") instantDamageRollOwners.set(roll, record);
+}
+
+async function cleanupInstantAreaRecord(record, activity) {
+  if (!record || !moduleSetting(INSTANT_REGION_CLEANUP_SETTING, false)
+    || pendingInstantAreaDocuments.get(record.identity) !== record
+    || record.key !== activityAreaLifecycleKey(activity)) return false;
+  pendingInstantAreaDocuments.delete(record.identity); // claim before any await
+  let deleted = false;
+  for (const document of record.areas) {
+    if (!moduleSetting(INSTANT_REGION_CLEANUP_SETTING, false)) break;
+    if (instantAreaOwners.get(document) !== record
+      || globalThis.fromUuidSync?.(document.uuid, { strict: false }) !== document) continue;
+    try {
+      const allowed = typeof document.canUserModify === "function"
+        ? document.canUserModify(game.user, "delete") === true : document.isOwner === true;
+      if (!allowed) continue;
+      await document.delete({ dioCombatHudAreaCleanup: true, reason: "instant-damage-roll" });
+      deleted = true;
+    } catch (error) {
+      console.warn(`${MODULE_ID} | Failed to delete instant area`, document.uuid, error);
+    }
+  }
+  return deleted;
+}
+
+async function cleanupInstantDamageRolls(rolls, activity) {
+  if (!rolls?.length) return false;
+  const record = instantDamageRollOwners.get(rolls[0]);
+  if (!record || !rolls.every(roll => instantDamageRollOwners.get(roll) === record)) return false;
+  // A deleted/replaced usage card is no longer evidence for a new operation.
+  if (game.messages?.get(record.identity.id) !== record.identity) return false;
+  return cleanupInstantAreaRecord(record, activity);
+}
+
+async function cleanupInstantWorkflow(workflow) {
+  if (workflow?.aborted || !workflow?.damageRolls?.length) return false;
+  return cleanupInstantAreaRecord(pendingInstantAreaDocuments.get(workflow), workflow.activity);
+}
+
+function clearInstantAreaRecords() {
+  pendingInstantAreaDocuments.clear();
+  instantDamageRollOwners = new WeakMap();
+  instantAreaOwners = new WeakMap();
 }
 
 function regionMaintenanceFlagData(effect) {
@@ -10238,7 +10301,7 @@ const areaLifecycle = createAreaLifecycle({
 function handleActivityAreaLifecycle(activity, usageConfig, results) {
   const documents = activityAreaDocuments(results);
   if (documents.length && activityHasInstantDuration(activity)) {
-    if (moduleSetting(INSTANT_REGION_CLEANUP_SETTING, false)) queueInstantAreaDocuments(activity, documents);
+    if (moduleSetting(INSTANT_REGION_CLEANUP_SETTING, false)) queueInstantAreaDocuments(activity, usageConfig, results, documents);
     return;
   }
   areaLifecycle.postUse(activity, usageConfig, results);
@@ -10361,7 +10424,8 @@ function registerSettings() {
     scope: "world",
     config: false,
     type: Boolean,
-    default: false
+    default: false,
+    onChange: clearInstantAreaRecords
   });
   game.settings.register(MODULE_ID, TIMED_REGION_CLEANUP_SETTING, {
     name: "DIOHUD.Settings.DeleteRegionsOnSpellExpiry.Name",
@@ -11476,13 +11540,22 @@ Hooks.on("dnd5e.postUseActivity", (activity, usageConfig, results) => {
 });
 Hooks.on("dnd5e.endConcentration", (_actor, effect) => areaLifecycle.onEffect(effect));
 Hooks.on("midi-qol.postPreambleComplete", workflow => areaLifecycle.settled(workflow, { preamble: true }));
-Hooks.on("midi-qol.preAbort", workflow => areaLifecycle.abort(workflow));
-Hooks.on("midi-qol.preCleanup", workflow => { if (workflow?.aborted) areaLifecycle.abort(workflow); });
+Hooks.on("midi-qol.preAbort", workflow => {
+  pendingInstantAreaDocuments.delete(workflow);
+  areaLifecycle.abort(workflow);
+});
+Hooks.on("midi-qol.preCleanup", workflow => {
+  if (workflow?.aborted) {
+    pendingInstantAreaDocuments.delete(workflow);
+    areaLifecycle.abort(workflow);
+  }
+});
 Hooks.on("midi-qol.RollComplete", workflow => {
   areaLifecycle.settled(workflow);
   clearHudWorkflowTargets(workflow);
 });
 Hooks.on("midi-qol.postDamageRollComplete", workflow => {
+  void cleanupInstantWorkflow(workflow);
   // The chosen dice result is now committed. Release User targets only;
   // workflow.targets remains available for saves, damage and effects.
   clearHudWorkflowTargets(workflow);
@@ -11498,10 +11571,14 @@ Hooks.on("midi-qol.preAoETargetConfirmation", workflow => {
     queueHudWorkflowTargetCleanupForActivity(workflow?.activity, hudTargetSelectedTokens(), workflow);
   }
 });
-Hooks.on("dnd5e.rollDamage", (_rolls, data = {}) => {
-  if (!data?.subject) return;
-  void cleanupLatestInstantAreaDocuments(data.subject);
+Hooks.on("dnd5e.postDamageRollConfiguration", (rolls, config, _dialog, message) => {
+  captureInstantDamageRolls(rolls, config, message);
 });
+Hooks.on("dnd5e.rollDamage", (rolls, data = {}) => {
+  if (!data?.subject) return;
+  void cleanupInstantDamageRolls(rolls, data.subject);
+});
+Hooks.on("deleteChatMessage", message => pendingInstantAreaDocuments.delete(message));
 for (const hookName of ["createRegion", "updateRegion", "createMeasuredTemplate", "updateMeasuredTemplate"]) {
   Hooks.on(hookName, document => areaLifecycle.register(document));
 }

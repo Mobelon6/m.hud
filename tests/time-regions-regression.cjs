@@ -59,10 +59,12 @@ assert.strictEqual(ru.DIOHUD.Settings.DeleteRegionsOnSpellExpiry.Name, 'Удал
 // Instant areas are queued from postUseActivity and deleted by the post-damage hook for the same activity.
 assert.match(main, /function handleActivityAreaLifecycle\(activity, usageConfig, results\)/);
 assert.match(main, /activityHasInstantDuration\(activity\)/);
-assert.match(main, /queueInstantAreaDocuments\(activity, documents\)/);
+assert.match(main, /queueInstantAreaDocuments\(activity, usageConfig, results, documents\)/);
 assert.match(main, /Hooks\.on\("dnd5e\.postUseActivity", \(activity, usageConfig, results\) => \{[\s\S]*?handleActivityAreaLifecycle\(activity, usageConfig, results\)/);
-assert.match(main, /Hooks\.on\("dnd5e\.rollDamage", \(_rolls, data = \{\}\) =>/);
-assert.match(main, /cleanupLatestInstantAreaDocuments\(data\.subject\)/);
+assert.match(main, /Hooks\.on\("dnd5e\.rollDamage", \(rolls, data = \{\}\) =>/);
+assert.match(main, /cleanupInstantDamageRolls\(rolls, data\.subject\)/);
+assert.match(main, /Hooks\.on\("dnd5e\.postDamageRollConfiguration"/);
+assert.match(main, /cleanupInstantWorkflow\(workflow\)/);
 
 // A fallback is explicit and local; the independent lifecycle suite verifies
 // that existing native controllers and deferred concentration are preferred.

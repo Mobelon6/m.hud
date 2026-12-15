@@ -101,6 +101,7 @@ const suites = [
   'effects-regression.cjs',
   'area-controller-lifecycle.cjs',
   'time-regions-regression.cjs',
+  'instant-area-identity.cjs',
   'calendar-sync-behavior.cjs',
   'calendar-authority-behavior.cjs',
   'calendar-provider-behavior.cjs',
