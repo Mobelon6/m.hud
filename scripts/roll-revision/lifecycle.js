@@ -98,10 +98,12 @@ export function createRollRevisionLifecycle({candidates,revision,queueActor,read
     return outcome;
   }
   function inspire(actor){return run(candidates.latest(actor),{kind:"inspiration"},true,actor);}
-  function revise(messageId,command){
+  function reviseCaptured(handle,command){
     if(!command||!["mode","select"].includes(command.kind))return Promise.resolve(result("unsupported"));
-    const handle=candidates.select(messageId),ctx=handle&&candidates.recheck(handle);
-    return run(handle,Object.freeze({...command}),false,ctx?.actor);
+    const ctx=handle&&candidates.recheck(handle);
+    if(!ctx)return Promise.resolve(result("stale"));
+    return run(handle,Object.freeze({...command}),false,ctx.actor);
   }
-  return Object.freeze({inspire,revise});
+  function revise(messageId,command){return reviseCaptured(candidates.select(messageId),command);}
+  return Object.freeze({inspire,revise,reviseCaptured});
 }

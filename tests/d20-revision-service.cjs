@@ -1,0 +1,75 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+(async()=>{const dir=path.join(__dirname,'../scripts/roll-revision');const load=file=>'data:text/javascript;base64,'+Buffer.from(fs.readFileSync(path.join(dir,file),'utf8').replace(/from "\.\/(.*?)"/g,(_m,dep)=>'from "'+load(dep)+'"')).toString('base64');const api=await import(load('service.js'));
+const {createRollRevisionService:create}=api;
+const clone=x=>JSON.parse(JSON.stringify(x));
+class RollTerm{
+ static fromData(d){return new ({D20Die,NumericTerm,OperatorTerm,Die}[d.class])(d);}
+ constructor(d){Object.assign(this,clone(d));}
+ toJSON(){return clone({...this,class:this.constructor.name});}
+}
+class Die extends RollTerm{get total(){return this.results.filter(r=>r.active).reduce((s,r)=>s+r.result,0);}}
+class D20Die extends Die{}
+class NumericTerm extends RollTerm{get total(){return this.number;}}
+class OperatorTerm extends RollTerm{}
+class Roll{
+ static getFormula(terms){return terms.map(t=>t instanceof Die?t.number+"d"+t.faces+t.modifiers.join(""):t.operator??t.number).join(" ");}
+ static fromData(d){return new D20Roll(d);}
+}
+class D20Roll extends Roll{
+ constructor(d){super();this.terms=d.terms.map(t=>RollTerm.fromData(t));this.total=d.total;this.options=clone(d.options);this.formula=d.formula;}
+ toJSON(){return {class:"D20Roll",evaluated:true,formula:this.formula,total:this.total,terms:this.terms.map(t=>t.toJSON()),options:clone(this.options)};}
+ static async toMessage(rolls,data){const mode=rolls[0].options.advantageMode;
+ return {rolls:rolls.map(r=>r.toJSON()),flavor:data.flavor+(mode===1?" (Advantage)":mode===-1?" (Disadvantage)":"")};}
+}
+class Node{
+ constructor(tag){this.tagName=tag;this.children=[];this.parent=null;this.isConnected=true;}
+ append(...nodes){for(const node of nodes){node.parent=this;this.children.push(node);}}
+ remove(){this.isConnected=false;if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this);}
+ setAttribute(k,v){this[k]=v;}addEventListener(k,f){this[k]=f;}
+ get lastElementChild(){return this.children.at(-1);}
+ querySelector(s){return s===".message-content"?this.children[0]:null;}
+}
+let charge=3,draws=0,updates=0,sets=0,allowed=true,errors=0;
+const outcomes=[],user={id:"p",isGM:false};
+const actor={uuid:"Actor.a",testUserPermission:()=>allowed,async setFlag(ns,path,v){sets++;charge=v;return this;}};
+const original=new D20Roll({formula:"1d20 + 4",total:11,options:{configured:true,advantageMode:0},
+ terms:[{class:"D20Die",number:1,faces:20,results:[{result:7,active:true}],modifiers:[],options:{advantageMode:0}},
+ {class:"OperatorTerm",operator:"+"},{class:"NumericTerm",number:4}]});
+const message={id:"m",timestamp:1,type:"check",speakerActor:actor,isAuthor:true,isContentVisible:true,isRoll:true,
+ canUserModify:()=>true,rolls:[original],flavor:"Ability check",whisper:["p"],blind:false,modified:1,
+ toObject(){return {id:this.id,rolls:this.rolls.map(r=>r.toJSON()),flavor:this.flavor,whisper:this.whisper,blind:this.blind,_stats:{modifiedTime:this.modified}};},
+ async update(patch){updates++;this.rolls=patch.rolls.map(Roll.fromData);this.flavor=patch.flavor;this.modified++;return this;}};
+const messages=new Map([[message.id,message]]);
+let tail=Promise.resolve(),drawHook=null;
+const service=create({classes:{Roll,RollTerm,D20Roll,D20Die,NumericTerm,OperatorTerm,Die},currentUser:()=>user,
+ lookupMessage:id=>messages.get(id),listMessages:()=>messages.values(),systemVersion:()=>"6.0.5",
+ verifyContext:()=>allowed?"native-check":null,queueActor:(_a,fn)=>{const t=tail.then(fn);tail=t.catch(()=>{});return t;},
+ readCounter:()=>({property:"counters.i.value",value:charge,canSpend:allowed}),canWriteActor:()=>allowed,
+ drawDie:async()=>{draws++;if(drawHook)await drawHook();return {total:14,terms:[{number:1,faces:20,modifiers:[],results:[{result:14,active:true}]}]};},
+ localize:k=>k.split(".").at(-1),document:{createElement:t=>new Node(t)},onError:()=>errors++,onOutcome:s=>outcomes.push(s)});
+const root=new Node("li"),content=new Node("div");root.append(content);
+const click=b=>b.click({preventDefault(){},stopPropagation(){}});
+assert.equal(service.renderChat(message,root),true);
+assert.equal(content.children.length,1);assert.equal(content.children[0].children.length,3);
+assert.equal(service.renderChat(message,root),true);assert.equal(content.children.length,1);
+const stale=content.children[0].children[1];
+assert.equal((await service.inspire(actor)).state,"completed");assert.equal(charge,2);assert.equal(draws,1);assert.equal(sets,1);
+await click(stale);assert.equal(outcomes.at(-1),"stale");assert.equal(draws,1);assert.equal(updates,1);
+let row=content.children[0];assert.equal(row.children.length,5);assert.equal(row.children[4].textContent,"14");
+await click(row.children[4]);assert.equal(message.rolls[0].total,18);assert.equal(charge,2);assert.equal(draws,1);
+row=content.children[0];await click(row.children[2]);assert.equal(message.rolls[0].total,11);assert.equal(charge,2);
+assert.equal(content.children[0].children.length,3);
+assert.equal((await service.inspire(actor)).state,"completed");assert.equal(charge,1);assert.equal(draws,2);
+assert.equal(message.rolls[0].terms[0].results.length,3);assert.equal(message.whisper.join(","),"p");
+message.isContentVisible=false;assert.equal(service.renderChat(message,root),false);assert.equal(content.children.length,0);
+assert.equal((await service.inspire(actor)).state,"unavailable");assert.equal(charge,1);message.isContentVisible=true;
+allowed=false;assert.equal(service.renderChat(message,root),false);assert.equal((await service.inspire(actor)).state,"unavailable");allowed=true;
+let resolve;drawHook=()=>new Promise(r=>resolve=r);const pending=service.inspire(actor);for(let n=0;n<10&&!resolve;n++)await Promise.resolve();
+assert.equal(service.busy(),true);assert.equal(service.dispose(),false);resolve();assert.equal((await pending).state,"completed");assert.equal(charge,0);
+assert.equal(service.renderChat(message,root),true);assert.equal(service.dispose(),true);assert.equal(content.children.length,0);
+assert.equal(service.renderChat(message,root),false);assert.equal((await service.inspire(actor)).state,"unavailable");
+assert.equal(errors,0);
+
+console.log('PASS: complete revision composition and stale rendered controls');
+})().catch(error=>{console.error(error);process.exitCode=1;});

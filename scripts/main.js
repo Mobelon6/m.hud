@@ -7,6 +7,7 @@ import { createTokenHighlightingSubsystem } from "./token-highlighting/index.js"
 import { createTokenHudSubsystem } from "./token-hud/index.js";
 import { createMainHudSubsystem } from "./main-hud/index.js";
 import { createMainHudState } from "./main-hud/state.js";
+import { createRollRevisionService } from "./roll-revision/service.js";
 import { createCombatCarouselSubsystem } from "./combat-carousel/index.js";
 import { createTargetingSubsystem, TARGETING_DEFAULTS, TARGETING_SETTINGS } from "./targeting/index.js";
 import { createCalendarSync } from "./time/calendar-sync.js";
@@ -699,7 +700,61 @@ async function adjustCustomDnd5eInspiration(actor, delta) {
   return changeCustomDnd5eInspiration(actor, numeric);
 }
 
+let rollRevisionAcceptance = null;
+
+// Explicit, temporary acceptance entry. Never called by ready or init.
+// Only the designated owned Actor in a disposable, native-check test world.
+function installRollRevisionAcceptance(actor, { disposableWorld = false } = {}) {
+  const user = game.user;
+  const safe = () => disposableWorld === true && game.ready === true && game.user === user &&
+    Number(game.release?.generation) === 14 && game.system?.id === "dnd5e" &&
+    ["5.3.3", "6.0.5"].includes(game.system.version) &&
+    game.modules?.get?.(CUSTOM_DND5E_ID)?.active === true &&
+    [...game.modules.values()].every(m => !m.active || [MODULE_ID, CUSTOM_DND5E_ID].includes(m.id)) &&
+    !game.combats?.some(c => c.started) && resourceActorCanWrite(actor) && actor?.isOwner === true;
+  if (rollRevisionAcceptance || !safe() || !customDnd5eInspirationCounter(actor))
+    throw Error("Roll Revision acceptance requires a disposable world, designated owned Actor, and only HUD + Custom D&D5e");
+  const dice = foundry.dice, terms = dice.terms;
+  const service = createRollRevisionService({
+    classes: { Roll: dice.Roll, RollTerm: terms.RollTerm, D20Roll: CONFIG.Dice.D20Roll,
+      D20Die: CONFIG.Dice.D20Die, NumericTerm: terms.NumericTerm, OperatorTerm: terms.OperatorTerm, Die: terms.Die },
+    currentUser: () => game.user, lookupMessage: id => game.messages.get(id), listMessages: () => game.messages.values(),
+    systemVersion: () => game.system.version,
+    verifyContext: ctx => safe() && ctx.actor === actor && ["check", "skill", "tool"].includes(ctx.category) ? "acceptance-native-check" : null,
+    queueActor: queueActorLayoutOperation, canWriteActor: a => a === actor && safe(),
+    readCounter: a => a === actor && safe() ? customDnd5eInspirationCounter(a) : null,
+    drawDie: () => new dice.Roll("1d20").evaluate({ allowInteractive: false }),
+    localize, document,
+    onError: ({stage}) => console.warn(MODULE_ID + " | Roll Revision acceptance: " + stage),
+    onOutcome: state => {
+      if (state !== "completed") ui.notifications?.warn(localize("DIOHUD.RollRevision." +
+        (["uncertain", "blocked"].includes(state) ? "Uncertain" : "Unavailable")));
+    }
+  });
+  const hook = Hooks.on("renderChatMessageHTML", (message, html) => service.renderChat(message, html));
+  const entry = { actor, service };
+  rollRevisionAcceptance = entry;
+  return Object.freeze({ dispose() {
+    if (rollRevisionAcceptance !== entry || !service.dispose()) return false;
+    Hooks.off("renderChatMessageHTML", hook);
+    rollRevisionAcceptance = null;
+    scheduleRender();
+    return true;
+  } });
+}
+
 async function useCustomDnd5eInspiration(actor) {
+  if (rollRevisionAcceptance?.actor === actor) {
+    const service = rollRevisionAcceptance.service;
+    if (service.busy()) return false;
+    uiState.inspirationBusyActorId = actor.id;
+    scheduleRender();
+    try { return (await service.inspire(actor)).state === "completed"; }
+    finally {
+      if (uiState.inspirationBusyActorId === actor.id) uiState.inspirationBusyActorId = null;
+      scheduleRender();
+    }
+  }
   return changeCustomDnd5eInspiration(actor, -1, true);
 }
 
@@ -10621,6 +10676,7 @@ Hooks.once("init", () => {
   game.modules.get(MODULE_ID).api = {
     render: scheduleRender,
     close: removeHUD,
+    installRollRevisionAcceptance,
     get actor() { return uiState.actor; },
     get layout() { return uiState.actor ? actorLayout(uiState.actor) : null; },
     targeting: {

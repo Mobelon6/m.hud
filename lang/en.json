@@ -952,6 +952,15 @@
       }
     },
     "Close": "Close",
+    "RollRevision": {
+      "Label": "Revise roll",
+      "Normal": "Normal",
+      "Advantage": "Advantage",
+      "Disadvantage": "Disadvantage",
+      "ChooseDie": "Choose die",
+      "Unavailable": "Roll revision unavailable or outdated. No automatic retry.",
+      "Uncertain": "Roll revision needs reconciliation. Check the roll and Inspiration before continuing."
+    },
     "InspirationCounter": {
       "Tooltip": "Inspiration: {value}. Left click: spend 1; right click: adjust.",
       "Increase": "Add 1 Inspiration",
