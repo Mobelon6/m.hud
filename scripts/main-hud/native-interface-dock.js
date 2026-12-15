@@ -59,17 +59,21 @@ export function createNativeInterfaceDock({ coreUIScale = () => 1, syncPlayersAc
   }
 
   function queue() {
-    if (state.frame) return;
+    if (!state.root || state.frame || state.followFrame) return;
     state.frame = requestAnimationFrame(() => { state.frame = 0; layout(); });
   }
 
   function follow() {
+    if (!state.root) return;
     state.followUntil = performance.now() + 700;
     if (state.followFrame) return;
+    if (state.frame) cancelAnimationFrame(state.frame);
+    state.frame = 0;
     const tick = () => {
       state.followFrame = 0;
       layout();
       if (state.root?.isConnected && performance.now() < state.followUntil) state.followFrame = requestAnimationFrame(tick);
+      else state.followUntil = 0;
     };
     state.followFrame = requestAnimationFrame(tick);
   }
@@ -78,8 +82,11 @@ export function createNativeInterfaceDock({ coreUIScale = () => 1, syncPlayersAc
     state.root = root; state.players = players; state.hotbar = hotbar;
     if (typeof ResizeObserver === "function") {
       // Never write layout during ResizeObserver delivery; coalesce it into RAF.
-      state.observer = new ResizeObserver(queue);
-      for (const element of [root, players, hotbar]) if (element) state.observer.observe(element);
+      const observer = new ResizeObserver(() => {
+        if (state.observer === observer) queue();
+      });
+      state.observer = observer;
+      for (const element of [root, players, hotbar]) if (element) observer.observe(element);
     }
     players?.addEventListener("transitionrun", follow, true);
     players?.addEventListener("transitionend", queue, true);
@@ -159,11 +166,19 @@ export function createNativeInterfaceDock({ coreUIScale = () => 1, syncPlayersAc
 
   function restoreVisibility(element) {
     const original = state.styles.get(element)?.get("visibility");
-    if (original?.value) element.style.setProperty("visibility", original.value, original.priority);
+    const value = original?.value ?? "", priority = original?.priority ?? "";
+    if (element.style.getPropertyValue("visibility") === value
+      && element.style.getPropertyPriority("visibility") === priority) return;
+    if (value) element.style.setProperty("visibility", value, priority);
     else element.style.removeProperty("visibility");
   }
 
   function positionAt(element, wantedLeft, wantedBottom) {
+    // Reuse actual geometry when already aligned. No cached transform/scale
+    // assumption: an external layout change falls through to the same probe.
+    const current = element.getBoundingClientRect();
+    if (current.width && current.height && Math.abs(current.left - wantedLeft) < 0.001
+      && Math.abs(current.bottom - wantedBottom) < 0.001) return current;
     // Probe the actual coordinate mapping. A bounding-width/offsetWidth ratio
     // includes the element's own scale, which need not scale its left/bottom
     // offsets. This also works inside a transformed or CSS-zoomed Core parent.

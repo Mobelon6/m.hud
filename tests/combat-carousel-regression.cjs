@@ -269,7 +269,7 @@ assert.strictEqual(ru.DIOHUD.Settings.CombatCarousel.TurnNotificationPermissionL
 assert.match(carousel, /const TURN_TIMER_FLAG = "combatCarouselTurnTimer"/);
 assert.match(carousel, /function turnTimerEnabled\(settings\)/);
 assert.match(carousel, /if \(!current \|\| !combat\?\.started \|\| !turnTimerEnabled\(settings\)\) return ""/);
-assert.match(carousel, /if \(!combat\?\.started \|\| !settings\.enabled \|\| !turnTimerEnabled\(settings\)\) \{\s*stopTimerTicker\(\);\s*return;/);
+assert.match(carousel, /if \(!combat\?\.started \|\| !settings\.enabled \|\| !turnTimerEnabled\(settings\)\) \{\s*stopTimerTicker\(\);\s*syncTurnNotices\(combat, settings\);\s*return;/);
 assert.match(carousel, /function expireTurnTimer\(combat, settings, state\)[\s\S]*?const latest = carouselSettings\(\)[\s\S]*?!latest\.enabled \|\| !turnTimerEnabled\(latest\)/);
 assert.match(carousel, /function timerRemainingMs\(state/);
 assert.match(carousel, /game\.time\?\.serverTime/);

@@ -6,15 +6,23 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../scripts/main-hud/native-interface-dock.js'), 'utf8').replace('export function', 'function');
 
 function model({ width = 1920, height = 1080, scale = 1, ownScale = 1, parentScale = scale } = {}) {
-  let clock = 0, nextFrame = 0, pickerSyncs = 0, actions = 0;
+  let clock = 0, nextFrame = 0, pickerSyncs = 0, actions = 0, coordinateWrites = 0, visibilityWrites = 0;
   const frames = new Map(), observers = [];
   const viewport = { width, height, scale, parentScale, ownScale };
   class Style {
     constructor() { this.values = new Map(); }
     getPropertyValue(key) { return this.values.get(key)?.value ?? ''; }
     getPropertyPriority(key) { return this.values.get(key)?.priority ?? ''; }
-    setProperty(key, value, priority = '') { this.values.set(key, { value: String(value), priority }); }
-    removeProperty(key) { this.values.delete(key); }
+    setProperty(key, value, priority = '') {
+      if (key === 'left' || key === 'bottom') coordinateWrites++;
+      if (key === 'visibility') visibilityWrites++;
+      this.values.set(key, { value: String(value), priority });
+    }
+    removeProperty(key) {
+      if (key === 'left' || key === 'bottom') coordinateWrites++;
+      if (key === 'visibility') visibilityWrites++;
+      this.values.delete(key);
+    }
   }
   class Element {
     constructor(id, w = 0, h = 0) {
@@ -94,6 +102,7 @@ function model({ width = 1920, height = 1080, scale = 1, ownScale = 1, parentSca
   const update = () => context.api.update(root, root.panels.map(p => p.getBoundingClientRect()));
   return { api: context.api, viewport, root, panel, parent, ui, originals, observers, frames, snapshot, tick, update,
     get bar() { return bar; }, get players() { return players; }, get pickerSyncs() { return pickerSyncs; }, get actions() { return actions; },
+    get coordinateWrites() { return coordinateWrites; }, get visibilityWrites() { return visibilityWrites; },
     replaceHotbar() { bar.hotbar.remove(); bar = makeHotbar(); ui.hotbar.element = bar.hotbar; return bar; },
     replacePlayers() { players.remove(); players = new Element('players', 220, 96); parent.append(players); ui.players.element = players; return players; },
     replaceMacros() { const old = bar.macros; old.remove(); bar.macros = new Element('new-macro-list', 600, 48); bar.hotbar.append(bar.macros); return old; },
@@ -133,7 +142,10 @@ for (const config of [
   assert.ok(playersRect.right <= config.width, 'modeled block fits test viewport');
   m.bar.hotbar.dispatch('click');
   assert.equal(m.actions, 1, 'native delegated click listener remains attached');
+  const coordinates = m.coordinateWrites, visibility = m.visibilityWrites;
   for (let i = 0; i < 20; i++) geometry(m);
+  assert.equal(m.coordinateWrites, coordinates, 'already aligned native elements need no probe writes');
+  assert.equal(m.visibilityWrites, visibility, 'unchanged visibility does not mutate style');
   assert.equal(m.frames.size, 0, 'idle placement does not start a perpetual RAF loop');
   m.api.clear();
   for (const [element, original] of m.originals) assert.equal(m.snapshot(element), original, 'restore exact values and !important priorities');
@@ -144,7 +156,12 @@ for (const config of [
 {
   const m = model(); geometry(m);
   m.players.h = 320;
-  m.players.dispatch('transitionrun'); m.tick();
+  m.observers.at(-1).callback();
+  m.players.dispatch('transitionrun');
+  assert.equal(m.frames.size, 1, 'transition subsumes queued resize frame');
+  for (let i = 0; i < 100; i++) m.observers.at(-1).callback();
+  assert.equal(m.frames.size, 1, 'resize signals do not duplicate transition frames');
+  m.tick();
   near(m.players.getBoundingClientRect().bottom, m.panel.rect.bottom, 'expanded Players baseline');
   near(m.bar.hotbar.getBoundingClientRect().bottom, m.panel.rect.bottom, 'buttons remain at lower edge during expansion');
   m.players.h = 48; m.players.dispatch('transitionend'); m.tick(800);
@@ -172,11 +189,16 @@ for (const config of [
   near(m.players.getBoundingClientRect().left, m.bar.hotbar.getBoundingClientRect().right + 6, 'new Players placed');
   assert.equal(m.snapshot(oldHotbar), m.originals.get(oldHotbar), 'old root styles restored after replacement');
   assert.equal(m.snapshot(oldPlayers), m.originals.get(oldPlayers));
+  const stale = m.observers[0];
+  stale.callback();
+  assert.equal(m.frames.size, 0, 'disconnected observer cannot schedule on replacement root');
   m.root.connected = false;
   m.observers.at(-1).callback(); m.tick();
   assert.equal(m.bar.hotbar.style.getPropertyValue('position'), '', 'closing HUD restores native Hotbar layout');
   assert.equal(m.players.style.getPropertyValue('position'), '', 'closing HUD restores Players');
   assert.equal(m.frames.size, 0);
+  m.observers.at(-1).callback();
+  assert.equal(m.frames.size, 0, 'late observer delivery after clear is ignored');
 }
 
 {
