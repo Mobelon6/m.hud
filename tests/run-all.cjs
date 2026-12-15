@@ -56,6 +56,7 @@ const suites = [
   'turn-timer-lifecycle-behavior.cjs',
   'combat-carousel-death-save-behavior.cjs',
   'combat-carousel-resources-regression.cjs',
+  'combat-carousel-economy-behavior.cjs',
   'architecture-regression.cjs',
   'subsystem-boundaries-regression.cjs',
   'main-hud-regression.cjs',

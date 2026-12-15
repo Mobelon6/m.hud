@@ -1077,7 +1077,10 @@
         "Bonus": "Bonus action",
         "Reaction": "Reaction",
         "Available": "available",
-        "Spent": "spent"
+        "Spent": "spent",
+        "Spend": "Spend 1",
+        "Restore": "Restore 1",
+        "Capacity": "Maximum per turn"
       }
     },
     "AttackKind": {

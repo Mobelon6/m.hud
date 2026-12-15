@@ -17,7 +17,7 @@ assert.match(carousel, /const ACTION_ECONOMY_FLAG = "combatCarouselActionEconomy
 assert.match(carousel, /const ACTION_ECONOMY_SOCKET_TYPE = "dio-combat-carousel-action-economy-command";/);
 assert.match(carousel, /function actionEconomyKindForActivity\(activity\)[\s\S]*?raw === "action"[\s\S]*?raw === "bonus"[\s\S]*?raw === "reaction"/);
 assert.match(carousel, /combatant\.update\(\{ \[`flags\.\$\{moduleId\}\.\$\{ACTION_ECONOMY_FLAG\}`\]: next \}/);
-assert.match(carousel, /function resetCurrentActionEconomy\(combat\)[\s\S]*?actionEconomyDefault\(key\)/);
+assert.match(carousel, /function resetCurrentActionEconomy\(combat\)[\s\S]*?actionEconomyDefault\(key, state\)/);
 assert.match(carousel, /function onUpdateCombat\(combat, changes = \{\}\)[\s\S]*?\["round", "turn", "active", "scene", "started"\]/);
 assert.match(main, /combatCarousel\?\.onUpdateCombat\?\.\(combat, changes\)/);
 assert.match(main, /Hooks\.on\("dnd5e\.postUseActivity", \(activity, usageConfig, results\) => \{[\s\S]*?combatCarousel\?\.onActivityUsed\?\.\(activity, usageConfig, results\)[\s\S]*?handleActivityAreaLifecycle/);

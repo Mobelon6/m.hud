@@ -386,23 +386,42 @@ export function createCombatCarouselSubsystem({
     }
   }
 
-  function actionEconomyDefault(resetKey = "") {
-    return { action: false, bonus: false, reaction: false, resetKey: String(resetKey ?? "") };
+  const economyKinds = ["action", "bonus", "reaction"];
+
+  function economyCapacity(value) {
+    return Number.isSafeInteger(value) && value >= 1 ? value : 1;
+  }
+
+  function normalizeActionEconomy(state = {}) {
+    const next = { resetKey: String(state?.resetKey ?? ""), counts: {} };
+    for (const kind of economyKinds) {
+      const row = state?.counts?.[kind];
+      const max = economyCapacity(row?.max);
+      const used = Number.isSafeInteger(row?.used) && row.used >= 0
+        ? Math.min(max, row.used) : (state?.[kind] ? max : 0);
+      next.counts[kind] = { max, used };
+      // Preserve the existing boolean contract for old flags/readers.
+      next[kind] = used >= max;
+    }
+    return next;
+  }
+
+  function actionEconomyDefault(resetKey = "", previous = null) {
+    const state = normalizeActionEconomy(previous);
+    state.resetKey = String(resetKey ?? "");
+    for (const kind of economyKinds) {
+      state.counts[kind].used = 0;
+      state[kind] = false;
+    }
+    return state;
   }
 
   function rawActionEconomyState(combatant) {
     if (!combatant) return actionEconomyDefault();
     try {
       const state = combatant.getFlag?.(moduleId, ACTION_ECONOMY_FLAG)
-        ?? combatant.flags?.[moduleId]?.[ACTION_ECONOMY_FLAG]
-        ?? null;
-      if (!state || typeof state !== "object") return actionEconomyDefault();
-      return {
-        action: Boolean(state.action),
-        bonus: Boolean(state.bonus),
-        reaction: Boolean(state.reaction),
-        resetKey: String(state.resetKey ?? "")
-      };
+        ?? combatant.flags?.[moduleId]?.[ACTION_ECONOMY_FLAG] ?? null;
+      return normalizeActionEconomy(state);
     } catch (_error) {
       return actionEconomyDefault();
     }
@@ -411,12 +430,25 @@ export function createCombatCarouselSubsystem({
   function actionEconomyState(combatant, combat) {
     const state = rawActionEconomyState(combatant);
     const key = combatTurnKey(combat);
-    const current = Boolean(key && String(combat?.combatant?.id ?? "") === String(combatant?.id ?? ""));
-    // Turn reset is derived immediately on every client, so the carousel never
-    // shows stale spent resources while the active GM's Combatant flag update is
-    // still in flight. The GM persists the same state through onUpdateCombat().
-    if (current && state.resetKey !== key) return actionEconomyDefault(key);
+    const current = Boolean(key && combat.combatant === combatant);
+    if (current && state.resetKey !== key) return actionEconomyDefault(key, state);
     return state;
+  }
+
+  function changeActionEconomy(state, kind, operation, value) {
+    if (!economyKinds.includes(kind)) return null;
+    const next = normalizeActionEconomy(state);
+    const row = next.counts[kind];
+    if (operation === "spend") row.used = Math.min(row.max, row.used + 1);
+    else if (operation === "restore") row.used = Math.max(0, row.used - 1);
+    else if (operation === "capacity") {
+      if (!Number.isSafeInteger(value) || value < 1) return null;
+      row.max = value;
+      // Preserve units already spent, not the old available count.
+      row.used = Math.min(row.used, row.max);
+    } else return null;
+    next[kind] = row.used >= row.max;
+    return next;
   }
 
   function actionEconomyKindForActivity(activity) {
@@ -469,12 +501,7 @@ export function createCombatCarouselSubsystem({
 
   async function writeActionEconomyState(combatant, state) {
     if (!combatant || !game.user?.isActiveGM) return false;
-    const next = {
-      action: Boolean(state?.action),
-      bonus: Boolean(state?.bonus),
-      reaction: Boolean(state?.reaction),
-      resetKey: String(state?.resetKey ?? "")
-    };
+    const next = normalizeActionEconomy(state);
     await combatant.update({ [`flags.${moduleId}.${ACTION_ECONOMY_FLAG}`]: next }, { dioCombatHudActionEconomy: true });
     return true;
   }
@@ -493,13 +520,14 @@ export function createCombatCarouselSubsystem({
   async function resetCurrentActionEconomy(combat) {
     if (!game.user?.isActiveGM || !combat?.started || !combat?.combatant) return false;
     const combatant = combat.combatant;
+    const key = combatTurnKey(combat);
     return queueActionEconomyMutation(combatant, async () => {
-      const key = combatTurnKey(combat);
-      if (!key || String(combat?.combatant?.id ?? "") !== String(combatant.id ?? "")) return false;
+      if (!game.user?.isActiveGM || !carouselCombatIsLive(combat) || !key
+        || combatTurnKey(combat) !== key || combat.combatant !== combatant) return false;
       const state = rawActionEconomyState(combatant);
-      if (state.resetKey === key && !state.action && !state.bonus && !state.reaction) return false;
-      await writeActionEconomyState(combatant, actionEconomyDefault(key));
-      return true;
+      // Repeated hooks in the same turn must not restore spent resources.
+      if (state.resetKey === key) return false;
+      return writeActionEconomyState(combatant, actionEconomyDefault(key, state));
     });
   }
 
@@ -538,9 +566,9 @@ export function createCombatCarouselSubsystem({
       // concurrent turn transition cannot reorder the write behind the reset.
       if (isCurrent && message.observedTurnKey && String(message.observedTurnKey) !== String(currentKey)) return false;
       const base = actionEconomyState(combatant, combat);
+      if (message.observedResetKey != null && message.observedResetKey !== base.resetKey) return false;
       if (base[kind]) return true;
-      await writeActionEconomyState(combatant, { ...base, [kind]: true });
-      return true;
+      return writeActionEconomyState(combatant, changeActionEconomy(base, kind, "spend"));
     });
   }
 
@@ -556,14 +584,32 @@ export function createCombatCarouselSubsystem({
       actorId: actor.id,
       actorUuid: actor.uuid ?? null,
       kind,
+      observedResetKey: actionEconomyState(combatant, combat).resetKey,
       observedTurnKey: combatTurnKey(combat)
     };
-    if (game.user?.isActiveGM) void applyActionEconomyCommand(message);
+    if (game.user?.isActiveGM) void applyActionEconomyCommand(message).catch(error =>
+      console.error(`${moduleId} | Combat Carousel action-economy command failed`, error));
     else {
       try { game.socket?.emit?.(`module.${moduleId}`, message); }
       catch (error) { console.error(`${moduleId} | Combat Carousel action-economy socket emit failed`, error); }
     }
     return true;
+  }
+
+  async function editActionEconomy(combat, combatant, key, kind, operation, value) {
+    // Experimental manual controls are local to the active GM. Do not extend
+    // the existing unauthenticated automatic-spend socket protocol.
+    if (!game.user?.isActiveGM || !combat?.started || !key || !combatant) return false;
+    return queueActionEconomyMutation(combatant, async () => {
+      if (!game.user?.isActiveGM || !carouselCombatIsLive(combat) || currentCombatForCanvas() !== combat
+        || combatTurnKey(combat) !== key || combatantById(combat, combatant.id) !== combatant) return false;
+      const base = actionEconomyState(combatant, combat);
+      const next = changeActionEconomy(base, kind, operation, value);
+      if (!next) return false;
+      const before = base.counts[kind], after = next.counts[kind];
+      if (before.max === after.max && before.used === after.used) return false;
+      return writeActionEconomyState(combatant, next);
+    });
   }
 
   function onActivityUsed(activity) {
@@ -1687,9 +1733,12 @@ export function createCombatCarouselSubsystem({
     const availableLabel = localize("DIOHUD.CombatCarousel.ActionEconomy.Available");
     const spentLabel = localize("DIOHUD.CombatCarousel.ActionEconomy.Spent");
     const icons = specs.map(spec => {
-      const spent = Boolean(state[spec.kind]);
-      const title = `${spec.label}: ${spent ? spentLabel : availableLabel}`;
-      return `<span class="dio-combat-carousel-economy-icon is-${escapeHTML(spec.kind)}${spent ? " is-spent" : " is-available"}" title="${escapeHTML(title)}" aria-label="${escapeHTML(title)}">${economyDieSvg(spec.kind)}</span>`;
+      const { max, used } = state.counts[spec.kind];
+      const spent = used >= max;
+      const remaining = max - used;
+      const title = max > 1 ? `${spec.label}: ${remaining}/${max}` : `${spec.label}: ${spent ? spentLabel : availableLabel}`;
+      const count = max > 1 ? `<b class="dio-combat-carousel-economy-count" aria-hidden="true">${escapeHTML(remaining > 99 ? "99+" : remaining)}</b>` : "";
+      return `<span class="dio-combat-carousel-economy-icon is-${escapeHTML(spec.kind)}${spent ? " is-spent" : " is-available"}" title="${escapeHTML(title)}" aria-label="${escapeHTML(title)}">${economyDieSvg(spec.kind)}${count}</span>`;
     }).join("");
     return `<span class="dio-combat-carousel-action-economy">${icons}</span>`;
   }
@@ -1729,6 +1778,25 @@ export function createCombatCarouselSubsystem({
     return `${actions}${resistances}`;
   }
 
+  function actionEconomyEditorMarkup(combatant, combat) {
+    const state = actionEconomyState(combatant, combat);
+    const prefix = "DIOHUD.CombatCarousel.ActionEconomy.";
+    return `<div class="dio-combat-carousel-economy-editor">${economyKinds.map(kind => {
+      const label = localize(prefix + ({ action: "Action", bonus: "Bonus", reaction: "Reaction" }[kind]));
+      const { max, used } = state.counts[kind];
+      const spend = escapeHTML(`${label}: ${localize(prefix + "Spend")}`);
+      const restore = escapeHTML(`${label}: ${localize(prefix + "Restore")}`);
+      const capacity = escapeHTML(`${label}: ${localize(prefix + "Capacity")}`);
+      return `<div class="dio-combat-carousel-economy-editor-row">
+        <span class="dio-combat-carousel-economy-editor-label" title="${escapeHTML(label)}">${escapeHTML(label)}</span>
+        <button type="button" data-economy-kind="${kind}" data-economy-operation="spend" title="${spend}" aria-label="${spend}" ${used >= max ? "disabled" : ""}>−</button>
+        <span class="dio-combat-carousel-economy-editor-remaining">${max - used}/${max}</span>
+        <button type="button" data-economy-kind="${kind}" data-economy-operation="restore" title="${restore}" aria-label="${restore}" ${used <= 0 ? "disabled" : ""}>+</button>
+        <input type="number" min="1" step="1" value="${max}" data-economy-kind="${kind}" data-economy-capacity title="${capacity}" aria-label="${capacity}">
+      </div>`;
+    }).join("")}</div>`;
+  }
+
   function closeContextMenu(root = document.getElementById(ROOT_ID)) {
     root?.querySelector?.(".dio-combat-carousel-context-menu")?.remove?.();
   }
@@ -1742,8 +1810,11 @@ export function createCombatCarouselSubsystem({
     const menu = document.createElement("div");
     menu.className = "dio-combat-carousel-context-menu";
     menu.dataset.combatantId = String(combatant.id ?? "");
+    menu.dataset.turnKey = combatTurnKey(combat);
+    const economy = game.user?.isActiveGM && combat.started
+      ? actionEconomyEditorMarkup(combatant, combat) : "";
     menu.innerHTML = `${game.user?.isGM ? `<button type="button" data-carousel-action="remove-combatant" data-combatant-id="${escapeHTML(combatant.id)}"><i class="fa-solid fa-user-xmark" aria-hidden="true"></i><span>${escapeHTML(localize("DIOHUD.CombatCarousel.RemoveFromCombat"))}</span></button>` : ""}
-      ${canReroll ? `<button type="button" data-carousel-action="reroll-initiative" data-combatant-id="${escapeHTML(combatant.id)}"><i class="fa-solid fa-dice-d20" aria-hidden="true"></i><span>${escapeHTML(localize("DIOHUD.CombatCarousel.RerollInitiative"))}</span></button>` : ""}`;
+      ${canReroll ? `<button type="button" data-carousel-action="reroll-initiative" data-combatant-id="${escapeHTML(combatant.id)}"><i class="fa-solid fa-dice-d20" aria-hidden="true"></i><span>${escapeHTML(localize("DIOHUD.CombatCarousel.RerollInitiative"))}</span></button>` : ""}${economy}`;
     root.append(menu);
     const rootRect = root.getBoundingClientRect();
     const portraitRect = card.querySelector(".dio-combat-carousel-portrait-stage")?.getBoundingClientRect?.() ?? card.getBoundingClientRect();
@@ -1895,6 +1966,7 @@ export function createCombatCarouselSubsystem({
     if (turnChanged) {
       lastTurnKey = turnKey;
       centerPending = true;
+      closeContextMenu();
       closeTurnTimerEditor();
     }
     if (!suppressTurnCamera && turnChanged && combat?.started && settings.enabled && settings.skipDefeated
@@ -2439,7 +2511,41 @@ export function createCombatCarouselSubsystem({
     const scrollbar = root.querySelector(".dio-combat-carousel-scrollbar");
     const thumb = scrollbar?.querySelector(".dio-combat-carousel-scrollbar-thumb");
 
+    const editEconomy = async (control, operation, value) => {
+      const menu = control.closest(".dio-combat-carousel-context-menu");
+      if (!menu || document.getElementById(ROOT_ID) !== root || !game.user?.isActiveGM) return;
+      const combatant = combatantById(combat, menu.dataset.combatantId);
+      const key = menu.dataset.turnKey;
+      try {
+        await editActionEconomy(combat, combatant, key, control.dataset.economyKind, operation, value);
+      } catch (error) {
+        console.error(`${moduleId} | Combat Carousel manual economy edit failed`, error);
+      } finally {
+        if (menu.isConnected && combatTurnKey(combat) === key && game.user?.isActiveGM
+          && combatantById(combat, menu.dataset.combatantId) === combatant) {
+          const editor = menu.querySelector(".dio-combat-carousel-economy-editor");
+          if (editor) editor.outerHTML = actionEconomyEditorMarkup(combatant, combat);
+        } else menu.remove();
+      }
+    };
+    root.addEventListener("change", event => {
+      const control = event.target.closest?.("[data-economy-capacity]");
+      if (!control) return;
+      event.stopPropagation();
+      void editEconomy(control, "capacity", control.valueAsNumber);
+    });
     root.addEventListener("click", event => {
+      const economyControl = event.target.closest?.("[data-economy-operation]");
+      if (economyControl) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!economyControl.disabled) void editEconomy(economyControl, economyControl.dataset.economyOperation);
+        return;
+      }
+      if (event.target.closest?.("[data-economy-capacity]")) {
+        event.stopPropagation();
+        return;
+      }
       const turnTimer = event.target.closest?.("[data-turn-timer]");
       if (turnTimer) {
         event.preventDefault();

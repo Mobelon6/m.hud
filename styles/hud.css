@@ -6544,3 +6544,44 @@
 #dio-combat-carousel-root .dio-combat-carousel-card.is-remote-scene .dio-combat-carousel-portrait img {
   opacity: .48;
 }
+
+/* Experimental economy: preserve the original three icon slots. */
+#dio-combat-carousel-root .dio-combat-carousel-economy-icon { position: relative; }
+#dio-combat-carousel-root .dio-combat-carousel-economy-count {
+  position: absolute;
+  right: -2px;
+  bottom: -3px;
+  font-size: calc(var(--dio-combat-carousel-economy-size, 16px) * .63);
+  line-height: 1;
+  color: #fff3d4;
+  text-shadow: 0 1px 2px #000, 1px 0 2px #000, -1px 0 2px #000;
+  pointer-events: none;
+}
+#dio-combat-carousel-root .dio-combat-carousel-economy-editor {
+  display: grid;
+  gap: 3px;
+  border-top: 1px solid rgba(243,234,216,.25);
+  padding-top: 4px;
+}
+#dio-combat-carousel-root .dio-combat-carousel-economy-editor-row {
+  display: grid;
+  grid-template-columns: minmax(84px, 1fr) 24px minmax(32px, auto) 24px 48px;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+}
+#dio-combat-carousel-root .dio-combat-carousel-economy-editor-row button {
+  justify-content: center;
+  padding: 0;
+  min-height: 22px;
+}
+#dio-combat-carousel-root .dio-combat-carousel-economy-editor-row button:disabled { opacity: .35; }
+#dio-combat-carousel-root .dio-combat-carousel-economy-editor-row input {
+  width: 48px;
+  min-width: 0;
+  height: 22px;
+  margin: 0;
+  font-size: 11px;
+  text-align: center;
+}
+#dio-combat-carousel-root .dio-combat-carousel-economy-editor-remaining { text-align: center; }
