@@ -15,6 +15,7 @@ function block(start, end) {
 
 const calls = [];
 const hooks = new Map();
+const actors = new Map();
 const game = {
   time: { worldTime: 1000 }, combat: null, user: { id: 'owner' },
   i18n: { localize: key => key === 'DIOHUD.Cast.Prefix' ? 'Каст' : key },
@@ -43,13 +44,14 @@ const context = vm.createContext({
   scheduleHudUseTargetCleanup: () => {},
   isHudUseSessionActive: () => false,
   refreshNativeEffectDuration: effect => effect.duration,
-  effectDurationExpired: effect => effect.duration.remaining <= 0,
-  effectDurationSourceConfig: effect => ({ value: effect.duration.value, unit: effect.duration.units }),
+  effectDurationExpired: effect => effect.duration.expired === true || (effect.duration.expiry == null && Number.isFinite(effect.duration.remaining) && effect.duration.remaining <= 0),
+  effectDurationSourceConfig: effect => ({ value: effect.duration.value, unit: effect.duration.units, expiry: effect.duration.expiry }),
   effectActor: effect => effect.parent,
   actorItemById: (actor, id) => actor?.items.get(id),
   getActivity: (item, id) => item?.system.activities.get(id),
   releasingTimedCastActivities: new Set(),
-  completingTimedCastEffects: new Set(),
+  completingTimedCastEffects: new WeakSet(),
+  fromUuidSync: uuid => [...actors.values()].flatMap(a => [...a.effects.values()]).find(e => e.uuid === uuid),
   startingTimedCasts: new Map(),
   timedCastStartChoices: new Map(),
   beginHudSpellPlacementRange: () => {},
@@ -95,6 +97,7 @@ context.cast.installDioActivityTargetBridge();
 
 function buildActivity(id, ownActivation, itemActivation) {
   const actor = { uuid: `Actor.${id}`, id, isOwner: true, items: new Map(), effects: new Map(), spellPoints: 20 };
+  actors.set(actor.uuid,actor);
   const effect = {
     id: `effect-${id}`, uuid: `${actor.uuid}.ActiveEffect.effect-${id}`,
     parent: actor, flags: {}, statuses: new Set(['concentrating']), duration: { value: 0, remaining: 0 },
@@ -145,6 +148,8 @@ function buildActivity(id, ownActivation, itemActivation) {
   assert.equal(await context.cast.completeTimedCastEffect(first.effect, 'owner'), false, 'early deletion cancels');
   assert.equal(calls.filter(call => call[0] === 'use' && call[1] === 'minute').length, 0);
   first.effect.duration.remaining = 0;
+  assert.equal(await context.cast.completeTimedCastEffect(first.effect, 'owner'), false, 'no release while old concentration remains');
+  first.actor.effects.delete(first.effect.id);
   assert.equal(await context.cast.completeTimedCastEffect(first.effect, 'other'), false, 'other clients cannot duplicate completion');
   assert.equal(await context.cast.completeTimedCastEffect(first.effect, 'owner'), true, 'expired concentration invokes original Activity');
   assert.equal(first.actor.spellPoints, 14, 'resource cannot be spent again on release');
@@ -179,11 +184,13 @@ function buildActivity(id, ownActivation, itemActivation) {
   assert.equal(inherited.actor.spellPoints, 14);
   inherited.effect.disabled = true;
   inherited.effect.duration.remaining = 0;
+  inherited.actor.effects.delete(inherited.effect.id);
   assert.equal(await context.cast.completeTimedCastEffect(inherited.effect, 'owner'), false, 'disabled concentration cancels');
 
   const withoutDerivedDuration = buildActivity('fallback', { type: 'day', value: 1 }, {});
   await withoutDerivedDuration.activity.use();
   withoutDerivedDuration.effect.duration.remaining = Number.NaN;
+  withoutDerivedDuration.actor.effects.delete(withoutDerivedDuration.effect.id);
   game.time.worldTime += 86400;
   assert.equal(await context.cast.completeTimedCastEffect(withoutDerivedDuration.effect, 'owner'), true,
     'stored native timer completes even when a deleted document has no derived remaining value');
@@ -194,6 +201,7 @@ function buildActivity(id, ownActivation, itemActivation) {
   game.users = new Map([['owner', { id: 'owner', active: true }], ['gm', { id: 'gm', active: true, isGM: true }]]);
   await delegated.activity.use();
   delegated.effect.duration.remaining = 0;
+  delegated.actor.effects.delete(delegated.effect.id);
   game.user.id = 'gm';
   assert.equal(await context.cast.completeTimedCastEffect(delegated.effect, 'gm'), false,
     'the expiring GM does not open another player’s completion dialog');
@@ -225,5 +233,54 @@ function buildActivity(id, ownActivation, itemActivation) {
   await assert.rejects(()=>survived.activity.use(),/ambiguous timer write/);
   assert.equal(survived.actor.effects.size,1);
   assert.equal(survived.actor.spellPoints,14,'surviving marked cast must remain paid');
+
+  // Combat transitions do not themselves finish or restart a world-time cast.
+  const transition=buildActivity('transition',{type:'minute',value:1},{});
+  transition.actor.testUserPermission=user=>user.id==='owner';
+  await transition.activity.use();
+  const start=transition.effect.start.time;
+  transition.effect.duration.remaining=1;
+  game.combat={started:true,round:3,turn:0};
+  game.time.worldTime=start+54;
+  assert.equal(await context.cast.completeTimedCastEffect(transition.effect,'owner'),false);
+  game.combat=null;
+  assert.equal(transition.effect.start.time,start);
+  assert.equal(await context.cast.completeTimedCastEffect(transition.effect,'owner'),false);
+  transition.effect.duration.remaining=0;game.time.worldTime=start+60;
+  transition.actor.effects.delete(transition.effect.id);
+  assert.equal(await context.cast.completeTimedCastEffect(transition.effect,'owner'),true);
+  assert.equal(transition.actor.spellPoints,14);
+  const invalid=buildActivity('unknown-start',{type:'minute',value:1},{});
+  await invalid.activity.use();invalid.actor.effects.delete(invalid.effect.id);
+  invalid.effect.duration.remaining=null;invalid.effect.start=null;
+  assert.equal(await context.cast.completeTimedCastEffect(invalid.effect,'owner'),false);
+  invalid.effect.start={time:0};invalid.effect.duration.expiry='sourceStart';
+  assert.equal(await context.cast.completeTimedCastEffect(invalid.effect,'owner'),false);
+  invalid.effect.duration.expiry=null;invalid.effect.duration.remaining=1;
+  assert.equal(await context.cast.completeTimedCastEffect(invalid.effect,'owner'),false,'positive native countdown wins');
+  const stale=buildActivity('stale',{type:'minute',value:1},{});
+  await stale.activity.use();stale.effect.duration.remaining=0;
+  stale.actor.effects.set(stale.effect.id,{...stale.effect});
+  assert.equal(await context.cast.completeTimedCastEffect(stale.effect,'owner'),false);
+  const suppressed=buildActivity('suppressed',{type:'minute',value:1},{});
+  await suppressed.activity.use();suppressed.actor.effects.delete(suppressed.effect.id);
+  suppressed.effect.duration.remaining=0;suppressed.effect.isSuppressed=true;
+  assert.equal(await context.cast.completeTimedCastEffect(suppressed.effect,'owner'),false);
+  const interrupted=buildActivity('interrupted',{type:'minute',value:1},{});
+  await interrupted.activity.use();interrupted.actor.effects.delete(interrupted.effect.id);
+  interrupted.effect.duration.remaining=0;
+  assert.equal(await context.cast.completeTimedCastEffect(interrupted.effect,'owner',{dioCombatHudLifecycleEnded:'hud-concentration'}),false);
+  const canceledRelease=buildActivity('canceled-release',{type:'minute',value:1},{});
+  await canceledRelease.activity.use();canceledRelease.actor.effects.delete(canceledRelease.effect.id);
+  canceledRelease.effect.duration.remaining=0;canceledRelease.activity.cancelNext=true;
+  assert.equal(await context.cast.completeTimedCastEffect(canceledRelease.effect,'owner'),false);
+  assert.equal(await context.cast.completeTimedCastEffect(canceledRelease.effect,'owner'),false,'cancelled release is not reopened');
+  assert.equal(canceledRelease.actor.spellPoints,14);
+  const disconnected=buildActivity('disconnected',{type:'minute',value:1},{});
+  await disconnected.activity.use();disconnected.actor.effects.delete(disconnected.effect.id);
+  disconnected.effect.duration.remaining=0;game.users.get('owner').active=false;game.user.id='gm';
+  assert.equal(await context.cast.completeTimedCastEffect(disconnected.effect,'gm'),true);
+  assert.equal(disconnected.actor.spellPoints,14);
+  game.user.id='owner';game.users.get('owner').active=true;
   console.log('PASS: timed-cast-behavior.cjs');
 })().catch(error => { console.error(error); process.exitCode = 1; });

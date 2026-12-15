@@ -86,7 +86,7 @@ const pendingHudWorkflowTargetCleanups = [];
 let hudTargetCycle = 0;
 const hudWorkflowTargetCycles = new WeakMap();
 const releasingTimedCastActivities = new Set();
-const completingTimedCastEffects = new Set();
+const completingTimedCastEffects = new WeakSet();
 const startingTimedCasts = new Map();
 const timedCastStartChoices = new Map();
 const timedCastCompatibility = createTimedCastCompatibility();
@@ -5203,17 +5203,29 @@ function timedCastEffectFinished(effect) {
   // available to a deletion hook. Fall back to the effect's stored timer;
   // read the current duration so edits to the countdown are respected.
   const duration = effectDurationSourceConfig(effect);
-  const seconds = { minutes: 60, hours: 3600, days: 86400 }[duration?.unit];
-  const start = Number(effect?.start?.time ?? effect?._source?.start?.time);
-  const now = Number(game?.time?.worldTime);
-  return Boolean(seconds && Number.isFinite(start) && Number.isFinite(now)
+  const native = refreshNativeEffectDuration(effect);
+  if (!duration || duration.expiry != null || native?.expiry != null
+    || Number.isFinite(native?.remaining)) return false;
+  const seconds = { seconds: 1, minutes: 60, hours: 3600, days: 86400 }[duration.unit];
+  const start = effect?.start?.time ?? effect?._source?.start?.time;
+  const now = game?.time?.worldTime;
+  return Boolean(seconds && Number.isFinite(duration.value) && duration.value > 0
+    && Number.isFinite(start) && Number.isFinite(now)
     && now >= start + (duration.value * seconds));
 }
 
-async function completeTimedCastEffect(effect, userId) {
+async function completeTimedCastEffect(effect, userId, operation = {}) {
   const cast = effect?.flags?.[MODULE_ID]?.[TIMED_CAST_FLAG];
-  if (!cast || effect.disabled || !timedCastEffectFinished(effect)) return false;
+  if (!cast || effect.disabled || effect.isSuppressed || !effect.uuid
+    || operation.dioCombatHudTemporaryRollback
+    || ["disabled", "hud-concentration", "hud-expiry", "hud-toggle"].includes(operation.dioCombatHudLifecycleEnded)
+    || !timedCastEffectFinished(effect)) return false;
+  // Release only after deletion, not while the old concentration still
+  // occupies a slot; never act on a stale hook for a replacement document.
+  try { if (globalThis.fromUuidSync(effect.uuid, { strict: false })) return false; }
+  catch (_error) { return false; }
   const actor = effectActor(effect) ?? await globalThis.fromUuid?.(cast.actorUuid);
+  if (!actor || actor.uuid !== cast.actorUuid || !actor.isOwner) return false;
   // The client that started the cast owns its completion dialog when online.
   // If it disconnected, the client that performed native expiry takes over.
   const starter = game.users?.get?.(cast.userId);
@@ -5221,9 +5233,8 @@ async function completeTimedCastEffect(effect, userId) {
   const executorId = starterCanUse ? cast.userId : userId;
   if (!executorId || String(executorId) !== String(game.user?.id ?? "")) return false;
   const effectKey = String(effect.uuid ?? `${cast.actorUuid}:${effect.id}`);
-  if (completingTimedCastEffects.has(effectKey)) return false;
-  completingTimedCastEffects.add(effectKey);
-  if (completingTimedCastEffects.size > 512) completingTimedCastEffects.delete(completingTimedCastEffects.values().next().value);
+  if (completingTimedCastEffects.has(effect)) return false;
+  completingTimedCastEffects.add(effect);
   try {
     const item = actorItemById(actor, cast.itemId);
     const activity = getActivity(item, cast.activityId);
@@ -5235,6 +5246,9 @@ async function completeTimedCastEffect(effect, userId) {
     // Target selection can remain open for a long time. Bypass the timer only
     // for the synchronous entry into this particular Activity.use call.
     const use = () => {
+      // Preflight may wait while ownership or the selected Activity changes.
+      if (!actor.isOwner || actorItemById(actor, cast.itemId) !== item
+        || getActivity(item, cast.activityId) !== activity) return null;
       const key = timedCastActivityKey(activity);
       releasingTimedCastActivities.add(key);
       try {
@@ -5249,8 +5263,8 @@ async function completeTimedCastEffect(effect, userId) {
       }
       finally { releasingTimedCastActivities.delete(key); }
     };
-    await runHudUse(kind, use, { activity, finishTimedCast: true });
-    return true;
+    const result = await runHudUse(kind, use, { activity, finishTimedCast: true });
+    return result != null && result !== false;
   } catch (error) {
     console.error(`${MODULE_ID} | Failed to finish timed cast`, effectKey, error);
     ui.notifications?.error(localize("DIOHUD.Cast.Failed"));
@@ -11334,8 +11348,9 @@ Hooks.on("updateActiveEffect", (effect, changes = {}, operation = {}, userId) =>
   syncEffectTimerRegistryMembership(effect);
   areaLifecycle.onEffect(effect);
   refreshEffectMovement(effect);
-  if (effect?.flags?.[MODULE_ID]?.[TIMED_CAST_FLAG] && changes?.duration?.expired) {
-    void completeTimedCastEffect(effect, userId);
+  if (effect?.flags?.[MODULE_ID]?.[TIMED_CAST_FLAG] && changes?.duration?.expired === true) {
+    // Deletion is the sole release boundary. Native expiry or this guarded
+    // cleanup removes concentration before the release dialog is opened.
     queueDeleteEndedLifecycleEffect(effect, "timed-cast-expiry");
   }
   if (effect.flags?.[MODULE_ID]?.temporaryItemSource && changes?.duration?.expired) {
@@ -11358,8 +11373,8 @@ Hooks.on("updateActiveEffect", (effect, changes = {}, operation = {}, userId) =>
   redrawTokenResourceBarsForActor(actor);
   refreshVisibleEffectDurationTooltip();
 });
-Hooks.on("deleteActiveEffect", (effect, _operation, userId) => {
-  if (effect?.flags?.[MODULE_ID]?.[TIMED_CAST_FLAG]) void completeTimedCastEffect(effect, userId);
+Hooks.on("deleteActiveEffect", (effect, operation, userId) => {
+  if (effect?.flags?.[MODULE_ID]?.[TIMED_CAST_FLAG]) void completeTimedCastEffect(effect, userId, operation);
   cleanupAreaDocumentsForDeletedEffect(effect);
   refreshEffectMovement(effect);
   const actor = effectActor(effect) ?? effect.parent;
