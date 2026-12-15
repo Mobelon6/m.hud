@@ -301,7 +301,8 @@ export function createCombatCarouselSubsystem({
   const obscuredUi = new Map();
   let timerTicker = null;
   let timerSocketRegistered = false;
-  let timerEnsurePendingKey = "";
+  const timerEnsurePending = new Set();
+  const timerExpiryPending = new Set();
   let timerAdvancePending = false;
   let timerCommandQueue = Promise.resolve();
   let lastCurrentNoticeKey = "";
@@ -690,7 +691,8 @@ export function createCombatCarouselSubsystem({
   }
 
   async function writeTurnTimerState(combat, state) {
-    if (!combat || !game.user?.isActiveGM) return false;
+    if (!carouselCombatIsLive(combat) || !game.user?.isActiveGM) return false;
+    if (state && state.key !== combatTurnKey(combat)) return false;
     if (!state) {
       try { await combat.unsetFlag?.(moduleId, TURN_TIMER_FLAG); }
       catch (_error) { await combat.update({ [`flags.${moduleId}.-=${TURN_TIMER_FLAG}`]: null }); }
@@ -702,55 +704,41 @@ export function createCombatCarouselSubsystem({
 
   function ensureTurnTimerState(combat, settings) {
     if (!game.user?.isActiveGM || !combat?.started || !settings.enabled) return;
-    if (settings.skipDefeated && combatantDefeatedByHp(combat.combatant)) return;
-    const key = combatTurnKey(combat);
-    const state = turnTimerState(combat);
-    if (!turnTimerEnabled(settings)) {
-      if (state && timerEnsurePendingKey !== "clear") {
-        timerEnsurePendingKey = "clear";
-        void writeTurnTimerState(combat, null).finally(() => { timerEnsurePendingKey = ""; });
+    if (timerEnsurePending.has(combat.id)) return;
+    timerEnsurePending.add(combat.id);
+    // Refresh from authoritative state inside the same queue as holds.
+    void queueTimerMutation(async () => {
+      if (!game.user?.isActiveGM || !carouselCombatIsLive(combat) || !combat.started
+        || currentCombatForCanvas() !== combat) return;
+      const latest = carouselSettings();
+      const state = turnTimerState(combat);
+      if (!latest.enabled || !turnTimerEnabled(latest)) {
+        if (state) await writeTurnTimerState(combat, null);
+        return;
       }
-      return;
-    }
-    if (!key) return;
-    if (state?.key === key) {
-      if (state.status === "waiting") {
-        const durationMs = settings.turnTimerSeconds * 1000;
-        const activePlayerOwner = activePlayerOwnerForCombatant(combat.combatant);
-        const ownerId = activePlayerOwner?.id ?? game.users?.activeGM?.id ?? null;
-        const nextOwnerId = activeOwnerUserIdForCombatant(nextTimerCombatant(combat, settings));
-        const shouldAutoStart = !activePlayerOwner && !game.paused && !interactionHoldIds(state).length;
-        const nextState = {
-          ...state,
-          durationMs,
-          remainingMs: durationMs,
-          ownerId,
-          nextOwnerId,
-          startedAt: shouldAutoStart ? timerNow() : null,
-          status: shouldAutoStart ? "running" : "waiting",
-          autoStarted: shouldAutoStart,
-          pausedByGame: false,
-          updatedAt: timerNow()
-        };
-        if (Number(state.durationMs) !== durationMs || Number(state.remainingMs) !== durationMs
-          || String(state.ownerId ?? "") !== String(ownerId ?? "")
-          || String(state.nextOwnerId ?? "") !== String(nextOwnerId ?? "")
-          || shouldAutoStart) {
-          if (timerEnsurePendingKey !== key) {
-            timerEnsurePendingKey = key;
-            void writeTurnTimerState(combat, nextState)
-              .finally(() => { if (timerEnsurePendingKey === key) timerEnsurePendingKey = ""; });
-          }
-        }
+      if (latest.skipDefeated && combatantDefeatedByHp(combat.combatant)) return;
+      const key = combatTurnKey(combat);
+      if (!key) return;
+      if (state?.key !== key) {
+        await writeTurnTimerState(combat, buildTurnTimerState(combat, latest));
+        return;
       }
-      return;
-    }
-    if (timerEnsurePendingKey === key) return;
-    timerEnsurePendingKey = key;
-    const next = buildTurnTimerState(combat, settings);
-    void writeTurnTimerState(combat, next).finally(() => {
-      if (timerEnsurePendingKey === key) timerEnsurePendingKey = "";
-    });
+      if (state.status !== "waiting") return;
+      const durationMs = latest.turnTimerSeconds * 1000;
+      const activePlayerOwner = activePlayerOwnerForCombatant(combat.combatant);
+      const ownerId = activePlayerOwner?.id ?? game.users?.activeGM?.id ?? null;
+      const nextOwnerId = activeOwnerUserIdForCombatant(nextTimerCombatant(combat, latest));
+      const shouldAutoStart = !activePlayerOwner && !game.paused && !interactionHoldIds(state).length;
+      if (Number(state.durationMs) === durationMs && Number(state.remainingMs) === durationMs
+        && String(state.ownerId ?? "") === String(ownerId ?? "")
+        && String(state.nextOwnerId ?? "") === String(nextOwnerId ?? "") && !shouldAutoStart) return;
+      await writeTurnTimerState(combat, {
+        ...state, durationMs, remainingMs: durationMs, ownerId, nextOwnerId,
+        startedAt: shouldAutoStart ? timerNow() : null,
+        status: shouldAutoStart ? "running" : "waiting",
+        autoStarted: shouldAutoStart, pausedByGame: false, updatedAt: timerNow()
+      });
+    }).catch(() => {}).finally(() => timerEnsurePending.delete(combat.id));
   }
 
   function requesterMayStartTimer(requester, state) {
@@ -885,8 +873,9 @@ export function createCombatCarouselSubsystem({
     }
 
     if (action === "start") {
-      if (!requesterMayStartTimer(requester, state)) return false;
+      if (!requesterMayStartTimer(requester, state) || !userMayEndCurrentTurn(combat, requester)) return false;
       if (state.status === "running") return true;
+      if (state.status !== "waiting") return false;
       next.autoStarted = false;
       next.pausedByGame = Boolean(game.paused);
       next.status = game.paused || interactionHoldIds(state).length ? "paused" : "running";
@@ -918,7 +907,8 @@ export function createCombatCarouselSubsystem({
       next.resumeAfterInteraction = false;
     } else if (action === "set-resume") {
       if (!requester?.isGM) return false;
-      const seconds = Math.max(0, Math.min(3600, Number(message.seconds) || 0));
+      if (typeof message.seconds !== "number" || !Number.isFinite(message.seconds)) return false;
+      const seconds = Math.max(0, Math.min(3600, message.seconds));
       next.remainingMs = seconds * 1000;
       next.startedAt = game.paused || interactionHoldIds(state).length ? null : now;
       next.status = next.startedAt === null ? "paused" : "running";
@@ -957,7 +947,7 @@ export function createCombatCarouselSubsystem({
       combatId: combat.id,
       key: combatTurnKey(combat)
     };
-    if (game.user?.isActiveGM) void applyEndTurnCommand(message);
+    if (game.user?.isActiveGM) void queueTimerMutation(() => applyEndTurnCommand(message)).catch(() => {});
     else {
       try { game.socket?.emit?.(`module.${moduleId}`, message); }
       catch (error) { console.error(`${moduleId} | Combat Carousel end-turn socket emit failed`, error); }
@@ -1018,7 +1008,7 @@ export function createCombatCarouselSubsystem({
       key: state.key,
       ...extra
     };
-    if (game.user?.isActiveGM) void queueTimerCommand(message);
+    if (game.user?.isActiveGM) void queueTimerCommand(message).catch(() => {});
     else {
       try { game.socket?.emit?.(`module.${moduleId}`, message); }
       catch (error) { console.error(`${moduleId} | Combat Carousel timer socket emit failed`, error); }
@@ -1040,11 +1030,11 @@ export function createCombatCarouselSubsystem({
 
   function handleTimerSocket(message) {
     if (message?.type === TURN_TIMER_SOCKET_TYPE) {
-      void queueTimerCommand(message);
+      void queueTimerCommand(message).catch(() => {});
       return;
     }
     if (message?.type === END_TURN_SOCKET_TYPE) {
-      void applyEndTurnCommand(message).catch(error => console.error(`${moduleId} | Combat Carousel end-turn command failed`, error));
+      void queueTimerMutation(() => applyEndTurnCommand(message)).catch(() => {});
       return;
     }
     if (message?.type === ACTION_ECONOMY_SOCKET_TYPE) {
@@ -1187,16 +1177,25 @@ export function createCombatCarouselSubsystem({
     timer.classList.toggle("is-waiting", !validState || validState.status === "waiting");
   }
 
-  async function expireTurnTimer(combat, settings, state) {
-    if (timerAdvancePending || game.paused || !game.user?.isActiveGM || !combat?.started || !state) return;
-    if (!turnTimerEnabled(carouselSettings())) return;
-    if (state.key !== combatTurnKey(combat) || state.status !== "running" || timerRemainingMs(state) > 0) return;
-    timerAdvancePending = true;
-    try {
-      await stepCombatTurn(combat, 1, settings);
-    } finally {
-      timerAdvancePending = false;
-    }
+  function expireTurnTimer(combat, settings, state) {
+    if (timerAdvancePending || game.paused || !game.user?.isActiveGM || !combat?.started || !state?.key) return;
+    const key = state.key;
+    if (timerExpiryPending.has(key)) return;
+    timerExpiryPending.add(key);
+    void queueTimerMutation(async () => {
+      const latest = carouselSettings();
+      if (timerAdvancePending || game.paused || !game.user?.isActiveGM || !carouselCombatIsLive(combat)
+        || currentCombatForCanvas() !== combat || !latest.enabled || !turnTimerEnabled(latest)) return;
+      const current = turnTimerState(combat);
+      if (key !== combatTurnKey(combat) || current?.key !== key || current.status !== "running"
+        || interactionHoldIds(current).length || timerRemainingMs(current) > 0) return;
+      timerAdvancePending = true;
+      try {
+        await stepCombatTurn(combat, 1, latest);
+      } finally {
+        timerAdvancePending = false;
+      }
+    }).catch(() => {}).finally(() => timerExpiryPending.delete(key));
   }
 
   function timerTick() {
@@ -1267,11 +1266,16 @@ export function createCombatCarouselSubsystem({
     const finish = () => {
       if (finished) return;
       finished = true;
-      const currentState = turnTimerState(combat) ?? state;
-      const seconds = Math.max(0, Math.min(3600, Number(input.value) || 0));
+      const currentState = turnTimerState(combat);
+      const raw = input.value.trim();
+      const seconds = raw && Number.isFinite(Number(raw))
+        ? Math.max(0, Math.min(3600, Number(raw))) : timerDisplaySeconds(state);
       input._dioOutsideHandler && document.removeEventListener("pointerdown", input._dioOutsideHandler, true);
       input.remove();
-      sendTimerCommand("set-resume", combat, currentState, { seconds });
+      if (carouselCombatIsLive(combat) && currentState?.key === state.key
+        && combatTurnKey(combat) === state.key && game.user?.isGM) {
+        sendTimerCommand("set-resume", combat, state, { seconds });
+      }
     };
     const outside = event => {
       if (event.target === input || input.contains?.(event.target)) return;
@@ -1280,7 +1284,9 @@ export function createCombatCarouselSubsystem({
       finish();
     };
     input._dioOutsideHandler = outside;
-    setTimeout(() => document.addEventListener("pointerdown", outside, true), 0);
+    setTimeout(() => {
+      if (input.isConnected && !finished) document.addEventListener("pointerdown", outside, true);
+    }, 0);
     input.addEventListener("keydown", event => {
       if (event.key === "Enter") { event.preventDefault(); finish(); }
       if (event.key === "Escape") { event.preventDefault(); finish(); }
@@ -1964,6 +1970,7 @@ export function createCombatCarouselSubsystem({
     // Replace only the DOM root during a structural/data render. UI clipping is restored
     // and recalculated after the new root has its final dimensions, avoiding a
     // visible one-frame flash of Foundry controls beneath the carousel.
+    closeTurnTimerEditor();
     document.getElementById(ROOT_ID)?.remove();
     const root = document.createElement("div");
     root.id = ROOT_ID;

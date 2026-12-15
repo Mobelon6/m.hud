@@ -52,6 +52,7 @@ const suites = [
   'carousel-sidebar-visibility.cjs',
   'combat-carousel-turn-control-regression.cjs',
   'turn-timer-interactions.cjs',
+  'turn-timer-queue-behavior.cjs',
   'combat-carousel-resources-regression.cjs',
   'architecture-regression.cjs',
   'subsystem-boundaries-regression.cjs',

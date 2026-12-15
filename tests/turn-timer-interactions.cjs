@@ -47,6 +47,7 @@ const context = vm.createContext({
   ensureTurnTimerState: () => {},
   sendTimerCommand: () => {}
 });
+vm.runInContext(extract('function exactCarouselCombat(', 'async function writeActionEconomyState('), context);
 vm.runInContext(extract('function interactionHoldIds(', 'async function applyTimerCommand('), context);
 vm.runInContext(extract('async function applyTimerCommand(', 'async function applyEndTurnCommand('), context);
 vm.runInContext(extract('async function applyTurnTimerGamePause(', 'function sendTimerCommand('), context);
@@ -62,6 +63,9 @@ const command = (action, phase, sessionId, requesterId = owner.id, extra = {}) =
 });
 
 (async () => {
+  assert.equal(await apply(command('interaction-begin', 'targets', 'wrong-combat', owner.id, {combatId:'deleted'})), false);
+  assert.equal(await apply(command('interaction-begin', 'targets', 'no-key', owner.id, {key:undefined})), false);
+  assert.equal(combat.state.status,'running');
   now += 10000;
   assert.equal(await apply(command('interaction-begin', 'targets', 'cast')), true);
   assert.equal(combat.state.status, 'paused');

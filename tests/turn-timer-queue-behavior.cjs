@@ -1,0 +1,33 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const src=fs.readFileSync(path.join(__dirname,'../scripts/combat-carousel/index.js'),'utf8');
+async function run(source){
+  const combat={id:'c',started:true,combatant:{id:'a'}};
+  const game={user:{isActiveGM:true},users:{activeGM:{id:'gm'}},paused:false};
+  const key='c:1:0:a';let turnKey=key, selected=combat, owner={id:'p'}, now=1000, writes=0, advances=0;
+  let settings={enabled:true,turnTimerEnabled:true,turnTimerSeconds:60};
+  let state={key,status:'waiting',durationMs:60000,remainingMs:60000,ownerId:'p',nextOwnerId:'p',interactionHolds:{}};
+  const env={game,moduleId:'test',console:{error(){}},carouselCombatIsLive:c=>c===combat,currentCombatForCanvas:()=>selected,carouselSettings:()=>settings,turnTimerEnabled:s=>s.turnTimerEnabled,turnTimerState:()=>state,combatTurnKey:()=>turnKey,combatantDefeatedByHp:()=>false,activePlayerOwnerForCombatant:()=>owner,activeOwnerUserIdForCombatant:()=>owner?.id??'gm',nextTimerCombatant:()=>null,timerNow:()=>now,interactionHoldIds:s=>Object.keys(s.interactionHolds??{}),buildTurnTimerState:()=>({key:turnKey,status:'waiting'}),writeTurnTimerState:async(c,s)=>{state=s;writes++;},timerRemainingMs:s=>s.remainingMs,stepCombatTurn:async()=>{advances++;turnKey='next';}};
+  const f=new Function(...Object.keys(env),'let timerCommandQueue=Promise.resolve(),timerAdvancePending=false; const timerEnsurePending=new Set(),timerExpiryPending=new Set();\n'+source+'\nreturn {ensureTurnTimerState,expireTurnTimer,queueTimerMutation,drain:()=>timerCommandQueue};')(...Object.values(env));
+  let n=0;const eq=(a,b)=>{assert.equal(a,b);n++;};
+  const drain=async()=>{await f.drain();await Promise.resolve();await Promise.resolve();};
+  let release;f.queueTimerMutation(()=>new Promise(r=>release=r));
+  f.ensureTurnTimerState(combat,settings);f.ensureTurnTimerState(combat,settings);
+  await Promise.resolve();state={...state,status:'paused',interactionHolds:{x:'p'},remainingMs:50000};release();await drain();
+  eq(writes,0);eq(state.remainingMs,50000);eq(state.interactionHolds.x,'p');
+  state={...state,status:'waiting',durationMs:60000,remainingMs:60000,interactionHolds:{x:'p'}};owner=null;
+  f.ensureTurnTimerState(combat,settings);await drain();eq(state.status,'waiting');eq(state.ownerId,'gm');eq(state.interactionHolds.x,'p');
+  state={...state,interactionHolds:{}};f.ensureTurnTimerState(combat,settings);await drain();eq(state.status,'running');
+  state={...state,remainingMs:0};
+  f.queueTimerMutation(async()=>{state={...state,status:'paused',interactionHolds:{x:'p'}};});
+  f.expireTurnTimer(combat,settings,state);await drain();eq(advances,0);
+  state={...state,status:'running',interactionHolds:{}};f.expireTurnTimer(combat,settings,state);f.expireTurnTimer(combat,settings,state);await drain();eq(advances,1);
+  state={...state,key:turnKey};selected=null;f.expireTurnTimer(combat,settings,state);await drain();eq(advances,1);
+  selected=combat;settings={...settings,enabled:false};f.ensureTurnTimerState(combat,{...settings,enabled:true});await drain();eq(state,null);
+  return n;
+}
+const names=['ensureTurnTimerState','expireTurnTimer','queueTimerMutation'];
+const source=names.map(name=>{const start=src.indexOf('  function '+name+'(');assert.ok(start>=0,name);return src.slice(start,src.indexOf('\n  }',start)+4);}).join('\n');
+run(source).then(n=>console.log('PASS timer mutation queue model: '+n+' assertions')).catch(e=>{console.error(e);process.exitCode=1;});
