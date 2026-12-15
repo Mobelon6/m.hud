@@ -10126,9 +10126,9 @@ function cleanupAreaDocumentsForDeletedEffect(effect) {
       const link = document.flags?.dnd5e?.dependentOn;
       const current = document.flags?.[MODULE_ID]?.areaLifecycle;
       if ((link && link !== effect.uuid) || (current?.effectUuid && current.effectUuid !== effect.uuid)) continue;
-      // New run-scoped maintenance records must prove ownership through the
-      // persisted link. Legacy lists without a runId keep their migration path.
-      if (lifecycle.runId && (current?.runId !== lifecycle.runId || current.effectUuid !== effect.uuid)) continue;
+      // Run-scoped links are handled exclusively by areaLifecycle, not
+      // this legacy list. Avoid competing deletion operations on one Region.
+      if (lifecycle.runId || current?.runId) continue;
       await deleteAreaLifecycleDocuments([uuid], "legacy-effect-ended");
     }
   })().catch(error => console.warn(`${MODULE_ID} | Legacy area cleanup`, error));

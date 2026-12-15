@@ -7,7 +7,9 @@ export function createAreaLifecycle({ moduleId, enabled, durationFor, requiresCo
   const byEffect = new Map();
   const documents = new Map();
   const pendingChecks = new Map();
+  const deleting = new WeakMap();
   let checkTimer = null;
+  let checking = false;
   const contents = c => Array.from(c?.contents ?? c?.values?.() ?? c ?? []);
   const resolve = uuid => {
     if (!uuid) return null;
@@ -41,7 +43,7 @@ export function createAreaLifecycle({ moduleId, enabled, durationFor, requiresCo
     const previous = documents.get(document.uuid);
     if (previous) forget(previous.document);
     const data = read(document);
-    if (!data?.runId || !data.effectUuid) return;
+    if (!data?.runId || !data.effectUuid || !data.actorUuid) return;
     documents.set(document.uuid, { ...data, document });
     const entries = byEffect.get(data.effectUuid) ?? new Set();
     entries.add(document.uuid);
@@ -51,6 +53,7 @@ export function createAreaLifecycle({ moduleId, enabled, durationFor, requiresCo
     if (!enabled() || !durationFor(activity) || !activity?.target?.template?.type
       || config.dioTimedCastStage?.phase === "start") return;
     const actor = activity.actor ?? activity.item?.actor;
+    if (!actor?.uuid) return;
     const record = { runId: foundry.utils.randomID(), activity, actor, config,
       before: new Set(contents(actor?.effects).map(e => e.uuid)), areas: [], results: null,
       settled: false, task: null };
@@ -137,12 +140,13 @@ export function createAreaLifecycle({ moduleId, enabled, durationFor, requiresCo
       if (!effect?.uuid) return;
       record.controllerUuid = effect.uuid;
       if (record.cancelled || workflow?.aborted) {
-        if (effect.flags?.[moduleId]?.regionMaintenance?.runId === record.runId) await effect.delete();
+        await deleteMaintenance(effect, record.runId, "workflow-abort");
         return;
       }
       for (const document of record.areas) {
-        if (record.cancelled || workflow?.aborted) break;
+        if (record.cancelled || workflow?.aborted || !enabled()) break;
         if (!currentUseArea(document, record)) continue;
+        if (document.canUserModify?.(game.user, "update") === false) continue;
         const existing = document.flags?.dnd5e?.dependentOn;
         if (existing && existing !== effect.uuid) continue;
         const data = { runId: record.runId, effectUuid: effect.uuid, actorUuid: record.actor?.uuid,
@@ -157,8 +161,12 @@ export function createAreaLifecycle({ moduleId, enabled, durationFor, requiresCo
         if (record.cancelled || workflow?.aborted) await cleanup(document, data, "workflow-abort", true);
         else if (!live(effect) || resolve(effect.uuid) !== effect) enqueue(effect.uuid, "updateActiveEffect");
       }
-      if (record.cancelled && resolve(effect.uuid) && effect.flags?.[moduleId]?.regionMaintenance?.runId === record.runId) {
-        await effect.delete({ dioCombatHudLifecycleEnded: "workflow-abort" });
+      if (record.cancelled || workflow?.aborted) {
+        await deleteMaintenance(effect, record.runId, "workflow-abort");
+      } else if (!byEffect.has(effect.uuid)) {
+        // A synthetic controller created for no writable/live areas is not
+        // a real spell effect and must not survive as an unrelated timer.
+        await deleteMaintenance(effect, record.runId, "no-linked-areas");
       }
       record.settled = true;
     })();
@@ -196,35 +204,51 @@ export function createAreaLifecycle({ moduleId, enabled, durationFor, requiresCo
     // persisted links. The initiating client may compensate its writes without
     // waiting for a GM's unrelated workflow; ordinary expiry is still elected.
     void (async () => {
+      // Finish owns writes already in flight; let it compensate those writes
+      // before sweeping the remainder. No native controller is deleted here.
+      try { await record.task; } catch (error) { report(error); }
       for (const document of record.areas) {
         const data = read(document);
-        if (data?.runId === record.runId) await cleanup(document, data, "workflow-abort", true);
+        if (data?.runId === record.runId) {
+          try { await cleanup(document, data, "workflow-abort", true); }
+          catch (error) { report(error); }
+        }
       }
-      const effect = resolve(record.controllerUuid);
-      if (effect?.flags?.[moduleId]?.regionMaintenance?.runId === record.runId) {
-        await effect.delete({ dioCombatHudLifecycleEnded: "workflow-abort" });
-      }
+      await deleteMaintenance(resolve(record.controllerUuid), record.runId, "workflow-abort");
     })().catch(report);
   }
   function report(error) { console.warn(`${moduleId} | Area lifecycle`, error); }
+  async function deleteOnce(document, options) {
+    if (deleting.has(document)) return deleting.get(document);
+    const task = Promise.resolve().then(() => document.delete(options));
+    deleting.set(document, task);
+    try { await task; }
+    finally { deleting.delete(document); }
+  }
+  async function deleteMaintenance(effect, runId, reason) {
+    const data = effect?.flags?.[moduleId]?.regionMaintenance;
+    if (!data?.maintenance || data.runId !== runId || resolve(effect.uuid) !== effect
+      || effect.canUserModify?.(game.user, "delete") === false) return;
+    await deleteOnce(effect, { dioCombatHudLifecycleEnded: reason });
+  }
   async function cleanup(document, data, reason, initiating = false) {
-    if (!initiating && !owner(resolve(data.actorUuid))) return;
+    if (!initiating && (!enabled() || !owner(resolve(data.actorUuid)))) return;
     const current = resolve(document.uuid);
     if (!current) { forget(document); return; }
     if (current !== document) return;
     const saved = read(current);
-    if (saved?.runId !== data.runId || saved.effectUuid !== data.effectUuid) return;
+    if (saved?.runId !== data.runId || saved.effectUuid !== data.effectUuid || saved.actorUuid !== data.actorUuid) return;
     const dependency = current.flags?.dnd5e?.dependentOn;
     if (dependency && dependency !== data.effectUuid) return;
     if (current.canUserModify?.(game.user, "delete") === false) return;
-    await current.delete({ dioCombatHudAreaCleanup: true, reason });
+    await deleteOnce(current, { dioCombatHudAreaCleanup: true, reason });
     forget(document);
   }
   function due(effect, event, context) {
     if (effect.disabled || effect.duration?.expired) return true;
     const duration = effect.updateDuration?.() ?? effect.duration;
     if (!duration || !withinBoundary(duration.units)) return false;
-    const remaining = Number(duration.remaining);
+    const remaining = duration.remaining == null ? NaN : Number(duration.remaining);
     // An event-only effect can have no numeric duration.
     const timeReached = duration.value == null || (Number.isFinite(remaining) && remaining <= 0);
     if (!timeReached) return false;
@@ -232,6 +256,7 @@ export function createAreaLifecycle({ moduleId, enabled, durationFor, requiresCo
     return typeof effect.isExpiryEvent === "function" && effect.isExpiryEvent(event, context);
   }
   async function verify(uuid, checks) {
+    if (!enabled()) return;
     const entries = byEffect.get(uuid);
     if (!entries?.size) return;
     const records = [...entries].map(key => documents.get(key)).filter(Boolean);
@@ -240,12 +265,17 @@ export function createAreaLifecycle({ moduleId, enabled, durationFor, requiresCo
     if (effect && live(effect) && !checks.some(c => due(effect, c.event, c.context))) return;
     // Core/DAE had a full event-loop turn to act. Remove only linked residual
     // areas; never override a third-party effect's expiry/delete policy.
-    for (const data of records) await cleanup(data.document, data, "lifecycle-backstop");
+    for (const data of records) {
+      // A stale flag must not bind an existing effect of another Actor.
+      if (effect && effect.parent?.uuid !== data.actorUuid) continue;
+      try { await cleanup(data.document, data, "lifecycle-backstop"); }
+      catch (error) { report(error); }
+    }
     // Only our own synthetic controller is disposable regardless of global policy.
-    if (effect && resolve(uuid) === effect && effect.flags?.[moduleId]?.regionMaintenance?.maintenance
-      && records.some(r => r.runId === effect.flags[moduleId].regionMaintenance.runId)
-      && !byEffect.has(uuid)) {
-      await effect.delete({ dioCombatHudLifecycleEnded: "expiry" });
+    const runId = effect?.flags?.[moduleId]?.regionMaintenance?.runId;
+    if (enabled() && runId && records.some(r => r.runId === runId && r.actorUuid === effect.parent?.uuid
+      && owner(resolve(r.actorUuid))) && !byEffect.has(uuid)) {
+      await deleteMaintenance(effect, runId, "expiry");
     }
   }
   function enqueue(uuid, event, context = {}) {
@@ -253,11 +283,20 @@ export function createAreaLifecycle({ moduleId, enabled, durationFor, requiresCo
     const checks = pendingChecks.get(uuid) ?? [];
     checks.push({ event, context });
     pendingChecks.set(uuid, checks);
-    if (checkTimer != null) return;
+    scheduleChecks();
+  }
+  function scheduleChecks() {
+    if (checking || checkTimer != null || !pendingChecks.size) return;
     checkTimer = setTimeout(async () => {
       checkTimer = null;
+      checking = true;
       const batch = [...pendingChecks]; pendingChecks.clear();
-      for (const [id, events] of batch) { try { await verify(id, events); } catch (error) { report(error); } }
+      try {
+        for (const [id, events] of batch) { try { await verify(id, events); } catch (error) { report(error); } }
+      } finally {
+        checking = false;
+        scheduleChecks();
+      }
     }, 50);
   }
   function onEffect(effect) { enqueue(effect?.uuid, "updateActiveEffect"); }
@@ -268,7 +307,7 @@ export function createAreaLifecycle({ moduleId, enabled, durationFor, requiresCo
     for (const uuid of byEffect.keys()) enqueue(uuid, event, context);
   }
   function restore() {
-    documents.clear(); byEffect.clear();
+    documents.clear(); byEffect.clear(); pendingChecks.clear();
     if (!enabled()) return;
     for (const scene of contents(game.scenes)) {
       for (const doc of [...contents(scene.regions), ...contents(scene.templates)]) register(doc);
