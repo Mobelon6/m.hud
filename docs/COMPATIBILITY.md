@@ -24,3 +24,5 @@
 10A.2: Simple Calendar/compat bridge public clockStatus read-only guard, no automatic changes to provider settings; unknown status suspends Dio clock with warning. Standalone Seasons & Stars, Simple Timekeeping and other providers lack verified integration here; use a single automatic clock. Actual installed versions and live acceptance open. See [TIME-EFFECTS](audit/TIME-EFFECTS.md).
 
 10B.1: Foundry V14 derived ActiveEffectDuration and registry contracts, DAE documented expiry modes reviewed; elapsed counter is not expiry-event completion. No override of global provider policy. Native DnD5e/DAE version-specific live cases still open. See [TIME-EFFECTS](audit/TIME-EFFECTS.md).
+
+10C.1: DnD5e 5.3.3/6.0.5 Activity.use native result concentration ID and postActivityConsumption/refund contracts verified in exact tags. No new dependency; existing isolated Midi start bypass unchanged. External consumption rollback and actual DAE/Midi lifecycle remain live-open. See [TIME-EFFECTS](audit/TIME-EFFECTS.md).

@@ -1430,8 +1430,8 @@ function lockTimedCastDialogControls(app) {
   }
 }
 
-async function refundIncompleteTimedCast(activity, results) {
-  const deltas = results?.message?.system?.deltas ?? results?.message?.data?.system?.deltas;
+async function refundIncompleteTimedCast(activity, results, fallbackDeltas = undefined) {
+  const deltas = results?.message?.system?.deltas ?? results?.message?.data?.system?.deltas ?? fallbackDeltas;
   if (!deltas || typeof activity?.refund !== "function") return;
   try { await activity.refund(deltas); }
   catch (error) { console.warn(`${MODULE_ID} | Failed to refund incomplete cast`, error); }
@@ -2455,6 +2455,7 @@ async function beginTimedCast(activity, useArgs = []) {
     // Run the real usage dialog and consumption now. DnD5e still creates the
     // concentration effect, but it does not create a template, chat card or
     // execute subsequent actions until the countdown has finished.
+    const previousEffects = new Set(collectionContents(actor.effects).map(effect => effect.uuid));
     const [initialUsage = {}, initialDialog = {}, initialMessage = {}] = useArgs;
     const usage = {
       ...initialUsage,
@@ -2489,13 +2490,28 @@ async function beginTimedCast(activity, useArgs = []) {
       await refundIncompleteTimedCast(activity, { message: { system: { deltas: choice?.deltas } } });
       return null;
     }
-    const effect = results.effects?.find(candidate => candidate?.id && typeof candidate.update === "function");
+    // Both supported DnD5e branches return created AND ended concentration
+    // documents. The native usage message identifies the new one explicitly.
+    const concentrationId = results.message?.system?.concentration ?? results.message?.data?.system?.concentration;
+    const candidates = [...new Set(results.effects ?? [])].filter(candidate =>
+      candidate?.parent === actor && !previousEffects.has(candidate.uuid)
+      && effectIsCurrentDocument(candidate) && effectIsConcentrationLifecycle(candidate)
+      && !candidate.disabled && typeof candidate.update === "function");
+    const matching = concentrationId ? candidates.filter(candidate => candidate.id === concentrationId) : candidates;
+    const effect = matching.length === 1 ? matching[0] : null;
     if (!effect) {
-      await refundIncompleteTimedCast(activity, results);
+      await refundIncompleteTimedCast(activity, results, choice?.deltas);
       ui.notifications?.error(localize("DIOHUD.Cast.ConcentrationUnavailable"));
       return null;
     }
     const spellName = String(item.name ?? activity.name ?? "").trim();
+    const castData = {
+      actorUuid: String(actor.uuid ?? ""),
+      itemId: String(item.id),
+      activityId: String(activity.id),
+      userId: String(game.user?.id ?? ""),
+      spellSlot: String(choice?.spellSlot ?? "")
+    };
     try {
       await effect.update({
         name: `${localize("DIOHUD.Cast.Prefix")}: ${spellName}`,
@@ -2505,22 +2521,30 @@ async function beginTimedCast(activity, useArgs = []) {
         "duration.expiry": null,
         start: nativeEffectStart(game.combat),
         "flags.dae.expiryMode": "delete",
-        [`flags.${MODULE_ID}.${TIMED_CAST_FLAG}`]: {
-          actorUuid: String(actor.uuid ?? ""),
-          itemId: String(item.id),
-          activityId: String(activity.id),
-          userId: String(game.user?.id ?? ""),
-          spellSlot: String(choice?.spellSlot ?? "")
-        }
+        [`flags.${MODULE_ID}.${TIMED_CAST_FLAG}`]: castData
       });
+      const committed = effect.flags?.[MODULE_ID]?.[TIMED_CAST_FLAG];
+      if (!effectIsCurrentDocument(effect) || effect.disabled || effect.duration?.value !== duration.value
+        || effect.duration?.units !== duration.units || effect.duration?.expired === true
+        || effect.duration?.expiry != null || !Number.isFinite(effect.start?.time)
+        || !Object.keys(castData).every(key => committed?.[key] === castData[key])) {
+        throw new Error("Timed cast timer was not committed");
+      }
       syncEffectTimerRegistryMembership(effect);
       return effect;
     } catch (error) {
       // Never leave an unmarked concentration effect behind when its timer
       // cannot be installed: such an effect could never release the Activity.
-      try { await actor.endConcentration(effect); }
-      catch (cleanupError) { console.warn(`${MODULE_ID} | Failed to end incomplete cast`, cleanupError); }
-      await refundIncompleteTimedCast(activity, results);
+      try {
+        if (effectIsCurrentDocument(effect) && effect.parent === actor && effectIsConcentrationLifecycle(effect)) {
+          await actor.endConcentration(effect);
+        }
+      } catch (cleanupError) { console.warn(`${MODULE_ID} | Failed to end incomplete cast`, cleanupError); }
+      // If a committed timed cast survives a failed rollback, refunding its
+      // resources would allow a free release. Leave it paid and report failure.
+      if (!effectIsCurrentDocument(effect) || !effect.flags?.[MODULE_ID]?.[TIMED_CAST_FLAG]) {
+        await refundIncompleteTimedCast(activity, results, choice?.deltas);
+      }
       throw error;
     }
   })();

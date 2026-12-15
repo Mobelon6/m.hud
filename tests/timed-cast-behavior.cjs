@@ -31,6 +31,9 @@ const context = vm.createContext({
   uiState: { hudUseSession: null },
   localize: key => game.i18n.localize(key),
   nativeEffectStart: () => ({ time: game.time.worldTime }),
+  collectionContents: c => [...(c?.values?.() ?? c ?? [])],
+  effectIsCurrentDocument: e => Boolean(e && e.parent?.effects?.get(e.id) === e),
+  effectIsConcentrationLifecycle: e => Boolean(e?.statuses?.has('concentrating')),
   syncEffectTimerRegistryMembership: () => {},
   hudActivityNeedsTargetPreflight: () => false,
   hudMidiTargetConfirmationEnabled: () => false,
@@ -76,7 +79,12 @@ class Activity {
     calls.push(['consumption', this.id, stage, config.consume]);
     if (config.consume !== false) this.actor.spellPoints -= 6;
     if (stage === 'start') {
-      return { updates: {}, effects: [await this.actor.beginConcentrating(this)] };
+      const deltas = { actor: [{ keyPath: 'spellPoints', delta: -6 }] };
+      hooks.get('dnd5e.postActivityConsumption')(this, config, { data: { system: { deltas } } });
+      if (this.noEffect) return { updates: {}, effects: [] };
+      const effect = await this.actor.beginConcentrating(this);
+      return { updates: {}, effects: [...(this.otherEffects ?? []), effect],
+        message: { system: { concentration: this.wrongId ? 'not-created' : effect.id } } };
     }
     return { updates: {}, effects: [] };
   }
@@ -86,13 +94,13 @@ context.CONFIG.DND5E.activityTypes = { utility: { documentClass: Activity } };
 context.cast.installDioActivityTargetBridge();
 
 function buildActivity(id, ownActivation, itemActivation) {
-  const actor = { uuid: `Actor.${id}`, id, isOwner: true, items: new Map(), spellPoints: 20 };
+  const actor = { uuid: `Actor.${id}`, id, isOwner: true, items: new Map(), effects: new Map(), spellPoints: 20 };
   const effect = {
     id: `effect-${id}`, uuid: `${actor.uuid}.ActiveEffect.effect-${id}`,
-    parent: actor, flags: {}, duration: { value: 0, remaining: 0 },
+    parent: actor, flags: {}, statuses: new Set(['concentrating']), duration: { value: 0, remaining: 0 },
     async update(data) {
       this.name = data.name;
-      this.duration = { value: data['duration.value'], units: data['duration.units'], remaining: data['duration.value'] };
+      this.duration = { value: data['duration.value'], units: data['duration.units'], remaining: data['duration.value'], expiry: data['duration.expiry'], expired: false };
       this.flags['dio-combat-hud'] = { timedCast: data['flags.dio-combat-hud.timedCast'] };
       this.start = data.start;
       calls.push(['updated', this.name]);
@@ -100,13 +108,15 @@ function buildActivity(id, ownActivation, itemActivation) {
   };
   actor.beginConcentrating = async selected => {
     calls.push(['concentration', selected.id]);
+    actor.effects.set(effect.id,effect);
     return effect;
   };
-  actor.endConcentration = async () => { calls.push(['end', id]); return [effect]; };
+  actor.endConcentration = async e => { calls.push(['end', id]); actor.effects.delete(e.id); return [e]; };
   const item = { id: `item-${id}`, name: `Spell ${id}`, type: 'spell', actor,
     isOwner: true, isEmbedded: true, system: { activation: itemActivation, activities: new Map() } };
   actor.items.set(item.id, item);
   const activity = Object.assign(new Activity(), { id, item, actor, activation: ownActivation, canUse: true, type: 'utility' });
+  activity.refund = async deltas => { actor.spellPoints -= deltas.actor[0].delta; calls.push(['refund',id]); };
   item.system.activities.set(id, activity);
   return { actor, activity, effect };
 }
@@ -191,5 +201,29 @@ function buildActivity(id, ownActivation, itemActivation) {
   assert.equal(await context.cast.completeTimedCastEffect(delegated.effect, 'gm'), true,
     'the online owner completes the cast even when the GM expired its effect');
   assert.equal(delegated.actor.spellPoints, 14);
+
+  const mixed = buildActivity('mixed-results', { type: 'minute', value: 1 }, {});
+  const old = { id:'old',uuid:'Actor.mixed-results.ActiveEffect.old',parent:mixed.actor,statuses:new Set(['concentrating']),async update(){throw Error('wrong effect');} };
+  mixed.actor.effects.set(old.id,old);
+  mixed.activity.otherEffects=[old, {id:'foreign',uuid:'Actor.foreign.ActiveEffect.f',parent:{},statuses:new Set(['concentrating']),async update(){throw Error('foreign effect');}}];
+  assert.equal(await mixed.activity.use(),mixed.effect);
+  assert.equal(old.flags,undefined);
+  assert.equal(mixed.actor.spellPoints,14);
+  const none=buildActivity('no-effect',{type:'minute',value:1},{});
+  none.activity.noEffect=true;
+  assert.equal(await none.activity.use(),null);
+  assert.equal(none.actor.spellPoints,20,'post-consumption deltas refund without a message');
+  const veto=buildActivity('veto-timer',{type:'minute',value:1},{});
+  veto.effect.update=async()=>{};
+  await assert.rejects(()=>veto.activity.use(),/timer was not committed/);
+  assert.equal(veto.actor.effects.size,0);
+  assert.equal(veto.actor.spellPoints,20);
+  const survived=buildActivity('survived',{type:'minute',value:1},{});
+  const update=survived.effect.update;
+  survived.effect.update=async function(data){await update.call(this,data);throw Error('ambiguous timer write');};
+  survived.actor.endConcentration=async()=>{throw Error('cleanup veto');};
+  await assert.rejects(()=>survived.activity.use(),/ambiguous timer write/);
+  assert.equal(survived.actor.effects.size,1);
+  assert.equal(survived.actor.spellPoints,14,'surviving marked cast must remain paid');
   console.log('PASS: timed-cast-behavior.cjs');
 })().catch(error => { console.error(error); process.exitCode = 1; });
