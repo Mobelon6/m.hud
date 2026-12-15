@@ -22,3 +22,5 @@
 10A.1: Foundry V14 native calendar clock uses Users.activeGM and GameTime.advance; global active combat checked independently of viewed encounter. See [TIME-EFFECTS](audit/TIME-EFFECTS.md). Third-party real-time clock ownership and double advance not yet verified; no provider disabled or configured automatically.
 
 10A.2: Simple Calendar/compat bridge public clockStatus read-only guard, no automatic changes to provider settings; unknown status suspends Dio clock with warning. Standalone Seasons & Stars, Simple Timekeeping and other providers lack verified integration here; use a single automatic clock. Actual installed versions and live acceptance open. See [TIME-EFFECTS](audit/TIME-EFFECTS.md).
+
+10B.1: Foundry V14 derived ActiveEffectDuration and registry contracts, DAE documented expiry modes reviewed; elapsed counter is not expiry-event completion. No override of global provider policy. Native DnD5e/DAE version-specific live cases still open. See [TIME-EFFECTS](audit/TIME-EFFECTS.md).

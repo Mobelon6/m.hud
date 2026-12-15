@@ -5132,15 +5132,15 @@ function nativeEffectDurationInfo(effect) {
   const value = Number(duration.value);
   if (!Number.isFinite(value) || value <= 0) return null;
   const unit = normalizedEffectTimerUnit(rawUnit);
-  const remainingValue = Number(duration.remaining);
-  const remaining = Number.isFinite(remainingValue) ? Math.max(0, remainingValue) : value;
+  // Missing derived time is unknown, not zero or a freshly restarted timer.
+  const remaining = Number.isFinite(duration.remaining) ? Math.max(0, duration.remaining) : null;
   return {
     unit,
     value,
     remaining,
     label: String(duration.label ?? ""),
     expired: Boolean(duration.expired),
-    expiry: duration.expiry ?? effect?._source?.duration?.expiry ?? null
+    expiry: duration.expiry !== undefined ? duration.expiry : (effect?._source?.duration?.expiry ?? null)
   };
 }
 
@@ -5154,8 +5154,12 @@ function effectDurationExpired(effect) {
   const duration = refreshNativeEffectDuration(effect) ?? effect?.duration ?? effect?._source?.duration ?? null;
   if (!duration) return false;
   if (duration.expired === true || effect?._source?.duration?.expired === true) return true;
-  const value = Number(duration.value ?? effect?._source?.duration?.value);
-  const remaining = Number(duration.remaining);
+  // A duration with an expiry event is not ended simply because its counter
+  // reaches zero. Core/DAE must observe the event and mark it expired.
+  const expiry = duration.expiry !== undefined ? duration.expiry : effect?._source?.duration?.expiry;
+  if (expiry != null) return false;
+  const value = duration.value ?? effect?._source?.duration?.value;
+  const remaining = duration.remaining;
   return Number.isFinite(value) && value > 0 && Number.isFinite(remaining) && remaining <= 0;
 }
 
@@ -5380,6 +5384,12 @@ async function migrateItemSourceTimers() {
     if (!isPersistentItemEffect(source) || source.start?.time == null || !effectDurationSourceConfig(source)) continue;
     try {
       const native = nativeEffectDurationInfo(source);
+      if (!source.disabled && !source.isSuppressed && !source.duration?.expired
+        && (!Number.isFinite(native?.remaining) || (native.remaining <= 0 && native.expiry != null))) {
+        // A missing countdown or a pending expiry event is not proof of an
+        // ended definition. Leave its source state untouched.
+        continue;
+      }
       if (!source.disabled && !source.isSuppressed && native?.remaining > 0 && !source.duration?.expired) {
         await writeNativeEffectDuration(source, native.remaining, native.unit, { expiry: native.expiry });
       } else {
@@ -5406,6 +5416,7 @@ function effectDurationDisplayText(effect) {
   const native = nativeEffectDurationInfo(effect);
   if (!native) return "";
   if (native.label) return native.label;
+  if (!Number.isFinite(native.remaining)) return "";
   const value = ["turns", "rounds", "seconds"].includes(native.unit)
     ? Math.max(0, Math.ceil(native.remaining))
     : Math.max(0, Math.ceil(native.remaining * 10) / 10);
@@ -5533,19 +5544,19 @@ async function togglePassiveEffectFromHud(effect) {
 
 async function adjustEffectDuration(effect, delta) {
   const native = nativeEffectDurationInfo(effect);
-  if (!native) return false;
-  const next = native.remaining + Number(delta || 0);
+  if (!native || native.expired || !Number.isFinite(native.remaining) || !Number.isFinite(delta)) return false;
+  const next = native.remaining + delta;
   if (next <= 0) {
-    await expireEffectFromHud(effect);
-    scheduleRender();
-    return true;
+    const ended = await expireEffectFromHud(effect);
+    if (ended) scheduleRender();
+    return ended;
   }
   // Re-anchor the effect at the current Foundry world/combat time and make the
   // new remaining value its new native duration. Preserve any existing expiry
   // event so system-defined semantics continue to work.
-  await writeNativeEffectDuration(effect, next, native.unit, { expiry: native.expiry });
-  scheduleRender();
-  return true;
+  const updated = await writeNativeEffectDuration(effect, next, native.unit, { expiry: native.expiry });
+  if (updated) scheduleRender();
+  return updated;
 }
 
 function actorHudDisabledItemEffects(actor) {
@@ -6134,7 +6145,7 @@ function canHudEffectAction(actor, effect, kind) {
 function canHudEffectDurationChange(actor, effect, delta) {
   if (!canHudEffectAction(actor, effect, "duration")) return false;
   const native = nativeEffectDurationInfo(effect);
-  if (!native) return false;
+  if (!native || native.expired || !Number.isFinite(native.remaining) || !Number.isFinite(delta)) return false;
   return native.remaining + delta > 0 || canHudEffectAction(actor, effect, "remove");
 }
 
