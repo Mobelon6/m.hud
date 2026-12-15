@@ -53,3 +53,5 @@
 4D: execution.js объединяет tracker, policy, binding, request service; возвращает native consume result или false, не вызывает use повторно. Explicit registration/adapters; production entry не подключён.
 
 4E: native-bridge.js — explicit candidate adapter single verified consume descriptor + synchronous preUse observation, no additional Activity.use wrapper; no production registration. Timed start/release excluded from candidate until integration acceptance.
+
+5A: scripts/roll-revision/pool.js — чистая модель выбора d20, не источник игровых Roll или ресурсов. Native reconstruction/permissions/workflow остаются отдельным адаптером. См. audit/ROLL-REVISION.md.

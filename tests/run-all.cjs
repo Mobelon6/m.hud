@@ -26,6 +26,7 @@ const suites = [
   'spell-points-resource.cjs',
   'hp-resource-context.cjs',
   'inspiration-exhaustion-context.cjs',
+  'd20-revision-pool.cjs',
   'charge-edit-context.cjs',
   'effect-hud-permissions.cjs',
   'status-target-context.cjs',
