@@ -25,13 +25,28 @@ export const INFO_CARD_COLOR_LAYOUT_KEYS = Object.freeze([
   "altTokenHudTertiaryResourceColor"
 ]);
 
+// World disclosure policy is independent of visual presets and edit rights.
+export const INFO_CARD_PERMISSION_FIELDS = Object.freeze(["Name", "HealthBar", "HealthValues", "Resources", "Identity", "AC", "Movement", "Stealth", "Perception", "LegendaryActions", "LegendaryResistances", "Group"]);
+export const INFO_CARD_PERMISSION_MODES = Object.freeze(["native", "visible", "limited", "observer", "owner", "gm", "none"]);
+
+export function infoCardPermissionAllows(mode, { visible, native, isGM, permission }) {
+  if (!visible) return false;
+  switch (mode) {
+    case "visible": return true;
+    case "limited": case "observer": case "owner": return Boolean(isGM || permission(mode.toUpperCase()));
+    case "gm": return Boolean(isGM);
+    case "none": return false;
+    case "native": default: return Boolean(native);
+  }
+}
+
 export function createInfoCardsSubsystem(deps) {
   const {
     MODULE_ID, TOKEN_HUD_STEALTHY_FIELDS, TOKEN_RESOURCE_SLOT_ORDER, WORLD_LAYOUT_DEFAULTS, activePresetId, actorSummary,
     clone, escapeHTML, hudNumber, layoutSettings, localize, moduleSetting, movementEntries,
     isDnd5eGroupActor, groupActorMemberActors,
     normalizeHexColor, normalizeLayoutSettings, presetColorControlMarkup, subsystemSettingsCheckboxMarkup,
-    subsystemSettingsFooterMarkup, subsystemSettingsTextMarkup, tokenConfiguredBarAttribute, tokenConfiguredBarData,
+    subsystemSettingsFooterMarkup, subsystemSettingsTextMarkup, subsystemSettingsSelectMarkup, tokenConfiguredBarAttribute, tokenConfiguredBarData,
     tokenHudStealthyFieldState, tokenHudStealthyValueMasked,
     tokenResourceSlotFromAttribute, routeAvoidanceZones = () => ({ segments: [], rects: [] }),
     onPresentationSettingChange = null
@@ -76,7 +91,10 @@ export function createInfoCardsSubsystem(deps) {
   }
 
   function customAltTokenHudTokenVisible(token) {
-    if (!token || token.destroyed || !token.mesh) return false;
+    const doc = token?.document;
+    const scene = canvas?.scene;
+    if (!token || token.destroyed || !token.mesh || !scene || !doc?.id || doc.parent !== scene
+      || scene.tokens?.get?.(doc.id) !== doc || doc.object !== token) return false;
     // Rendering/culling is not visibility: an authorized Token outside the
     // camera still needs an edge card. Only Core semantic visibility can grant it.
     if (!game.user?.isGM && token.document?.hidden) return false;
@@ -114,18 +132,28 @@ export function createInfoCardsSubsystem(deps) {
   }
 
   function customAltTokenHudVisibilitySnapshot(token) {
-    // Always use the placed Token's native name/bar policy. Prototype defaults
-    // are not a second source of truth for an already placed Token.
-    return {
-      showName: customAltTokenHudDisplayModeAllows(token, token?.document?.displayName),
-      showResources: customAltTokenHudDisplayModeAllows(token, token?.document?.displayBars),
-      showDetails: customAltTokenHudHasObserverAccess(token),
-      showHealthValues: customAltTokenHudHasOwnerAccess(token)
+    // Native defaults preserve the placed Token's display modes and Actor
+    // permissions. Explicit category settings override only disclosure here.
+    const visible = customAltTokenHudTokenVisible(token);
+    const isGM = Boolean(game.user?.isGM);
+    const permission = level => {
+      try { return token?.actor?.testUserPermission?.(game.user, level) === true; }
+      catch (_error) { return false; }
     };
+    const bars = customAltTokenHudDisplayModeAllows(token, token?.document?.displayBars);
+    const details = customAltTokenHudHasObserverAccess(token);
+    const defaults = {
+      Name: customAltTokenHudDisplayModeAllows(token, token?.document?.displayName),
+      HealthBar: bars, HealthValues: bars && customAltTokenHudHasOwnerAccess(token),
+      Resources: bars, Identity: details, AC: details, Movement: details, Stealth: details,
+      Perception: details, LegendaryActions: details, LegendaryResistances: details, Group: details
+    };
+    return Object.fromEntries(INFO_CARD_PERMISSION_FIELDS.map(field => [field, infoCardPermissionAllows(
+      moduleSetting(`infoCardPermission${field}`, "native"), {visible, native: defaults[field], isGM, permission})]));
   }
 
   function customAltTokenHudPolicyChanged(before, after) {
-    return ["showName", "showResources", "showDetails", "showHealthValues"].some(key => before?.[key] !== after[key]);
+    return INFO_CARD_PERMISSION_FIELDS.some(key => before?.[key] !== after[key]);
   }
 
   function customAltTokenHudEnsureRoot() {
@@ -291,17 +319,16 @@ export function createInfoCardsSubsystem(deps) {
   function customAltTokenHudCardData(entry) {
     const token = entry?.token;
     const actor = token?.actor;
-    if (!token) return null;
-    const visibility = entry.visibility ?? customAltTokenHudVisibilitySnapshot(token);
-    const detailsAllowed = visibility.showDetails;
-    const name = visibility.showName
+    if (!customAltTokenHudTokenVisible(token)) return null;
+    const visibility = entry.visibility;
+    const name = visibility.Name
       ? String(token.document?.name ?? token.name ?? actor?.name ?? "").trim()
       : "";
     if (isDnd5eGroupActor?.(actor)) {
       // GroupData has no creature skills, AC or movement. In particular, asking
       // Stealthy for its passive Perception can return its missing-skill sentinel.
       // Group Observer access does not grant access to otherwise private members.
-      const members = detailsAllowed ? groupActorMemberActors(actor).filter(member => {
+      const members = visibility.Group ? groupActorMemberActors(actor).filter(member => {
         if (globalThis.game?.user?.isGM) return true;
         try { return member.testUserPermission(globalThis.game?.user, "LIMITED") === true; }
         catch (_) { return false; }
@@ -313,26 +340,27 @@ export function createInfoCardsSubsystem(deps) {
     }
     // Observer access controls Actor details independently of the Token name.
     // Do not even collect the full summary for a public name/bar-only card.
-    const summary = detailsAllowed && actor ? actorSummary(actor) : null;
-    const identity = detailsAllowed
+    const summary = visibility.Identity && actor ? actorSummary(actor) : null;
+    const identity = visibility.Identity
       ? String(summary?.isNpc ? summary.classLevel : (summary?.classTooltip || summary?.classLevel || "")).trim()
       : "";
-    const resources = visibility.showResources
-      ? TOKEN_RESOURCE_SLOT_ORDER.map(slot => customAltTokenHudResourceData(token, slot)).filter(Boolean).map(resource => {
-          // Native bar policy grants the visual fill. Exact HP has a separate
-          // Actor Owner gate, including when Observer grants other details.
-          return { ...resource, showValue: !resource.isHealth || visibility.showHealthValues };
-        }).filter(Boolean)
+    const resources = (visibility.HealthBar || visibility.HealthValues || visibility.Resources)
+      ? TOKEN_RESOURCE_SLOT_ORDER.map(slot => customAltTokenHudResourceData(token, slot)).filter(Boolean)
+        .filter(resource => resource.isHealth ? visibility.HealthBar || visibility.HealthValues : visibility.Resources)
+        .map(resource => ({ ...resource, showBar: !resource.isHealth || visibility.HealthBar,
+          showValue: !resource.isHealth || visibility.HealthValues }))
       : [];
 
-    const acRaw = detailsAllowed && actor ? Number(actor.system?.attributes?.ac?.value) : NaN;
+    const acValue = visibility.AC ? actor?.system?.attributes?.ac?.value : null;
+    const acRaw = acValue == null ? NaN : Number(acValue);
     const ac = Number.isFinite(acRaw) ? acRaw : null;
     const stealthSpec = TOKEN_HUD_STEALTHY_FIELDS.find(spec => spec.kind === "stealth");
     const perceptionSpec = TOKEN_HUD_STEALTHY_FIELDS.find(spec => spec.kind === "perception");
-    const stealth = detailsAllowed && stealthSpec ? customAltTokenHudStealthyData(token, stealthSpec) : null;
-    const perception = detailsAllowed && perceptionSpec ? customAltTokenHudStealthyData(token, perceptionSpec) : null;
-    const movement = detailsAllowed && actor ? movementEntries(actor) : [];
-    const legendary = detailsAllowed ? customAltTokenHudLegendaryData(actor) : [];
+    const stealth = visibility.Stealth && stealthSpec ? customAltTokenHudStealthyData(token, stealthSpec) : null;
+    const perception = visibility.Perception && perceptionSpec ? customAltTokenHudStealthyData(token, perceptionSpec) : null;
+    const movement = visibility.Movement && actor ? movementEntries(actor) : [];
+    const legendary = (visibility.LegendaryActions || visibility.LegendaryResistances)
+      ? customAltTokenHudLegendaryData(actor).filter(resource => resource.kind === "actions" ? visibility.LegendaryActions : visibility.LegendaryResistances) : [];
 
     if (!name && !identity && !resources.length && ac === null && !stealth && !perception && !movement.length && !legendary.length) return null;
     return { name, identity, resources, ac, stealth, perception, movement, legendary };
@@ -346,7 +374,7 @@ export function createInfoCardsSubsystem(deps) {
     const pct = Math.round(resource.pct * 1000) / 10;
     return `<div class="dio-alt-token-resource dio-alt-token-resource-${escapeHTML(resource.slot)}" style="--dio-alt-resource-color:${escapeHTML(resource.color)}">
       <div class="dio-alt-token-resource-label">${heading}${value}</div>
-      <div class="dio-alt-token-resource-track" aria-hidden="true"><span style="width:${pct}%"></span></div>
+      ${resource.showBar ? `<div class="dio-alt-token-resource-track" aria-hidden="true"><span style="width:${pct}%"></span></div>` : ""}
     </div>`;
   }
 
@@ -807,6 +835,12 @@ export function createInfoCardsSubsystem(deps) {
           await game.settings.set(MODULE_ID, key, String(form?.querySelector?.(`[name="${key}"]`)?.value ?? "").trim());
         }
 
+        for (const field of INFO_CARD_PERMISSION_FIELDS) {
+          const key = `infoCardPermission${field}`;
+          const value = form?.querySelector?.(`[name="${key}"]`)?.value;
+          if (INFO_CARD_PERMISSION_MODES.includes(value)) await game.settings.set(MODULE_ID, key, value);
+        }
+
         // Resource icon/colour choices remain part of the active visual preset so
         // switching presets keeps its existing appearance. They are edited here,
         // however, so every callout-card control lives in one settings menu.
@@ -838,6 +872,14 @@ export function createInfoCardsSubsystem(deps) {
           <p class="dio-token-hud-settings-hint">${escapeHTML(localize("DIOHUD.Settings.InfoCards.Menu.Hint"))}</p>
           <fieldset class="dio-subsystem-settings-group"><legend>${escapeHTML(localize("DIOHUD.Settings.InfoCards.General"))}</legend>
             ${subsystemSettingsCheckboxMarkup("customAltTokenHud", "DIOHUD.Settings.AltTokenHud.Name", "DIOHUD.Settings.AltTokenHud.Hint", Boolean(moduleSetting("customAltTokenHud", false)))}
+          </fieldset>
+          <fieldset class="dio-subsystem-settings-group"><legend>${escapeHTML(localize("DIOHUD.Settings.InfoCards.Permissions"))}</legend>
+            ${INFO_CARD_PERMISSION_FIELDS.map(field => {
+              const key = `infoCardPermission${field}`;
+              return subsystemSettingsSelectMarkup(key, `DIOHUD.Settings.InfoCards.Fields.${field}`,
+                "DIOHUD.Settings.InfoCards.PermissionHint", moduleSetting(key, "native"),
+                INFO_CARD_PERMISSION_MODES.map(value => ({value, label: `DIOHUD.Settings.InfoCards.Modes.${value}`})));
+            }).join("")}
           </fieldset>
           <fieldset class="dio-subsystem-settings-group"><legend>${escapeHTML(localize("DIOHUD.Settings.InfoCards.Resources"))}</legend>
             <p class="dio-info-card-preset-note">${escapeHTML(game.i18n.format("DIOHUD.Settings.InfoCards.ActivePresetHint", { preset: activePresetNumber }))}</p>
@@ -890,6 +932,14 @@ export function createInfoCardsSubsystem(deps) {
         onPresentationSettingChange?.();
       }
     });
+    for (const field of INFO_CARD_PERMISSION_FIELDS) {
+      game.settings.register(MODULE_ID, `infoCardPermission${field}`, {
+        name: `DIOHUD.Settings.InfoCards.Fields.${field}`, hint: "DIOHUD.Settings.InfoCards.PermissionHint",
+        scope: "world", config: false, type: String, default: "native",
+        choices: Object.fromEntries(INFO_CARD_PERMISSION_MODES.map(value => [value, `DIOHUD.Settings.InfoCards.Modes.${value}`])),
+        onChange: () => scheduleCustomAltTokenHudRefresh({ refreshContent: true })
+      });
+    }
     for (const [slot, nameKey] of [
       ["primary", "DIOHUD.Settings.AltTokenHud.PrimaryName"],
       ["secondary", "DIOHUD.Settings.AltTokenHud.SecondaryName"],

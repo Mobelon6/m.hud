@@ -208,9 +208,10 @@ assert.match(main, /isHealth: attribute === "attributes\.hp"/);
 // Native policy gates the bar; only Actor Owner or GM grants numeric HP.
 assert.match(main, /customAltTokenHudHasOwnerAccess/);
 assert.match(main, /testUserPermission\?\.\(game\.user, "OWNER"\)/);
-assert.match(main, /showHealthValues: customAltTokenHudHasOwnerAccess\(token\)/);
-assert.match(main, /showValue: !resource\.isHealth \|\| visibility\.showHealthValues/);
-assert.match(main, /visibility\.showResources/);
+assert.match(main, /HealthValues: bars && customAltTokenHudHasOwnerAccess\(token\)/);
+assert.match(main, /showValue: !resource\.isHealth \|\| visibility\.HealthValues/);
+assert.match(main, /showBar: !resource\.isHealth \|\| visibility\.HealthBar/);
+assert.match(main, /visibility\.Resources/);
 assert.match(main, /const value = resource\.showValue \?/);
 assert.doesNotMatch(main, /HEALTH_ESTIMATES?_SETTING|[Hh]ealthEstimate|health-estimate/);
 assert.doesNotMatch(css, /health-estimate/);

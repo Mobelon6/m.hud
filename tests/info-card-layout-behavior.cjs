@@ -39,7 +39,7 @@ function model({ width = 1280, height = 800, badge = false, sidebar = null } = {
   const document = { body, createElement: () => new Element(), createElementNS: () => new Element(),
     documentElement: { clientWidth: width, clientHeight: height }, getElementById: id => id === 'sidebar' && sidebar ? { getBoundingClientRect: () => sidebar } : null };
   const tokens = [];
-  const canvas = { ready: true, tokens: { placeables: tokens, highlightObjects: true, get: id => tokens.find(t => t.id === id) },
+  const canvas = { ready: true, scene: {tokens: new Map()}, tokens: { placeables: tokens, highlightObjects: true, get: id => tokens.find(t => t.id === id) },
     stage: { toGlobal: p => ({ x: p.x + pan.x, y: p.y + pan.y }) },
     app: { canvas: { getBoundingClientRect: () => ({ left: 0, top: 0, right: width, bottom: height, width, height }) }, renderer: { screen: { width, height } } } };
   canvas.activeLayer = canvas.tokens;
@@ -68,7 +68,9 @@ function model({ width = 1280, height = 800, badge = false, sidebar = null } = {
   const add = (id, x = 600, y = 380, size = 60) => {
     const t = { id, w: size, h: size, mesh: {}, isVisible: true, hover: true,
       document: { x: x - size / 2, y: y - size / 2, name: id, displayName: 30, displayBars: 30, isOwner: false },
-      actor: { level: 0, isOwner: false, testUserPermission(user, permission) { assert.ok(['OBSERVER', 'OWNER'].includes(permission)); return user.isGM || this.level >= (permission === 'OWNER' ? 3 : 2); }, system: { attributes: { hp: { value: 47 }, ac: { value: 17 } }, resources: { legact: { value: 2, max: 3 } } } } };
+      actor: { level: 0, isOwner: false, testUserPermission(user, permission) { assert.ok(['LIMITED', 'OBSERVER', 'OWNER'].includes(permission)); return user.isGM || this.level >= ({LIMITED:1,OBSERVER:2,OWNER:3}[permission]); }, system: { attributes: { hp: { value: 47 }, ac: { value: 17 } }, resources: { legact: { value: 2, max: 3 } } } } };
+    Object.assign(t.document, {id, parent: canvas.scene, object: t});
+    canvas.scene.tokens.set(id,t.document);
     tokens.push(t); return t;
   };
   const cards = () => body.children[0]?.children[1]?.children ?? [];
@@ -113,6 +115,36 @@ for (const level of [0, 1, 2, 3]) {
   m.api.onCanvasTearDown(); assert.equal(m.cards().length, 0); assert.equal(m.frames.size, 0); assert.equal(m.counts.observers, 0);
 }
 assert.equal(permissionCases, 576);
+
+// Explicit world policy overrides native name/bar display without changing Actor ownership.
+{
+  const m = model(), t = m.add('foreign');
+  t.document.displayName = t.document.displayBars = 0;
+  m.settings.infoCardPermissionName = 'visible';
+  m.settings.infoCardPermissionHealthBar = 'none';
+  m.settings.infoCardPermissionHealthValues = 'visible';
+  m.settings.infoCardPermissionAC = 'limited';
+  m.api.onHover(t,true);
+  let html = m.cards()[0].innerHTML;
+  assert.ok(html.includes('<strong>foreign</strong>'));
+  assert.ok(html.includes('47 / 100'));
+  assert.ok(!html.includes('width:47%'));
+  assert.ok(!html.includes('DIOHUD.AC'));
+  t.actor.level = 1;
+  m.api.scheduleRefresh({refreshContent:true});m.tick();
+  html = m.cards()[0].innerHTML;
+  assert.ok(html.includes('DIOHUD.AC'));
+  m.settings.infoCardPermissionHealthBar = 'visible';
+  m.settings.infoCardPermissionHealthValues = 'none';
+  m.api.scheduleRefresh({refreshContent:true});m.tick();
+  html = m.cards()[0].innerHTML;
+  assert.ok(html.includes('width:47%'));
+  assert.ok(!html.includes('47 / 100'));
+  t.document.hidden = true;
+  m.api.scheduleRefresh({refreshContent:true});m.tick();
+  assert.equal(m.cards().length,0);
+  assert.equal(t.actor.isOwner,false);
+}
 
 {
   const m = model(), t = m.add('owner-health');

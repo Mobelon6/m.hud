@@ -600,12 +600,37 @@
         "Menu": {
           "Name": "Token Callout Cards",
           "Label": "Callout card settings",
-          "Hint": "Card names and resources follow the placed Token’s name/bar display modes and configured bar attributes. Permitted health is shown as a bar; only the GM and Actor owners see current and maximum HP. Other details require GM or Observer access to the Actor.",
+          "Hint": "Configure disclosure independently for each card category. Native mode preserves the placed Token display modes and Actor permissions. Explicit grants apply only to visible tokens and data available to the client.",
           "Saved": "Callout card settings saved."
         },
         "General": "General",
         "Resources": "Card resources",
-        "ActivePresetHint": "Resource icons and colors belong to active visual preset #{preset}; resource names are shared world settings."
+        "ActivePresetHint": "Resource icons and colors belong to active visual preset #{preset}; resource names are shared world settings.",
+        "Permissions": "Data visibility",
+        "PermissionHint": "Visible tokens only. Does not change Actor permissions. Data unavailable to the client is not yet transferred.",
+        "Fields": {
+          "Name": "Name",
+          "HealthBar": "HP bar",
+          "HealthValues": "Numeric HP",
+          "Resources": "Other resources",
+          "Identity": "Class / level / CR",
+          "AC": "AC",
+          "Movement": "Movement",
+          "Stealth": "Stealth",
+          "Perception": "Perception",
+          "LegendaryActions": "Legendary actions",
+          "LegendaryResistances": "Legendary resistances",
+          "Group": "Group"
+        },
+        "Modes": {
+          "native": "Native",
+          "visible": "Everyone who sees the token",
+          "limited": "Limited or higher",
+          "observer": "Observer or higher",
+          "owner": "Owner and GM",
+          "gm": "GM only",
+          "none": "Nobody"
+        }
       },
       "TargetConfirmationHeight": {
         "Name": "Target selection window height",

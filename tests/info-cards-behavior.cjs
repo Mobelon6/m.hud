@@ -45,6 +45,7 @@ const assert = require('node:assert/strict');
     subsystemSettingsCheckboxMarkup: () => '',
     subsystemSettingsFooterMarkup: () => '',
     subsystemSettingsTextMarkup: () => '',
+    subsystemSettingsSelectMarkup: key => key,
     tokenConfiguredBarAttribute: () => '',
     tokenConfiguredBarData: () => null,
     tokenHudRadialStates: new Map(),
@@ -71,10 +72,12 @@ const assert = require('node:assert/strict');
   globalThis.ui = { notifications: { info() {} } };
   subsystem.registerSettings();
   assert.ok(registered.includes('customAltTokenHud'));
+  assert.equal(registered.filter(key => key.startsWith('infoCardPermission')).length,12);
   assert.ok(!registered.some(key => key.startsWith('altTokenHudHealthEstimate')));
   assert.ok(!registered.some(key => key.startsWith('altTokenHudNonOwner')));
   const Settings = subsystem.getSettingsConfigClass();
   const rendered = await new Settings()._renderHTML();
+  assert.match(rendered.innerHTML,/infoCardPermissionHealthValues/);
   assert.doesNotMatch(rendered.innerHTML, /NonOwnerVisibility|altTokenHudNonOwner|non-owner-visibility-grid/);
   assert.doesNotMatch(rendered.innerHTML, /[Hh]ealthEstimate|health-estimate/);
   await Settings.handleSubmit(null, { querySelector: () => null, querySelectorAll: () => [] }, {});

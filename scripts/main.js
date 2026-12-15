@@ -4519,6 +4519,7 @@ const infoCardsSubsystem = createInfoCardsSubsystem({
   subsystemSettingsCheckboxMarkup,
   subsystemSettingsFooterMarkup,
   subsystemSettingsTextMarkup,
+  subsystemSettingsSelectMarkup,
   tokenConfiguredBarAttribute,
   tokenConfiguredBarData,
   tokenHudStealthyFieldState,

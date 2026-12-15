@@ -120,6 +120,7 @@ const suites = [
   'token-resource-bars-behavior.cjs',
   'alt-token-hud-regression.cjs',
   'info-cards-behavior.cjs',
+  'info-card-permission-policy.cjs',
   'info-card-layout-behavior.cjs',
   'stealthy-regression.cjs',
   'stealthy-context-behavior.cjs',
