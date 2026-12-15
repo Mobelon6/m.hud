@@ -146,9 +146,16 @@ export function createTokenHudSubsystem(deps) {
     const bar = new Graphics();
     bar.name = `dio-resource-${slot}`;
     bar._dioCombatHudResourceSlot = slot;
-    token.bars.addChild(bar);
-    token._drawBar(drawIndex, bar, data);
-    bar.visible = true;
+    try {
+      // Draw before attaching so a failing native or third-party renderer
+      // cannot leave an untracked child inside the native bars container.
+      token._drawBar(drawIndex, bar, data);
+      token.bars.addChild(bar);
+    } catch (error) {
+      if (bar.parent) bar.parent.removeChild(bar);
+      bar.destroy?.();
+      throw error;
+    }
     let custom = tokenResourceCustomBars.get(token);
     if (!custom) {
       custom = new Set();
@@ -165,7 +172,10 @@ export function createTokenHudSubsystem(deps) {
     // row is rebuilt after that redraw rather than trying to survive it.
     removeCustomTokenResourceBars(token);
 
-    const nativeEntries = tokenNativeBarEntries(token).filter(entry => entry?.bar && entry.data);
+    // drawBars owns visibility. A valid attribute does not by itself grant
+    // permission to make a native hidden bar visible.
+    const allNativeEntries = tokenNativeBarEntries(token);
+    const nativeEntries = allNativeEntries.filter(entry => entry?.bar && entry.data && entry.bar.visible);
     if (!nativeEntries.length) return;
 
     // Foundry calls bar1 the primary resource bar and bar2 the secondary bar, but
@@ -185,7 +195,7 @@ export function createTokenHudSubsystem(deps) {
     // Foundry only has bar1/bar2 in v14. When DnD5e's tertiary character resource
     // is populated and is not already one of the two configured native bars, add a
     // third Graphics row. If bar2 is missing, this row naturally becomes row 2.
-    const tertiaryAlreadyNative = nativeEntries.some(entry => entry.slot === "tertiary");
+    const tertiaryAlreadyNative = allNativeEntries.some(entry => entry.slot === "tertiary");
     if (!tertiaryAlreadyNative) {
       const tertiary = drawCustomTokenResourceBar(token, "tertiary", 1);
       if (tertiary) rows.push({ kind: "tertiary", bar: tertiary });
@@ -196,7 +206,6 @@ export function createTokenHudSubsystem(deps) {
     const gap = Math.max(1, Math.round(scale));
 
     rows.forEach((row, index) => {
-      row.bar.visible = true;
       row.bar.position?.set?.(anchorX, anchorY + (index * (rowHeight + gap)));
     });
   }
@@ -206,7 +215,7 @@ export function createTokenHudSubsystem(deps) {
     tokenResourceLayoutQueued.add(token);
     const run = () => {
       tokenResourceLayoutQueued.delete(token);
-      if (!token?.destroyed && token?.bars) {
+      if (!token?.destroyed && token?.bars && canvas?.ready && token.document?.parent === canvas.scene) {
         try { layoutTrackedTokenResourceBars(token); }
         catch (error) { console.warn(`${MODULE_ID} | Failed to arrange token hover resource bars`, error); }
       }
@@ -221,8 +230,7 @@ export function createTokenHudSubsystem(deps) {
       const tokenActor = token?.actor;
       if (!tokenActor) continue;
       const sameActor = tokenActor === actor
-        || String(tokenActor.uuid ?? "") === String(actor.uuid ?? "")
-        || String(tokenActor.id ?? "") === String(actor.id ?? "");
+        || (Boolean(tokenActor.uuid && actor.uuid) && tokenActor.uuid === actor.uuid);
       if (!sameActor) continue;
       try {
         token.drawBars?.();
