@@ -39,6 +39,11 @@ export function inspectNativeException(activity,config,{
   if(!selection||selection.action||selection.spellSlot!==Boolean(activity.requiresSpellSlot&&activity.consumption?.spellSlot)||
      activity.requiresSpellSlot!==liveActivity.requiresSpellSlot||
      activity.consumption?.spellSlot!==liveActivity.consumption?.spellSlot)return null;
+  if(selection.resources.length!==targets.length||
+     selection.resources.some((index,n)=>index!==n)||
+     activity.activation?.type!==liveActivity.activation?.type||
+     activity.activation?.value!==liveActivity.activation?.value||
+     activationTypes?.[activity.activation?.type]?.consume)return null;
   const signatures=selection.resources.map(index=>signature(targets[index]));
   if(signatures.some(s=>!s)||selection.resources.some((index,n)=>JSON.stringify(signature(liveTargets[index]))!==JSON.stringify(signatures[n])))return null;
   if(selection.spellSlot){
@@ -47,8 +52,11 @@ export function inspectNativeException(activity,config,{
        item.system.level!==live.system?.level||item.system.method!==live.system?.method||
        pool?.level!==item.system.level)return null;
   }
+  // A preparation change must never be smuggled into this consumption-only exception.
+  if(item.type!==live.type)return null;
   const observation=nativeConsumptionFacts(activity,config,{nativePath:true,activationTypes,initialConsume,includeCosts:true});
-  if(observation.unresolved.length||observation.facts.some(f=>f.state==="unknown"))return null;
+  if(observation.unresolved.length||observation.facts.some(f=>f.state==="unknown"||
+    (f.category==="preparation"&&f.state!=="clear")))return null;
   const rows=observation.costs;
   if(rows.length!==selection.resources.length+Number(selection.spellSlot)||
      rows.some(r=>!integer(r.required)||!integer(r.available)||r.selector===null)||
@@ -62,7 +70,7 @@ export function inspectNativeException(activity,config,{
   const consume={action:selection.action,spellSlot:selection.spellSlot&&!skip.has("spellSlot"),
     resources:selection.resources.filter(i=>!skip.has(i))};
   // Scope is a canonical comparison, not a secret or a grant.
-  const scope=JSON.stringify(["native-fixed-v1",actor.uuid,item.uuid,activity.uuid,selection,signatures,
+  const scope=JSON.stringify(["native-fixed-v2",actor.uuid,item.uuid,activity.uuid,selection,signatures,activity.activation?.type??null,activity.activation?.value??null,
     rows.map(r=>[r.category,r.subject,r.required,r.available,r.selector])]);
   if(scope.length>4096)return null;
   return Object.freeze({scope,spendModes:Object.freeze(["skip-deficit"]),

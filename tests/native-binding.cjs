@@ -1,0 +1,50 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+(async()=>{const dir=path.join(__dirname,'../scripts/activity-execution');const load=file=>'data:text/javascript;base64,'+Buffer.from(fs.readFileSync(path.join(dir,file),'utf8').replace(/from "\.\/(.*?)"/g,(_m,dep)=>'from "'+load(dep)+'"')).toString('base64');const api=await import(load('native-binding.js'));
+const {createNativeExceptionBinding:create}=api;
+const gm={id:"g",isGM:true,active:true},p={id:"p",isGM:false,active:true},q={id:"q",isGM:false,active:true};
+const users=new Map([gm,p,q].map(u=>[u.id,u]));
+const owner=u=>u===p;
+const pool=(value,max=3)=>({value,max,spent:max-value,autoDestroy:false});
+function fixture(){
+ const actor={uuid:"Actor.a",name:"A",isOwner:true,items:new Map(),system:{spells:{}},testUserPermission:owner};
+ const item={id:"i",uuid:"Actor.a.Item.i",type:"feat",actor,isOwner:true,testUserPermission:owner,system:{uses:pool(0),activities:new Map()}};
+ const material={id:"m",uuid:"Actor.a.Item.m",isOwner:true,testUserPermission:owner,system:{quantity:2,uses:{autoDestroy:false}}};
+ const activity={id:"a",uuid:item.uuid+".Activity.a",name:"Use",actor,item,requiresSpellSlot:false,activation:{type:"action",value:1},consumption:{spellSlot:false,targets:[{type:"itemUses",value:"1"},{type:"material",target:"m",value:"1"}]}};
+ actor.items.set(item.id,item);actor.items.set(material.id,material);item.system.activities.set(activity.id,activity);
+ return {actor,item,material,activity};
+}
+const a=fixture(),b=fixture();let current=p,verified=true,policies={},activationTypes={action:{}},calls=0;
+const opts={currentUser:()=>current,lookupUser:id=>users.get(id),verifyPath:()=>verified,readPolicies:()=>policies,readActivationTypes:()=>activationTypes};
+const player=create(opts),master=create({...opts,currentUser:()=>gm});
+const config=()=>({consume:{action:false,spellSlot:false,resources:[0,1]},scaling:0,spell:{slot:null}});
+const initial={action:false,spellSlot:false,resources:[0,1]},choice={kind:"approve",spend:"skip-deficit"};
+const usageConfig=config(),messageConfig={data:{}};
+const capture=(c=usageConfig,over={})=>player.capture({activity:a.activity,usageConfig:c,messageConfig,initialConsume:initial,
+ originalConsume:function(u,m){calls++;assert.equal(this,a.activity);assert.equal(u,c);assert.equal(m,messageConfig);assert.equal(u.consume.resources.join(","),"1");return {native:true};},...over});
+const r=capture();assert.ok(r);assert.equal(capture(),null);
+const wire={id:"session:1",scope:r.options.scope,...r.selection};
+const inspect=(req=wire,sender=p)=>master.inspectGM({request:req,sender,actor:b.actor,activity:b.activity});
+assert.equal(inspect().scope,r.options.scope);assert.equal(inspect(wire,q),null);
+assert.equal(inspect({...wire,scope:"fake"}),null);
+assert.equal(inspect({...wire,selection:{...wire.selection,resources:[0]}}),null);
+assert.equal(inspect({...wire,actorUuid:"Actor.other"}),null);
+assert.equal(inspect({...wire,selection:{...wire.selection,scaling:1}}),null);
+verified=false;assert.equal(inspect(),null);assert.equal(capture(config()),null);verified=true;
+b.material.testUserPermission=()=>false;assert.equal(inspect(),null);b.material.testUserPermission=owner;
+b.material.system.quantity=1;assert.equal(inspect(),null);b.material.system.quantity=2;
+b.activity.activation.value=2;assert.equal(inspect(),null);b.activity.activation.value=1;
+policies={charges:"warn"};assert.equal(inspect(),null);policies={};
+activationTypes={action:{consume:{property:"x"}}};assert.equal(inspect(),null);activationTypes={action:{}};
+assert.equal(r.options.validate(choice),true);
+a.material.system.quantity=1;assert.equal(r.options.validate(choice),false);assert.equal(await r.options.execute(choice),false);a.material.system.quantity=2;
+current=q;assert.equal(r.options.validate(choice),false);current=p;
+assert.equal(r.options.validate(choice),true);
+assert.equal((await r.options.execute(choice)).native,true);assert.equal(await r.options.execute(choice),false);assert.equal(calls,1);
+const c=config(),second=capture(c);c.consume={...c.consume};assert.equal(second.options.validate(choice),false);
+assert.equal(await second.options.execute(choice),false);assert.equal(calls,1);
+const partial=config();partial.consume.resources=[0];assert.equal(capture(partial,{initialConsume:partial.consume}),null);
+const other=config();a.material.testUserPermission=()=>false;assert.equal(capture(other),null);
+
+console.log('PASS: independent GM recomputation and original native invocation binding');
+})().catch(error=>{console.error(error);process.exitCode=1;});

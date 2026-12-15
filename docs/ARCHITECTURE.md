@@ -43,3 +43,5 @@
 4C: request-probe.js — ручная синтетическая проверка в Foundry, отдельный namespace, фиктивные документы и счётчики, не manifest entry; см. audit/GM-REQUEST-LIVE-PROBE.md.
 
 4D: native-exception.js — ограниченный read-only plan и once-only callback для fixed native skip-deficit; native-facts.js отдаёт local evidence; оригинальный consume сохраняет владение расходом. Не подключён к hooks/main.
+
+4D: native-binding.js связывает ограниченный план с original consume и независимым GM inspect; verifyPath/readPolicies/readActivationTypes обязательные адаптеры, без автоматической регистрации.
