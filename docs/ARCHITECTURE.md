@@ -28,3 +28,6 @@
 
 
 4C: scripts/activity-execution/request-lifecycle.js владеет только одноразовым локальным continuation ожидающего разрешения. Транспорт, GM authority validation и UI отдельно; ChatMessage flags не являются подтверждением разрешения. См. [audit/GM-REQUESTS.md](audit/GM-REQUESTS.md). Не подключать до проверки transport и provider paths; существующие transition flows пока сохранены.
+
+
+4C: request-inbox.js — изолированный GM-side inbox, валидация UUID/OWNER и вызов отдельного authority inspect, строгий query routing с context.user. Scope связывает решение с проверенным контекстом, не выдаёт полномочия; production transport/inspect ещё не подключены. Не хранить разрешения в chat flags.

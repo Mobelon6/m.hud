@@ -1,0 +1,131 @@
+// Isolated GM inbox and User.query routing. No registration or production
+// permission grant. Context.user must be established by the host transport.
+export const ACTIVITY_REQUEST_QUERY = "dio-combat-hud.activityRequest";
+const modes = ["native", "skip-deficit", "remaining"];
+const string = (v, max=512) => typeof v === "string" && v.trim().length > 0 && v.length <= max;
+const keys = (v, expected) => v && typeof v === "object" && !Array.isArray(v) &&
+  Object.keys(v).length === expected.length && expected.every(k => Object.hasOwn(v,k));
+const integer = n => Number.isSafeInteger(n) && n >= 0;
+const unique = a => [...new Set(a)];
+function requestData(raw) {
+  if (!keys(raw, ["id","actorUuid","activityUuid","scope","selection"]) ||
+      !string(raw.id,160) || !string(raw.actorUuid) || !string(raw.activityUuid) ||
+      !string(raw.scope,4096)) return null;
+  const s = raw.selection;
+  if (!keys(s, ["slot","scaling","action","spellSlot","resources"]) ||
+      !(s.slot === null || (typeof s.slot === "string" && /^(spell[1-9]|pact)$/.test(s.slot))) ||
+      !integer(s.scaling) || typeof s.action !== "boolean" || typeof s.spellSlot !== "boolean" ||
+      !Array.isArray(s.resources) || s.resources.length > 128 || !s.resources.every(integer)) return null;
+  return Object.freeze({id:raw.id, actorUuid:raw.actorUuid, activityUuid:raw.activityUuid,
+    scope:raw.scope, selection:Object.freeze({slot:s.slot, scaling:s.scaling,
+      action:s.action, spellSlot:s.spellSlot, resources:Object.freeze(unique(s.resources).sort((a,b)=>a-b))})});
+}
+const rejected = () => ({status:"rejected"});
+
+export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, resolveUuid, inspect, sendDecision, onError = () => {} } = {}) {
+  if ([currentUser,activeGM,lookupUser,resolveUuid,inspect,sendDecision].some(fn=>typeof fn !== "function")) throw new TypeError("Missing request authority adapters");
+  const records = new Map();
+  const validUser = user => Boolean(user?.id && user.active === true && lookupUser(user.id) === user);
+  const responsible = () => { const user=currentUser(); return validUser(user) && user.isGM === true && activeGM() === user; };
+  const authorized = record => responsible() && currentUser() === record.gm && validUser(record.sender) && record.sender.isGM === false;
+  const report = e => { try { onError(e); } catch {} };
+  const terminal = (record,state) => {
+    record.state=state;
+    // Keep only session-local replay identity and status, not game data.
+    record.request=record.review=null;
+  };
+  async function review(record) {
+    if (!authorized(record)) return null;
+    const {request,sender} = record;
+    const actor = await resolveUuid(request.actorUuid);
+    const activity = await resolveUuid(request.activityUuid);
+    const item = activity?.item;
+    if (!actor || actor.uuid !== request.actorUuid || activity?.uuid !== request.activityUuid ||
+        activity.actor !== actor || item?.actor !== actor ||
+        actor.items?.get?.(item.id) !== item || item.system?.activities?.get?.(activity.id) !== activity ||
+        actor.testUserPermission?.(sender,"OWNER") !== true ||
+        item.testUserPermission?.(sender,"OWNER") !== true || !authorized(record)) return null;
+    // The adapter must independently derive reasons/scope and allowed modes
+    // from live native/provider evidence, never echo the request scope.
+    const result = await inspect({request,sender,actor,activity});
+    if (!authorized(record) || result?.scope !== request.scope ||
+        !Array.isArray(result?.spendModes) || !result.spendModes.length ||
+        result.spendModes.some(mode=>!modes.includes(mode))) return null;
+    return Object.freeze({scope:result.scope, spendModes:Object.freeze(unique(result.spendModes))});
+  }
+  async function submit(raw,sender) {
+    if (!responsible() || !validUser(sender) || sender.isGM !== false) return rejected();
+    const request=requestData(raw);
+    if (!request || records.has(request.id)) return rejected();
+    const record={id:request.id,request,sender,gm:currentUser(),state:"validating",review:null};
+    records.set(record.id,record);
+    try {
+      const result=await review(record);
+      if (record.state !== "validating") return rejected();
+      if (!result) { terminal(record,"stale"); return rejected(); }
+      record.review=result; record.state="pending";
+      return {status:"pending"};
+    } catch (e) {
+      if (record.state === "validating") terminal(record,"failed");
+      report(e); return rejected();
+    }
+  }
+  function cancel(id,sender) {
+    const record=records.get(id);
+    if (!record || record.sender !== sender || !validUser(sender) || !responsible() ||
+        !["validating","pending","rechecking"].includes(record.state)) return rejected();
+    terminal(record,"cancelled"); return {status:"cancelled"};
+  }
+  async function decide(id,choice) {
+    const record=records.get(id);
+    if (record?.state !== "pending" || !authorized(record)) return false;
+    const deny=keys(choice,["kind"]) && choice.kind==="deny";
+    const approve=keys(choice,["kind","spend"]) && choice.kind==="approve" && record.review.spendModes.includes(choice.spend);
+    if (!deny && !approve) return false;
+    const decision=Object.freeze(deny ? {kind:"deny",scope:record.review.scope} :
+      {kind:"approve",spend:choice.spend,scope:record.review.scope});
+    record.state="rechecking";
+    try {
+      // A deny needs no resource evidence; an approval must still have the
+      // same independently derived scope and supported mode.
+      const current=approve ? await review(record) : record.review;
+      if (record.state !== "rechecking") return false;
+      if (!authorized(record) || !current || (approve && !current.spendModes.includes(decision.spend))) {
+        terminal(record,"stale"); return false;
+      }
+      record.state="sending";
+      // Transport failures are ambiguous; never re-send an approval.
+      const reply=await sendDecision(record.sender,{kind:"decision",id,decision});
+      terminal(record,reply?.status==="accepted" ? (deny?"denied":"delivered") : "undelivered");
+      return reply?.status==="accepted";
+    } catch(e) { if (["rechecking","sending"].includes(record.state)) terminal(record,"undelivered"); report(e); return false; }
+  }
+  function reconcileAuthority() {
+    for (const record of records.values()) {
+      if (["validating","pending","rechecking"].includes(record.state) && !authorized(record)) terminal(record,"unavailable");
+    }
+  }
+  function pendingRequests() {
+    if (!responsible()) return [];
+    return [...records.values()].filter(r=>r.state==="pending" && authorized(r))
+      .map(r=>Object.freeze({id:r.id, requesterId:r.sender.id, request:r.request, spendModes:r.review.spendModes}));
+  }
+  return Object.freeze({submit,cancel,decide,reconcileAuthority,pendingRequests});
+}
+
+export function createActivityRequestQueryHandler({inbox,lifecycle}) {
+  return async (data,context) => {
+    const sender=context?.user;
+    if (!sender || !data || typeof data!=="object") return rejected();
+    if (keys(data,["kind","request"]) && data.kind==="submit") return inbox.submit(data.request,sender);
+    if (keys(data,["kind","id"]) && data.kind==="cancel" && string(data.id,160)) return inbox.cancel(data.id,sender);
+    if (keys(data,["kind","id","decision"]) && data.kind==="decision" && string(data.id,160)) {
+      const d=data.decision;
+      if (!string(d?.scope,4096) ||
+          !(keys(d,["kind","scope"]) && d.kind==="deny" ||
+            keys(d,["kind","scope","spend"]) && d.kind==="approve" && modes.includes(d.spend))) return rejected();
+      return {status:await lifecycle.decide(data.id,d,sender) ? "accepted" : "rejected"};
+    }
+    return rejected();
+  };
+}

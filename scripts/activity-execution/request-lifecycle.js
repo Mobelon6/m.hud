@@ -31,13 +31,14 @@ export function createActivityRequestLifecycle({
     return true;
   }
 
-  function open(operation, { validate, execute, spendModes = ["native"], beginHold, endHold } = {}) {
+  function open(operation, { validate, execute, spendModes = ["native"], scope, beginHold, endHold } = {}) {
     if (!operation || typeof operation !== "object") throw new TypeError("Expected an operation identity");
     const previous = operations.get(operation);
     if (previous) return previous.handle;
     if (typeof validate !== "function" || typeof execute !== "function" ||
         !Array.isArray(spendModes) || !spendModes.length ||
         spendModes.some(mode => !spendOptions.includes(mode)) ||
+        (scope !== undefined && (typeof scope !== "string" || !scope.trim() || scope.length > 4096)) ||
         ((beginHold != null || endHold != null) &&
           (typeof beginHold !== "function" || typeof endHold !== "function"))) {
       throw new TypeError("Invalid request continuation");
@@ -47,7 +48,7 @@ export function createActivityRequestLifecycle({
     const allowed = Object.freeze([...new Set(spendModes)]);
     let resolve;
     const result = new Promise(done => { resolve = done; });
-    const handle = Object.freeze({ id, gmId: authorized(gm) ? gm.id : null, spendModes: allowed, result });
+    const handle = Object.freeze({ id, gmId: authorized(gm) ? gm.id : null, spendModes: allowed, scope, result });
     const record = { id, handle, state: "pending", gm, validate, execute, resolve, endHold, hold: null };
     operations.set(operation, record);
     pending.set(id, record);
@@ -62,7 +63,8 @@ export function createActivityRequestLifecycle({
   async function decide(id, decision, authenticatedUser) {
     const record = pending.get(id);
     if (record?.state !== "pending" || authenticatedUser !== record.gm ||
-        !authorized(authenticatedUser) || !decision || typeof decision !== "object") return false;
+        !authorized(authenticatedUser) || !decision || typeof decision !== "object" ||
+        decision.scope !== record.handle.scope) return false;
     if (decision.kind === "deny") {
       if (decision.spend !== undefined) return false;
       return finish(record, "denied");
