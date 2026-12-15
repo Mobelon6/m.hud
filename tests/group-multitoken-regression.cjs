@@ -108,11 +108,11 @@ assert.match(source, /CUSTOM_DND5E_SELECTED_STATUS_SETTING = "toggle-status-effe
 assert.match(source, /function customDnd5eSelectedStatusPropagationEnabled\(\)/);
 assert.match(source, /function createFocusedConfiguredStatus\(actor, statusId\)[\s\S]*flags\.\$\{CUSTOM_DND5E_ID\}\.ignore[\s\S]*ActiveEffect\.create/);
 assert.match(source, /function deleteFocusedConfiguredStatus\(actor, statusId\)[\s\S]*setFlag\(CUSTOM_DND5E_ID, "ignore", true\)[\s\S]*deleteEmbeddedDocuments\("ActiveEffect"/);
-const focusedActionBlock = source.slice(source.indexOf('async function runFocusedActorStatusAction'), source.indexOf('async function runConfiguredStatusAction'));
+const focusedActionBlock = source.slice(source.indexOf('async function runManualActorGroupStatusAction'), source.indexOf('async function runConfiguredStatusAction'));
 assert.doesNotMatch(focusedActionBlock, /toggleStatusEffect\(/, 'focused status branch must not trigger Custom D&D propagation through Actor.toggleStatusEffect');
-assert.match(source, /function runConfiguredStatusAction\(actor, statusId, active\)[\s\S]*if \(focusedStatusTarget\(actor\)\) return runFocusedActorStatusAction[\s\S]*manualActorGroupActive\(\) \|\| groupTokenModeActive\(\)[\s\S]*runManualActorGroupStatusAction[\s\S]*return runStandardTokenHudStatusAction/);
+assert.match(source, /function runConfiguredStatusAction\(actor, statusId, active, targets = uniqueStatusTargets\(actor\)\)[\s\S]*if \(focusedStatusTarget\(actor\)\) return runFocusedActorStatusAction[\s\S]*manualActorGroupActive\(\) \|\| groupTokenModeActive\(\)[\s\S]*runManualActorGroupStatusAction[\s\S]*nativeStatusSelectionMatches\(targets\)[\s\S]*return runStandardTokenHudStatusAction/);
 assert.match(source, /setSelectedStatus\(actor, statusId, active\)[\s\S]*runConfiguredStatusAction\(actor, String\(statusId\), Boolean\(active\)\)/);
-assert.match(source, /setSelectedStatusWithDuration\(actor, statusId, value, unit\)[\s\S]*runConfiguredStatusAction\(actor, String\(statusId\), true\)/);
+assert.match(source, /setSelectedStatusWithDuration\(actor, statusId, value, unit\)[\s\S]*runConfiguredStatusAction\(actor, String\(statusId\), true, targets\)/);
 
 
 // Picker-created multi groups must work without controlling or requiring Tokens

@@ -28,6 +28,7 @@ const suites = [
   'inspiration-exhaustion-context.cjs',
   'charge-edit-context.cjs',
   'effect-hud-permissions.cjs',
+  'status-target-context.cjs',
   'dnd5e-area-compatibility.cjs',
   'area-preview-targeting.cjs',
   'area-volume-behavior.cjs',

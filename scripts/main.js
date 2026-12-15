@@ -5748,17 +5748,22 @@ function statusTargetNeedsChange(target, statusId, active) {
   return Boolean(active) ? !isActive : isActive;
 }
 
-function standardStatusAnchorTarget(actor, statusId, active) {
-  const targets = uniqueStatusTargets(actor);
+function nativeStatusSelectionMatches(targets) {
+  const controlled = collectionContents(canvas?.tokens?.controlled);
+  // Compare exact placeables, not Actor ids, and do not collapse native
+  // duplicates: two linked tokens must not toggle the same Actor twice.
+  return Boolean(targets.length && controlled.length === targets.length &&
+    targets.every(target => target.token && controlled.includes(target.token) && hudTargetCanExecute(target)));
+}
+
+function standardStatusAnchorTarget(targets, statusId, active) {
   return targets.find(target => statusTargetNeedsChange(target, statusId, active)) ?? null;
 }
 
-async function waitForStandardStatusOutcome(actor, statusId, active, timeout = 1800) {
+async function waitForStandardStatusOutcome(targets, statusId, active, timeout = 1800) {
   const deadline = Date.now() + Math.max(0, Number(timeout) || 0);
-  const reached = () => {
-    const state = statusSelectionState(actor, statusId);
-    return Boolean(active) ? state.all : state.active === 0;
-  };
+  const reached = () => targets.every(target =>
+    hudTargetCanExecute(target) && !statusTargetNeedsChange(target, statusId, active));
   if (reached()) return true;
   while (Date.now() < deadline) {
     await new Promise(resolve => setTimeout(resolve, 25));
@@ -5801,6 +5806,7 @@ async function createFocusedConfiguredStatus(actor, statusId) {
   }
 
   const effect = await ActiveEffect.fromStatusEffect(String(statusId));
+  if (!resourceActorCanWrite(actor) || !hudEffectPermission("apply") || !effect) return false;
   const bypassSelectedPropagation = customDnd5eSelectedStatusPropagationEnabled();
   const hadIgnoreFlag = Boolean(effect.getFlag?.(CUSTOM_DND5E_ID, "ignore"));
   if (bypassSelectedPropagation) {
@@ -5828,7 +5834,11 @@ async function createFocusedConfiguredStatus(actor, statusId) {
 
 async function deleteFocusedConfiguredStatus(actor, statusId) {
   const effect = actorConfiguredStatusEffect(actor, statusId);
-  if (!effect) return false;
+  // deleteEmbeddedDocuments addresses Actor-owned effects only; a transferred
+  // Item effect with the same local id must not delete an unrelated effect.
+  if (!effect?.isOwner || effect.isConcealed ||
+      !collectionContents(actor.effects).includes(effect) ||
+      !resourceActorCanWrite(actor) || !hudEffectPermission("remove")) return false;
 
   const bypassSelectedPropagation = customDnd5eSelectedStatusPropagationEnabled();
   const hadIgnoreFlag = Boolean(effect.getFlag?.(CUSTOM_DND5E_ID, "ignore"));
@@ -5839,6 +5849,12 @@ async function deleteFocusedConfiguredStatus(actor, statusId) {
   }
 
   try {
+    if (!resourceActorCanWrite(actor) || !hudEffectPermission("remove") ||
+        !collectionContents(actor.effects).includes(effect)) {
+      if (bypassSelectedPropagation && !hadIgnoreFlag && effect.isOwner &&
+          collectionContents(actor.effects).includes(effect)) await effect.unsetFlag(CUSTOM_DND5E_ID, "ignore");
+      return false;
+    }
     await actor.deleteEmbeddedDocuments("ActiveEffect", [effect.id], { animate: false });
     return true;
   } catch (error) {
@@ -5852,30 +5868,7 @@ async function deleteFocusedConfiguredStatus(actor, statusId) {
   }
 }
 
-async function runFocusedActorStatusAction(actor, statusId, active) {
-  const target = focusedStatusTarget(actor);
-  if (!hudTargetCanExecute(target)) return false;
-  const currentlyActive = actorHasConfiguredStatus(target.actor, statusId);
-  const shouldBeActive = Boolean(active);
-  if (shouldBeActive === currentlyActive) return false;
-
-  if (shouldBeActive) {
-    const existing = actorConfiguredStatusEffect(target.actor, statusId);
-    // Re-enable an existing disabled configured status rather than creating a
-    // duplicate. Custom D&D only propagates create/delete operations.
-    if (existing?.disabled) {
-      await existing.update({ disabled: false });
-      return true;
-    }
-    await createFocusedConfiguredStatus(target.actor, statusId);
-    return true;
-  }
-
-  return await deleteFocusedConfiguredStatus(target.actor, statusId);
-}
-
-async function runManualActorGroupStatusAction(actor, statusId, active) {
-  const targets = uniqueStatusTargets(actor);
+async function runManualActorGroupStatusAction(actor, statusId, active, targets = uniqueStatusTargets(actor)) {
   return runTargetSequence(targets, async ({ actor: targetActor }) => {
     if (!hudEffectPermission(active ? "apply" : "remove")) return false;
     const currentlyActive = actorHasConfiguredStatus(targetActor, statusId);
@@ -5884,25 +5877,35 @@ async function runManualActorGroupStatusAction(actor, statusId, active) {
     if (shouldBeActive) {
       const existing = actorConfiguredStatusEffect(targetActor, statusId);
       if (existing?.disabled) {
+        if (!existing.isOwner || existing.isConcealed) return false;
         await existing.update({ disabled: false });
         return true;
       }
-      await createFocusedConfiguredStatus(targetActor, statusId);
-      return true;
+      return Boolean(await createFocusedConfiguredStatus(targetActor, statusId));
     }
     return await deleteFocusedConfiguredStatus(targetActor, statusId);
   }, "Manual actor-group status action failed");
 }
 
-async function runConfiguredStatusAction(actor, statusId, active) {
-  if (!selectedTokenTargets(actor).length) return false;
-  if (focusedStatusTarget(actor)) return runFocusedActorStatusAction(actor, statusId, active);
-  if (manualActorGroupActive() || groupTokenModeActive()) return runManualActorGroupStatusAction(actor, statusId, active);
-  return runStandardTokenHudStatusAction(actor, statusId, active);
+async function runFocusedActorStatusAction(actor, statusId, active, targets = uniqueStatusTargets(actor)) {
+  return runManualActorGroupStatusAction(actor, statusId, active, targets);
 }
 
-async function runStandardTokenHudStatusAction(actor, statusId, active) {
-  const anchor = standardStatusAnchorTarget(actor, statusId, active);
+async function runConfiguredStatusAction(actor, statusId, active, targets = uniqueStatusTargets(actor)) {
+  if (!targets.length || !hudEffectPermission(active ? "apply" : "remove")) return false;
+  if (focusedStatusTarget(actor)) return runFocusedActorStatusAction(actor, statusId, active, targets);
+  if (manualActorGroupActive() || groupTokenModeActive()) return runManualActorGroupStatusAction(actor, statusId, active, targets);
+  // The Core status action is a toggle on current Canvas selection. Keep the
+  // normal native path only for the identical selection and a uniform change.
+  if (!nativeStatusSelectionMatches(targets) ||
+      !targets.every(target => statusTargetNeedsChange(target, statusId, active))) {
+    return runManualActorGroupStatusAction(actor, statusId, active, targets);
+  }
+  return runStandardTokenHudStatusAction(actor, statusId, active, targets);
+}
+
+async function runStandardTokenHudStatusAction(actor, statusId, active, targets = uniqueStatusTargets(actor)) {
+  const anchor = standardStatusAnchorTarget(targets, statusId, active);
   if (!anchor?.token) return false;
 
   const hud = canvas?.hud?.token;
@@ -5925,7 +5928,11 @@ async function runStandardTokenHudStatusAction(actor, statusId, active) {
     // listener rather than calling Actor/ActiveEffect APIs or an internal action
     // handler from dio-combat-hud.
     await hud.bind(anchor.token);
-    if (!hudTargetCanExecute(anchor) || !hudEffectPermission(active ? "apply" : "remove")) return false;
+    if (!hudEffectPermission(active ? "apply" : "remove")) return false;
+    if (!nativeStatusSelectionMatches(targets) ||
+        !targets.every(target => statusTargetNeedsChange(target, statusId, active))) {
+      return await runManualActorGroupStatusAction(actor, statusId, active, targets);
+    }
     const root = hud.element;
     const selector = `[data-action="effect"][data-status-id="${CSS.escape(String(statusId))}"]`;
     const button = root?.querySelector?.(selector);
@@ -5948,8 +5955,7 @@ async function runStandardTokenHudStatusAction(actor, statusId, active) {
       // that is not an operation failure. The resulting Actor state below is
       // the source of truth.
     }
-    await waitForStandardStatusOutcome(actor, statusId, active);
-    return true;
+    return await waitForStandardStatusOutcome(targets, statusId, active);
   } finally {
     try {
       if (priorRendered && priorObject) {
@@ -5997,11 +6003,11 @@ async function setSelectedStatusWithDuration(actor, statusId, value, unit) {
   if (!Number.isFinite(amount) || amount <= 0) throw new Error("Duration must be greater than zero.");
   const normalizedUnit = normalizedEffectTimerUnit(unit);
   const targets = uniqueStatusTargets(actor);
-  await runConfiguredStatusAction(actor, String(statusId), true);
+  await runConfiguredStatusAction(actor, String(statusId), true, targets);
   for (const target of targets) {
     if (!hudTargetCanExecute(target) || !hudEffectPermission("duration")) continue;
     const effect = actorConfiguredStatusEffect(target.actor, statusId);
-    if (!effect?.isOwner || effect.disabled) continue;
+    if (!effect?.isOwner || effect.disabled || effect.isConcealed) continue;
     await setEffectTimer(effect, amount, normalizedUnit);
   }
   uiState.statusDurationValue = String(amount);
