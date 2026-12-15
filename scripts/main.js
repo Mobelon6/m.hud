@@ -4216,12 +4216,16 @@ function movementDocumentKey(tokenDocument) {
 function activeMovementTurn(tokenDocument) {
   const combat = game.combat;
   const combatant = combat?.combatant;
-  if (!tokenDocument || !combat || !combatant || Number(combat.round ?? 0) < 1) return null;
+  if (!tokenDocument || !combat || !combatant || Number(combat.round ?? 0) < 1
+    || !canvas?.ready || tokenDocument.parent !== canvas.scene
+    || canvas.scene?.tokens?.get?.(tokenDocument.id) !== tokenDocument) return null;
   const tokenId = combatant.tokenId ?? combatant.token?.id ?? combatant.token?.document?.id;
   if (String(tokenId ?? "") !== String(tokenDocument.id ?? "")) return null;
-  const combatSceneId = combatant.sceneId ?? combatant.scene?.id ?? combat.scene?.id;
-  const tokenSceneId = tokenDocument.parent?.id ?? tokenDocument.scene?.id;
-  if (combatSceneId && tokenSceneId && String(combatSceneId) !== String(tokenSceneId)) return null;
+  const combatSceneId = combatant.sceneId ?? combatant.token?.parent?.id ?? combatant.scene?.id
+    ?? combat.scene?.id ?? (typeof combat.scene === "string" ? combat.scene : combat.sceneId);
+  const tokenSceneId = tokenDocument.parent?.id;
+  if (!combatSceneId || String(combatSceneId) !== String(tokenSceneId)) return null;
+  if (combatant.token && combatant.token !== tokenDocument) return null;
   return {
     combat,
     combatant,
@@ -4297,6 +4301,7 @@ function queueMovementTurnStateWrite(tokenDocument, state) {
   if (!payload) return Promise.resolve(false);
   const previous = movementTurnStateWrites.get(key) ?? Promise.resolve();
   const write = previous.catch(() => {}).then(async () => {
+    if (activeMovementTurn(tokenDocument)?.key !== payload.turnKey || tokenDocument.isOwner === false) return false;
     await tokenDocument.setFlag(MODULE_ID, MOVEMENT_TURN_STATE_FLAG, payload);
     return true;
   }).catch(error => {
@@ -4686,10 +4691,10 @@ async function setMovementType(token, type) {
 }
 
 function movementOperationCost(movement) {
-  const cost = Number(movement?.passed?.cost);
-  if (Number.isFinite(cost)) return Math.max(0, cost);
-  const distance = Number(movement?.passed?.distance);
-  return Number.isFinite(distance) ? Math.max(0, distance) : 0;
+  const cost = movement?.passed?.cost;
+  if (typeof cost === "number" && Number.isFinite(cost)) return Math.max(0, cost);
+  const distance = movement?.passed?.distance;
+  return typeof distance === "number" && Number.isFinite(distance) ? Math.max(0, distance) : 0;
 }
 
 function movementPosition(source = {}) {
@@ -4747,23 +4752,33 @@ function onTokenMoved(tokenDocument, movement, operation, user) {
   if (tokenDocument.actorId === uiState.actor?.id) scheduleRender();
 }
 
+function movementMatchesPosition(tokenDocument, position) {
+  return ["x", "y", "elevation"].every(field => typeof position?.[field] === "number"
+    && Number.isFinite(position[field]) && Math.abs(Number(tokenDocument?.[field]) - position[field]) < 0.01);
+}
+
 async function undoLastMovement(token = uiState.token) {
   const tokenDocument = movementDocument(token);
   const state = tokenDocument ? movementTurnState(tokenDocument, false) : null;
   const entry = state?.history?.at?.(-1) ?? state?.history?.[state.history.length - 1];
   if (!tokenDocument || !state || !entry || tokenDocument.isOwner === false) return false;
   const key = movementDocumentKey(tokenDocument);
+  if (!key || movementUndoSuppression.has(key) || !movementMatchesPosition(tokenDocument, entry.destination)
+    || !["x", "y", "elevation"].every(field => Number.isFinite(entry.origin?.[field]))) return false;
   movementUndoSuppression.add(key);
   movementRulerSubsystem.beginMovementUndo(tokenDocument, entry);
   let restored = false;
   try {
-    if (entry.recorded && typeof tokenDocument.revertRecordedMovement === "function") {
-      restored = Boolean(await tokenDocument.revertRecordedMovement(entry.id));
-    }
-    if (!restored && typeof tokenDocument.update === "function") {
+    if (entry.recorded) {
+      // Native refusal is not authorization to teleport or rewrite history.
+      if (entry.id && typeof tokenDocument.revertRecordedMovement === "function") {
+        restored = Boolean(await tokenDocument.revertRecordedMovement(entry.id));
+      }
+    } else if (typeof tokenDocument.update === "function") {
       await tokenDocument.update(entry.origin, { animate: true, dioCombatHudUndo: true });
       restored = true;
     }
+    restored = restored && movementMatchesPosition(tokenDocument, entry.origin);
   } catch (error) {
     console.error(`${MODULE_ID} | Failed to undo token movement`, error);
     ui.notifications?.error(localize("DIOHUD.Error"));
@@ -4772,9 +4787,14 @@ async function undoLastMovement(token = uiState.token) {
     movementUndoSuppression.delete(key);
   }
   if (!restored) return false;
-  state.history.pop();
-  state.spent = Math.max(0, state.spent - Number(entry.cost || 0));
-  await queueMovementTurnStateWrite(tokenDocument, state);
+  const current = movementTurnState(tokenDocument, false);
+  if (current?.turnKey !== state.turnKey || current.history.at(-1)?.id !== entry.id) {
+    scheduleRender();
+    return true;
+  }
+  current.history.pop();
+  current.spent = Math.max(0, current.spent - Number(entry.cost || 0));
+  await queueMovementTurnStateWrite(tokenDocument, current);
   scheduleRender();
   return true;
 }

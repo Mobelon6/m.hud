@@ -162,7 +162,6 @@ export function createMovementRulerSubsystem(deps = {}) {
     const normalized = { x: Number(point.x), y: Number(point.y), elevation: finite(point.elevation, 0) };
     if (points.length && samePosition(points[points.length - 1], normalized)) return false;
     points.push(normalized);
-    if (points.length > 500) points.splice(0, points.length - 500);
     return true;
   }
 
@@ -188,7 +187,6 @@ export function createMovementRulerSubsystem(deps = {}) {
       return;
     }
     stops.push(normalized);
-    if (stops.length > 200) stops.splice(0, stops.length - 200);
   }
 
   function tokenCenterOffset(tokenDocument) {
@@ -332,6 +330,12 @@ export function createMovementRulerSubsystem(deps = {}) {
     return measuredPathDistance([a, b]);
   }
 
+  function waypointDelta(previous, current, waypoint) {
+    const cost = waypoint?.cost;
+    if (typeof cost !== "number" || !Number.isFinite(cost) || cost < 0) return segmentDelta(previous, current);
+    return sameCanvasPoint(previous, current) && current.elevation < previous.elevation ? -cost : cost;
+  }
+
   function movementEntries(tokenDocument, movement) {
     const offset = tokenCenterOffset(tokenDocument);
     const defaultAction = text(tokenDocument?.movementAction ?? CONFIG?.Token?.movement?.defaultAction) || "move";
@@ -342,7 +346,7 @@ export function createMovementRulerSubsystem(deps = {}) {
     const appendStep = (source, fallbackAction = defaultAction) => {
       const current = centerPoint(source, offset);
       if (!current || !previous || samePosition(previous, current)) return;
-      const delta = segmentDelta(previous, current);
+      const delta = waypointDelta(previous, current, source);
       const action = text(source?.action) || fallbackAction || defaultAction;
       if (Math.abs(delta) > 0.001) steps.push({ action, delta });
       previous = current;
@@ -352,12 +356,6 @@ export function createMovementRulerSubsystem(deps = {}) {
     const finalAction = text(rawWaypoints[rawWaypoints.length - 1]?.action) || text(movement?.destination?.action) || defaultAction;
     appendStep(movement?.destination, finalAction);
 
-    if (!steps.length) {
-      const origin = centerPoint(movement?.origin, offset);
-      const destination = centerPoint(movement?.destination, offset);
-      const delta = segmentDelta(origin, destination);
-      if (Math.abs(delta) > 0.001) steps.push({ action: finalAction, delta });
-    }
 
     // Intermediate measured waypoints usually share the same movement action.
     // Fold adjacent entries of the same type into one stop readout while keeping
@@ -880,7 +878,9 @@ export function createMovementRulerSubsystem(deps = {}) {
       ...operation,
       origin: operation?.origin ? { ...operation.origin } : operation?.origin,
       destination: operation?.destination ? { ...operation.destination } : operation?.destination,
-      beforeLastStop: cloneStop(operation?.beforeLastStop)
+      beforeLastStop: cloneStop(operation?.beforeLastStop),
+      droppedPoints: (operation?.droppedPoints ?? []).map(point => ({ ...point })),
+      droppedStops: (operation?.droppedStops ?? []).map(cloneStop)
     }));
     return route;
   }
@@ -942,8 +942,7 @@ export function createMovementRulerSubsystem(deps = {}) {
     for (let index = 1; index < points.length; index += 1) {
       const waypoint = rawForPoint[index];
       const action = text(waypoint?.action) || defaultAction;
-      let delta = Number(waypoint?.cost);
-      if (!Number.isFinite(delta) || delta < 0) delta = segmentDelta(points[index - 1], points[index]);
+      const delta = waypointDelta(points[index - 1], points[index], waypoint);
 
       // foundPath contains intermediate grid/pathfinding waypoints. They are
       // required for the line geometry but a label on every grid step would be
@@ -1147,7 +1146,7 @@ export function createMovementRulerSubsystem(deps = {}) {
 
   function finalizeRouteRecord(route) {
     if (!route?.tokenId) return;
-    if (routeHasMovement(route)) state.routes.set(route.tokenId, cloneRoute(route));
+    if (routeHasMovement(route)) state.routes.set(route.tokenId, cloneRoute(route, { working: true }));
     else state.routes.delete(route.tokenId);
     if (state.hoveredTokenId === route.tokenId) renderHoveredRoute();
   }
@@ -1235,8 +1234,10 @@ export function createMovementRulerSubsystem(deps = {}) {
 
 
   function suppressCoreRuler(tokenDocument) {
-    const ruler = tokenDocument?.object?.ruler;
-    if (!ruler) return;
+    if (!currentSceneTokenDocument(tokenDocument)) return;
+    const object = tokenDocument.object;
+    const ruler = object?.ruler;
+    if (!ruler || object.destroyed || object.isDragged || object.document !== tokenDocument) return;
     // TokenRuler#clear and #visible are public API. We only clear presentation;
     // the TokenDocument movement history remains untouched for movement rules.
     try { ruler.clear?.(); } catch (_error) {}
@@ -1260,14 +1261,20 @@ export function createMovementRulerSubsystem(deps = {}) {
     if (!id || !currentSceneTokenDocument(tokenDocument)) return false;
     syncCombat(game?.combat);
     if (state.activeTurn?.tokenId !== id) return false;
-    state.pendingUndo.set(id, { movementId: text(entry?.id), startedAt: Date.now() });
+    const route = state.activeTurn;
+    const last = route.operations?.at(-1);
+    const movementId = text(entry?.id);
+    if (!last || !movementId || last.movementId !== movementId || state.pendingUndo.has(id)) return false;
+    state.pendingUndo.set(id, { movementId, route, last });
     return true;
   }
 
   function restoreRouteCheckpoint(active, last) {
     if (!active || !last) return false;
-    active.points.length = Math.min(active.points.length, last.beforePointCount);
-    active.stops.length = Math.min(active.stops.length, last.beforeStopCount);
+    const prefixPoints = last.droppedPoints ?? [];
+    const prefixStops = last.droppedStops ?? [];
+    active.points = [...prefixPoints, ...active.points.slice(0, Math.max(0, last.beforePointCount - prefixPoints.length))];
+    active.stops = [...prefixStops.map(cloneStop), ...active.stops.slice(0, Math.max(0, last.beforeStopCount - prefixStops.length))];
     if (last.beforeStopCount > 0 && last.beforeLastStop) {
       active.stops[last.beforeStopCount - 1] = cloneStop(last.beforeLastStop);
     }
@@ -1282,9 +1289,9 @@ export function createMovementRulerSubsystem(deps = {}) {
     // Normally moveToken consumes the pending marker synchronously. If Foundry
     // completed a successful revert without emitting that hook locally, restore
     // the same checkpoint here so the route can never keep the cancelled leg.
-    if (restored && pending && state.activeTurn?.tokenId === id) {
-      const last = state.activeTurn.operations?.[state.activeTurn.operations.length - 1];
-      if (last && (!pending.movementId || !last.movementId || pending.movementId === last.movementId)) {
+    if (restored && pending && state.activeTurn === pending.route) {
+      const last = state.activeTurn.operations?.at(-1);
+      if (last === pending.last && last.movementId === pending.movementId) {
         restoreRouteCheckpoint(state.activeTurn, last);
         if (state.hoveredTokenId === id) renderHoveredRoute();
       }
@@ -1314,7 +1321,7 @@ export function createMovementRulerSubsystem(deps = {}) {
     if (!last) return false;
     const id = documentId(tokenDocument);
     const pending = id ? state.pendingUndo.get(id) : null;
-    const explicitlyMarked = Boolean(operation?.dioCombatHudUndo || pending);
+    const explicitlyMarked = Boolean(operation?.dioCombatHudUndo || (pending?.route === active && pending?.last === last));
     // V14 TokenDocument#revertRecordedMovement uses the public "displace"
     // movement action for its reverse move. Remote clients do not have our
     // local pendingUndo marker, so recognize only an exact reverse of the most
@@ -1323,7 +1330,8 @@ export function createMovementRulerSubsystem(deps = {}) {
       && movementUsesAction(movement, "displace")
       && reverseMatchesOperation(tokenDocument, movement, last);
     if (!explicitlyMarked && !coreRevert) return false;
-    if (pending?.movementId && last.movementId && pending.movementId !== last.movementId) return false;
+    if (!reverseMatchesOperation(tokenDocument, movement, last)) return false;
+    if (pending && (pending.route !== active || pending.last !== last || pending.movementId !== last.movementId)) return false;
 
     restoreRouteCheckpoint(active, last);
     if (id) state.pendingUndo.delete(id);
@@ -1344,6 +1352,12 @@ export function createMovementRulerSubsystem(deps = {}) {
       return;
     }
 
+    const movementId = text(movement?.id);
+    if (movementId && route.operations?.some(entry => entry.movementId === movementId)) return;
+    if (operation?.dioCombatHudUndo) {
+      forgetTokenRoute(id);
+      return;
+    }
     const points = movementPoints(tokenDocument, movement);
     const entries = movementEntries(tokenDocument, movement);
     if (points.length >= 2) {
@@ -1363,9 +1377,15 @@ export function createMovementRulerSubsystem(deps = {}) {
       for (const point of points) pushPoint(route.points, point);
       const destination = points[points.length - 1];
       pushStop(route.stops, destination, entries);
+      // Keep native path arrays aligned; trim only stored history and retain
+      // the evicted pre-operation prefix so Undo can reconstruct it.
+      const droppedPoints = route.points.splice(0, Math.max(0, route.points.length - 500)).slice(0, beforePointCount);
+      const droppedStops = route.stops.splice(0, Math.max(0, route.stops.length - 200)).slice(0, beforeStopCount).map(cloneStop);
       route.operations ??= [];
       route.operations.push({
-        movementId: text(movement?.id),
+        movementId,
+        droppedPoints,
+        droppedStops,
         origin: { ...points[0] },
         destination: { ...destination },
         beforePointCount,

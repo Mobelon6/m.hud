@@ -124,7 +124,7 @@ assert.match(js, /tokenDocument\.setFlag\(MODULE_ID, MOVEMENT_TURN_STATE_FLAG, p
 assert.match(js, /function onTokenMoved\(tokenDocument, movement, operation, user\)/);
 assert.match(js, /if \(operation\?\.dioCombatHudUndo\)/);
 assert.match(js, /if \(user\?\.isSelf \|\| String\(user\?\.id/);
-assert.match(js, /await queueMovementTurnStateWrite\(tokenDocument, state\)/);
+assert.match(js, /await queueMovementTurnStateWrite\(tokenDocument, current\)/);
 assert.match(js, /Hooks\.on\("updateToken", \(token, changes, operation = \{\}\) =>/);
 assert.match(js, /refreshMovementTurnStateFromFlag\(token\)/);
 }
@@ -193,10 +193,10 @@ assert.match(main, /movementRulerSubsystem\.beginMovementUndo\(tokenDocument, en
 assert.match(main, /movementRulerSubsystem\.endMovementUndo\(tokenDocument, restored\)/, "HUD movement Undo should close the traveled-path rollback transaction with the revert result");
 assert.match(traveled, /function rollbackLastRouteOperation\(active, tokenDocument, movement, operation = \{\}\)/, "route tracker should rollback the last recorded movement instead of appending the reverse move");
 assert.match(traveled, /function restoreRouteCheckpoint\(active, last\)/, "route rollback should restore a stored pre-move checkpoint");
-assert.match(traveled, /if \(restored && pending && state\.activeTurn\?\.tokenId === id\)/, "successful Undo should directly restore the checkpoint if moveToken did not consume it");
+assert.match(traveled, /if \(restored && pending && state\.activeTurn === pending\.route\)/, "successful Undo should directly restore the checkpoint if moveToken did not consume it");
 assert.match(traveled, /movementUsesAction\(movement, "displace"\)/, "remote Foundry revertRecordedMovement displace events should be recognized");
-assert.match(traveled, /active\.points\.length = Math\.min\(active\.points\.length, last\.beforePointCount\)/);
-assert.match(traveled, /active\.stops\.length = Math\.min\(active\.stops\.length, last\.beforeStopCount\)/);
+assert.match(traveled, /active\.points = \[\.\.\.prefixPoints, \.\.\.active\.points\.slice/);
+assert.match(traveled, /active\.stops = \[\.\.\.prefixStops\.map\(cloneStop\), \.\.\.active\.stops\.slice/);
 }
 
 // ---- elevation-distance-regression.cjs ----
