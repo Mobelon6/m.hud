@@ -59,3 +59,5 @@
 5B: scripts/roll-revision/native-roll.js — isolated reconstruction candidate for evaluated additive D20Roll; public serialization/hydration, no native evaluate or document writes. Live shape/render/provider verification outstanding.
 
 5B: scripts/roll-revision/candidates.js — local visible editable candidate and opaque stale-context guard; exact speaker/author, inspiration owner, provider verification required. No source of server authority or write transaction.
+
+5C: scripts/roll-revision/animation.js — isolated post-commit extra-die presentation, verified audience and no duplicate native update animation contract required; no roll creation or mutation. Late Midi reconciliation not implemented.

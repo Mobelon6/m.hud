@@ -16,3 +16,5 @@
 4A: [контракт расхода](audit/ACTIVITY-CONSUMPTION.md): DnD5e 5.3.3/6.0.5 и Advanced Magic v3.3.17 сверены по точным тегам. SP отдельный side-effect hook; installed version, Midi wrapper order и живое поведение не подтверждены. Не обещать exception/refund для SP или Midi без проверки.
 
 4D: точные Midi-QOL v14.0.17/v14.7.4 исходники доступны через GitHub; 14.7.4 identity-matched hooks — только кандидат, старый UUID match требует отдельного concurrent-use теста. SP v3.3.17 сохраняет async side-effect hook. См. audit/ACTIVITY-CONSUMPTION.md. Новые gate не активированы; существующая совместимость не изменена.
+
+5C: см. audit/ROLL-REVISION.md — Midi-QOL v14.0.17/v14.7.4 native workflow has reactions/macros/expiry before confirm; snapshot undo not suitable for selective correction. DSN animateRoll documented broadcast; actual audience and duplicate-update behavior NOT RUN. Current Retroactive git.gay source not accessible; retain existing module.
