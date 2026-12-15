@@ -41,3 +41,5 @@
 4C: requests.js — явная композиция lifecycle, inbox, query channel, transport, presentation/chat, callback carousel hold. Форматы и fallback управляются одним владельцем, сетевой handler регистрируется явно; production inspect/continuation и main.js integration не подключены.
 
 4C: request-probe.js — ручная синтетическая проверка в Foundry, отдельный namespace, фиктивные документы и счётчики, не manifest entry; см. audit/GM-REQUEST-LIVE-PROBE.md.
+
+4D: native-exception.js — ограниченный read-only plan и once-only callback для fixed native skip-deficit; native-facts.js отдаёт local evidence; оригинальный consume сохраняет владение расходом. Не подключён к hooks/main.

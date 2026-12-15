@@ -36,8 +36,8 @@ export function omittedNativeConsumption(initial, final, targetCount) {
 }
 
 export function nativeConsumptionFacts(activity, config, { nativePath = false, activationTypes, initialConsume } = {}) {
-  const facts = [], unresolved = [];
-  const result = () => ({ facts, unresolved });
+  const facts = [], unresolved = [], costs = [];
+  const result = () => ({ facts, unresolved, costs });
   if (nativePath !== true) { unresolved.push("path"); return result(); }
   const actor = activity?.actor, item = activity?.item;
   // A scaled clone has the same document UUID but is not the embedded Item.
@@ -85,13 +85,14 @@ export function nativeConsumptionFacts(activity, config, { nativePath = false, a
     unresolved.push("spellPointsProvider"); return result();
   }
   const rows = new Map();
-  const add = (category, subject, required, available) => {
+  const add = (category, subject, required, available, selector = null) => {
     const state = required === null || available === null ? "unknown"
       : required > available ? "violation" : "clear";
     const key = JSON.stringify([category, subject]);
     const old = rows.get(key);
     // Multiple targets can share an update path. Native merging and cost
     // semantics are not equivalent to adding or independently charging them.
+    costs.push({category,subject,required,available,selector});
     if (old) old.state = "unknown";
     else rows.set(key, { category, code: "insufficient", subject, state });
   };
@@ -102,7 +103,7 @@ export function nativeConsumptionFacts(activity, config, { nativePath = false, a
     const value = whole(pool?.value) && whole(pool?.max) && pool.value <= pool.max &&
       pool.max > 0 && whole(pool.level) && pool.level > 0 &&
       (key === "pact" || pool.level === Number(key.slice(5))) ? pool.value : null;
-    add("spellSlots", slotKey(key) ? actor.uuid + ".slot." + key : activity.uuid + ".slot", 1, value);
+    add("spellSlots", slotKey(key) ? actor.uuid + ".slot." + key : activity.uuid + ".slot", 1, value, "spellSlot");
   }
   const targets = collection(activity.consumption?.targets);
   if (consume === true || consume.action === true) {
@@ -142,7 +143,7 @@ export function nativeConsumptionFacts(activity, config, { nativePath = false, a
         if (target.type === "activityUses") {
           const value = poolValue(activity.uses);
           const live = poolValue(liveActivity.uses);
-          add("charges", activity.uuid + ".uses", cost, live === value ? value : null);
+          add("charges", activity.uuid + ".uses", cost, live === value ? value : null, index);
         } else if (target.type === "itemUses" || target.type === "material") {
           const own = target.type === "itemUses" && !target.target;
           const source = own ? item : actor.items.get(target.target);
@@ -154,13 +155,13 @@ export function nativeConsumptionFacts(activity, config, { nativePath = false, a
           }
           if (target.type === "material") {
             add(category, source.uuid + ".quantity", cost,
-              whole(source.system?.quantity) && !source.system?.uses?.autoDestroy ? source.system.quantity : null);
+              whole(source.system?.quantity) && !source.system?.uses?.autoDestroy ? source.system.quantity : null, index);
           } else {
             const uses = source.system?.uses;
             const value = poolValue(uses);
             add(category, source.uuid + ".uses", cost,
               !uses?.autoDestroy && !liveSource.system?.uses?.autoDestroy &&
-              poolValue(liveSource.system?.uses) === value ? value : null);
+              poolValue(liveSource.system?.uses) === value ? value : null, index);
           }
         } else if (target.type === "spellSlots") {
           // Explicit resource-target slots use resolveLevel/scaling, not
@@ -173,5 +174,5 @@ export function nativeConsumptionFacts(activity, config, { nativePath = false, a
     }
   } else if (selection != null && selection !== false) unresolved.push("selection");
   facts.push(...rows.values());
-  return { facts, unresolved: [...new Set(unresolved)] };
+  return { facts, unresolved: [...new Set(unresolved)], costs };
 }

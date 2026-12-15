@@ -58,6 +58,7 @@ const suites = [
   'activity-candidates-behavior.cjs',
   'activity-policy-behavior.cjs',
   'native-consumption-facts.cjs',
+  'native-exception.cjs',
   'activity-request-lifecycle.cjs',
   'activity-request-inbox.cjs',
   'activity-request-transport.cjs',
