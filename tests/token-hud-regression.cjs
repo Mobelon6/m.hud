@@ -240,7 +240,7 @@ assert.match(js, /coreTokenHudElevationUiState/);
 assert.match(js, /ui\.open = true;[\s\S]*dispatchCoreTokenHudElevationInput/);
 assert.match(js, /applyCoreTokenHudElevationOpenState\(state, item\)/);
 assert.match(js, /enteredAmount = Math\.abs\(Number\(data\.amountInput\.value\)\)/);
-assert.match(js, /next = current \+ \(Math\.sign\(Number\(direction\)\) \* amount\)/);
+assert.match(js, /dispatchCoreTokenHudElevationInput\(data, command\)/);
 assert.match(js, /popover\.append\(decrease, amountInput, increase\)/);
 assert.match(css, /\.dio-token-hud-elevation-indicator/);
 assert.match(css, /\.dio-token-hud-elevation-popover/);

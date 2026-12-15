@@ -1244,16 +1244,30 @@ export function createTokenHudSubsystem(deps) {
 
   function readCoreTokenHudElevationValue(state, item) {
     const input = item?._dioTokenHudElevationData?.nativeInput ?? coreTokenHudElevationInput(item);
-    const rawValue = input?.value ?? state?.app?.object?.document?.elevation ?? 0;
+    const data = item?._dioTokenHudElevationData;
+    // The native field can be level-relative. While it contains our signed
+    // command, retain its last displayed value instead of showing the delta.
+    const rawValue = data?.submittedCommand != null && input?.value === data.submittedCommand
+      ? data.displayBeforeSubmit
+      : input?.value ?? state?.app?.object?.document?.elevation ?? 0;
     const number = Number(rawValue);
     return Number.isFinite(number) ? number : 0;
   }
 
-  function dispatchCoreTokenHudElevationInput(input, value) {
-    if (!(input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement || input instanceof HTMLSelectElement)) return;
-    input.value = String(value);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+  function dispatchCoreTokenHudElevationInput(data, command) {
+    const input = data.nativeInput;
+    if (!(input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement) || input.disabled || input.readOnly) return false;
+    const previous = input.value;
+    input.value = command;
+    // A numeric or otherwise incompatible replacement field may discard "+".
+    // Never submit an altered command as an absolute value.
+    if (input.value !== command) {
+      input.value = previous;
+      return false;
+    }
+    data.submittedCommand = command;
     input.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
   }
 
   function syncCoreTokenHudElevationControl(state, item) {
@@ -1317,16 +1331,21 @@ export function createTokenHudSubsystem(deps) {
     const data = item?._dioTokenHudElevationData;
     if (!data) return;
     const ui = coreTokenHudElevationUiState(state.app);
-    const current = readCoreTokenHudElevationValue(state, item);
+    if (!item.isConnected || !state.root?.contains(item)) return;
     const enteredAmount = Math.abs(Number(data.amountInput.value));
-    const amount = Number.isFinite(enteredAmount) ? enteredAmount : TOKEN_HUD_ELEVATION_STEP;
-    if (!Number.isFinite(amount) || amount === 0) return;
+    const sign = Math.sign(Number(direction));
+    if (!Number.isFinite(enteredAmount) || enteredAmount === 0 || !sign || !Number.isFinite(sign)) return;
+    // Foundry's native HUD interprets a leading +/- as a relative change.
+    // Send the requested delta, not an absolute height (which may be negative
+    // or relative to a viewed level). Leave movement and bounds to Foundry.
+    const amount = enteredAmount;
+    const command = `${sign < 0 ? "-" : "+"}${amount}`;
+    data.displayBeforeSubmit = readCoreTokenHudElevationValue(state, item);
     // Persist the editor state before Foundry receives the native elevation
     // change. That submission may re-render the TokenHUD immediately.
     ui.open = true;
     ui.amount = String(data.amountInput.value || amount);
-    const next = current + (Math.sign(Number(direction)) * amount);
-    dispatchCoreTokenHudElevationInput(data.nativeInput, next);
+    dispatchCoreTokenHudElevationInput(data, command);
     syncCoreTokenHudElevationControl(state, item);
   }
 
@@ -1412,11 +1431,8 @@ export function createTokenHudSubsystem(deps) {
     amountInput.setAttribute("title", localize("DIOHUD.TokenHud.Elevation.Amount"));
 
     nativeInput.classList.add("dio-token-hud-elevation-native-input");
-    if (nativeInput instanceof HTMLInputElement) {
-      nativeInput.type = "number";
-      nativeInput.inputMode = "numeric";
-      nativeInput.step = nativeInput.step && nativeInput.step !== "any" ? nativeInput.step : String(TOKEN_HUD_ELEVATION_STEP);
-    }
+    // Preserve native input type and attributes: text input carries signed
+    // delta syntax, and native disabled/readonly state must remain intact.
     nativeIcon?.classList.add("dio-token-hud-elevation-native-icon");
 
     const handlers = {
@@ -1448,10 +1464,17 @@ export function createTokenHudSubsystem(deps) {
         event.stopPropagation();
       },
       sync: () => syncCoreTokenHudElevationControl(state, item),
-      amountInput: () => {
+      amountInput: event => {
+        // This is a local amount editor, not a native document form field.
+        event.stopPropagation();
         coreTokenHudElevationUiState(state.app).amount = String(amountInput.value || TOKEN_HUD_ELEVATION_STEP);
       },
       amountKeydown: event => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         if (event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();

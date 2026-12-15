@@ -100,6 +100,7 @@ const suites = [
   'target-preflight-behavior.cjs',
   'spell-range-enforcement.cjs',
   'token-hud-regression.cjs',
+  'token-hud-elevation-behavior.cjs',
   'alt-token-hud-regression.cjs',
   'info-cards-behavior.cjs',
   'info-card-layout-behavior.cjs',
