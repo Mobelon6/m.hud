@@ -33,8 +33,8 @@ function distanceModel(n = 100) {
   }
   const body = new Element(); counts.elements = 0;
   const document = { body, createElement: () => new Element(), getElementById: id => body.children.find(e => e.id === id) };
-  const token = (id, x) => ({ id, actor: {}, parent: {}, w: 100, h: 100, mesh: {},
-    document: { x, y: 0, elevation: 0, width: 1, height: 1 },
+  const token = (id, x) => ({ id, actor: {}, parent: {}, w: 100, h: 100, mesh: {}, isVisible: true,
+    document: { id, x, y: 0, elevation: 0, width: 1, height: 1 },
     get center() { return { x: this.document.x + this.w / 2, y: this.document.y + this.h / 2 }; } });
   const caster = token('caster', 0);
   const tokens = Array.from({ length: n }, (_, i) => token(`t${i}`, (i + 1) * 100));
@@ -43,7 +43,11 @@ function distanceModel(n = 100) {
   const settings = { targetDistanceIndicatorEnabled: true, targetDistanceIndicatorSize: 100,
     rulerDragDistanceIndicatorEnabled: true, tokenDragDistanceIndicatorEnabled: true, tokenHoverDistanceIndicatorEnabled: true };
   let pan = 0;
-  const canvas = { ready: true, scene: { grid: { units: 'ft', distance: 5 } }, dimensions: { size: 100 },
+  const scene = { id: 'scene', grid: { units: 'ft', distance: 5 }, tokens: new Map() };
+  for (const t of [caster, ...tokens]) {
+    t.document.parent = scene; t.document.object = t; scene.tokens.set(t.id, t.document);
+  }
+  const canvas = { ready: true, scene, dimensions: { size: 100 },
     controls: {}, tokens: { controlled: [caster], placeables: [caster, ...tokens], preview: { children: [] } },
     grid: { isSquare: true, measurePath(points) { counts.measurements++; return { distance: Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y) / 20 }; } },
     stage: { toGlobal: p => ({ x: p.x + pan, y: p.y }) },

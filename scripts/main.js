@@ -2361,7 +2361,7 @@ const areaPreviewTargeting = createAreaPreviewTargeting({
   onTargetsChanged: (ids, activity) => targetingSubsystem.adoptAreaPreviewTargets(ids, activity)
 });
 
-function beginHudUseSession(kind = "use") {
+function beginHudUseSession(kind = "use", activity = null) {
   // Retire only targets owned by an earlier use, not arbitrary preselected
   // scene targets. Late completion of an older workflow cannot own this cycle.
   const oldTargets = new Set(pendingHudWorkflowTargetCleanups.splice(0).flatMap(record => record.targetIds ?? []));
@@ -2377,6 +2377,8 @@ function beginHudUseSession(kind = "use") {
     control: sceneControlName(),
     tool: sceneToolName(),
     tokenIds,
+    rangeScene: canvas?.scene ?? null,
+    rangeSourceDocument: hudTargetRangeSourceToken(activity, null)?.document ?? null,
     callbackSettled: false,
     targetPromptSeen: false,
     targetCleanupTimer: 0
@@ -2540,7 +2542,7 @@ async function runHudUse(kind, callback, { activity = null, finishTimedCast = fa
     && !releasingTimedCastActivities.has(timedCastActivityKey(activity))) {
     return beginTimedCast(activity);
   }
-  const session = beginHudUseSession(kind);
+  const session = beginHudUseSession(kind, activity);
   try {
     // When Midi-QOL Target Confirmation is available and enabled, keep the
     // existing Midi-driven integration. If that client setting is disabled or
@@ -2792,19 +2794,35 @@ function hudTargetConfirmationActivity() {
   return hudTargetConfirmationState.app?.data?.activity ?? null;
 }
 
-function hudTargetRangeSourceToken(activity = hudTargetConfirmationActivity()) {
-  const actor = activity?.actor ?? activity?.item?.actor ?? uiState.actor ?? null;
+function hudRangeSourceIsCurrent(token) {
+  const doc = token?.document;
+  if (!canvas?.ready || !doc?.id || doc.parent !== canvas.scene || token.destroyed
+    || canvas.scene?.tokens?.get?.(doc.id) !== doc || doc.object !== token) return false;
+  try { return hudTokenCanRead(token) && Boolean(game.user?.isGM || token.isVisible === true); }
+  catch (_error) { return false; }
+}
+
+function hudTargetRangeSourceToken(activity = hudTargetConfirmationActivity(), session = uiState.hudUseSession) {
+  const actor = activity?.actor ?? activity?.item?.actor ?? session?.rangeSourceDocument?.actor ?? uiState.actor ?? null;
+  if (!actor) return null;
+  const matches = token => hudRangeSourceIsCurrent(token) && sameHudActor(token.actor, actor);
+  // A HUD use keeps its original source, even if the player subsequently
+  // selects another linked token of the same Actor or changes scenes.
+  if (session && Object.prototype.hasOwnProperty.call(session, "rangeScene")) {
+    if (session.rangeScene !== canvas?.scene) return null;
+    const source = session.rangeSourceDocument?.object;
+    return matches(source) && source.document === session.rangeSourceDocument ? source : null;
+  }
+  if (actor.token || actor.isToken) {
+    const doc = actor.token?.document ?? actor.token;
+    return matches(doc?.object) && doc.object.document === doc ? doc.object : null;
+  }
   const current = uiState.token;
-  if (current?.document && (!actor || current.actor === actor || current.actor?.id === actor?.id)) return current;
-
-  const placeables = Array.from(canvas?.tokens?.placeables ?? []);
-  const sessionIds = new Set(uiState.hudUseSession?.tokenIds ?? []);
-  const sessionToken = placeables.find(token => sessionIds.has(token?.id)
-    && (!actor || token.actor === actor || token.actor?.id === actor?.id));
-  if (sessionToken) return sessionToken;
-
-  return placeables.find(token => token?.actor && actor
-    && (token.actor === actor || token.actor?.id === actor.id)) ?? null;
+  if (matches(current)) return current;
+  const candidates = Array.from(canvas?.tokens?.placeables ?? []).filter(matches);
+  const controlled = candidates.filter(token => (canvas?.tokens?.controlled ?? []).includes(token));
+  if (controlled.length === 1) return controlled[0];
+  return candidates.length === 1 ? candidates[0] : null;
 }
 
 // Distance labels, target-range outline, and placement-reach implementation moved to scripts/scene-overlay/distance-overlay.js.

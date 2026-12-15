@@ -61,7 +61,8 @@ assert.match(visibilityHooks, /movementRangeSubsystem\.onVisibilityRefresh\(\)/)
 assert.match(visibilityHooks, /tokenDistanceSubsystem\.onMeasurementChanged\(\)/);
 assert.match(highlighting, /token\.isVisible\s*(?:===|!==)\s*false/);
 assert.match(infoCards, /token\.isVisible === true/);
-assert.match(distance, /token\.isVisible\s*(?:===|!==)\s*false/);
+assert.match(distance, /return token\.isVisible === true/);
+assert.match(distance, /catch \(_error\) \{ return false; \}/);
 
 // Native roots/buttons retain their DOM ancestry; layout reserves a real
 // Hotbar width between HUD and Players and shares the HUD bottom baseline.

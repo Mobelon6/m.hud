@@ -103,6 +103,7 @@ const suites = [
   'movement-ruler-undo-behavior.cjs',
   'movement-range-lifecycle-behavior.cjs',
   'movement-budget-units-behavior.cjs',
+  'token-distance-context-behavior.cjs',
   'movement-ruler-visual-regression.cjs',
   'spatial-ui-regression.cjs',
   'players-hotbar-native-layout-regression.cjs',

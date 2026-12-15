@@ -34,19 +34,22 @@ export function createTokenDistanceSubsystem(deps) {
   const rangeHighlights = new Map();
   let rangeRefreshFrame = 0;
   let indicatorDistances = new WeakMap();
+  let distanceCanvasSuspended = false;
+  let distanceGeneration = 0;
+  let rangeGeneration = 0;
 
   // Presentation-only cache. Public range validation always measures afresh.
   // Measurement-affecting document/settings/vision hooks invalidate this cache.
   function indicatorGeometry(token) {
     const doc = token?.document;
-    return [doc?.x, doc?.y, doc?.elevation, doc?.width, doc?.height, doc?.rotation,
+    return [doc?.x, doc?.y, doc?.elevation, doc?.width, doc?.height, doc?.rotation, doc?.level, doc?.shape, doc?.depth,
       token?.w, token?.h, token?.center?.x, token?.center?.y].join(":");
   }
 
   function cachedIndicatorDistance(context, token) {
-    const source = context.sourceToken ?? context.sourcePoint;
+    const source = context.sourceToken ?? null;
     const point = context.sourcePoint ?? context.sourceCenter;
-    const key = [indicatorGeometry(context.sourceToken), indicatorGeometry(token),
+    const key = [context.sourcePoint ? "point" : "token", indicatorGeometry(context.sourceToken), indicatorGeometry(token),
       point?.x, point?.y, point?.elevation].join("|");
     const previous = indicatorDistances.get(token);
     if (previous?.source === source && previous.key === key) return previous.distance;
@@ -144,7 +147,7 @@ export function createTokenDistanceSubsystem(deps) {
     const activity = hudSpellPlacementRangeState.activity;
     const sourceToken = hudTargetRangeSourceToken(activity);
     const radius = hudSpellPlacementRangeRadiusPixels(activity);
-    if (!sourceToken?.center || !Number.isFinite(radius) || radius <= 0) {
+    if (!isHudDistanceVisibleToken(sourceToken) || !sourceToken?.center || !Number.isFinite(radius) || radius <= 0) {
       clearHudSpellPlacementRange(session);
       return false;
     }
@@ -201,7 +204,7 @@ export function createTokenDistanceSubsystem(deps) {
     const center = source?.center;
     const x = Number(point?.x);
     const y = Number(point?.y);
-    if (!Number.isFinite(radius) || !center || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+    if (!isHudDistanceVisibleToken(source) || !Number.isFinite(radius) || !center || !Number.isFinite(x) || !Number.isFinite(y)) return null;
     const sceneDistance = Number(canvas?.dimensions?.distance ?? canvas?.scene?.grid?.distance);
     const gridSize = Number(canvas?.dimensions?.size ?? canvas?.grid?.size);
     const sourceElevation = Number(source?.document?.elevation ?? 0);
@@ -268,9 +271,11 @@ export function createTokenDistanceSubsystem(deps) {
     return committedTokenPosition(token).elevation;
   }
 
-  function hudTargetElevationDelta(sourceToken, targetToken) {
+  function hudTargetElevationDelta(sourceToken, targetToken, sourceCenter = null) {
     if (!sourceToken || !targetToken) return 0;
-    return Math.abs(hudTargetTokenElevation(targetToken) - hudTargetTokenElevation(sourceToken));
+    const elevation = typeof sourceCenter?.elevation === "number" && Number.isFinite(sourceCenter.elevation)
+      ? sourceCenter.elevation : hudTargetTokenElevation(sourceToken);
+    return Math.abs(hudTargetTokenElevation(targetToken) - elevation);
   }
 
   function hudMidiDistanceIncludesHeight() {
@@ -283,12 +288,13 @@ export function createTokenDistanceSubsystem(deps) {
     if (!center) return token;
     const position = committedTokenPosition(token);
     const data = { ...(token.document?._source ?? {}),
-      x: Number(center.x) - position.width / 2, y: Number(center.y) - position.height / 2 };
+      x: Number(center.x) - position.width / 2, y: Number(center.y) - position.height / 2,
+      elevation: typeof center.elevation === "number" && Number.isFinite(center.elevation) ? center.elevation : position.elevation };
     // Preserve Token identity for Midi.getPlaceable while exposing a transient
     // origin. Bind other methods/accessors to their real objects (private fields).
     const document = new Proxy(token.document, { get(target, key) {
       if (key === "_source") return data;
-      if (key === "x" || key === "y") return data[key];
+      if (key === "x" || key === "y" || key === "elevation") return data[key];
       const value = Reflect.get(target, key, target);
       return typeof value === "function" ? value.bind(target) : value;
     } });
@@ -330,7 +336,7 @@ export function createTokenDistanceSubsystem(deps) {
     const midi = midiTokenDistance(sourceToken, targetToken, {}, sourceCenter);
     if (midi != null) return midi;
     const horizontal = hudTargetTokenHorizontalDistance(sourceToken, targetToken, { sourceCenter });
-    return Number.isFinite(horizontal) ? Math.hypot(horizontal, hudTargetElevationDelta(sourceToken, targetToken)) : Infinity;
+    return Number.isFinite(horizontal) ? Math.hypot(horizontal, hudTargetElevationDelta(sourceToken, targetToken, sourceCenter)) : Infinity;
   }
 
   function hudPointToTokenDistance(sourcePoint, targetToken) {
@@ -345,23 +351,22 @@ export function createTokenDistanceSubsystem(deps) {
     return Infinity;
   }
 
+  function distanceTokenIsCurrent(token) {
+    const doc = token?.document;
+    return Boolean(canvas?.ready && doc?.id && doc.parent === canvas.scene && !token.destroyed
+      && canvas.scene?.tokens?.get?.(doc.id) === doc && doc.object === token);
+  }
+
   function isHudTargetRangeCandidate(token, sourceToken) {
-    if (!token?.document || token === sourceToken || token.destroyed) return false;
-    if (token.renderable === false) return false;
-    if (game.user?.isGM) return token.visible !== false && Boolean(token.actor);
-    if (token.document.hidden) return false;
-    try { if (token.isVisible === false) return false; }
-    catch (_error) {}
-    return Boolean(token.actor);
+    return Boolean(token?.actor && isHudDistanceVisibleToken(token, sourceToken));
   }
 
   function isHudDistanceVisibleToken(token, sourceToken = null) {
-    if (!token?.document || token === sourceToken || token.destroyed) return false;
-    if (token.renderable === false) return false;
+    if (!distanceTokenIsCurrent(token) || token === sourceToken || token.renderable === false) return false;
     if (game.user?.isGM) return token.visible !== false;
     if (token.document.hidden) return false;
-    try { return token.isVisible !== false; }
-    catch (_error) { return true; }
+    try { return token.isVisible === true; }
+    catch (_error) { return false; }
   }
 
   function hudTargetDistanceFeet(sceneDistance) {
@@ -371,7 +376,8 @@ export function createTokenDistanceSubsystem(deps) {
     const movementUnits = CONFIG?.DND5E?.movementUnits ?? {};
     const from = Number(movementUnits[sceneKey]?.conversion);
     const to = Number(movementUnits.ft?.conversion ?? 1);
-    if (!Number.isFinite(from) || from <= 0 || !Number.isFinite(to) || to <= 0) return amount;
+    if (sceneKey === "ft") return amount;
+    if (!Number.isFinite(from) || from <= 0 || !Number.isFinite(to) || to <= 0) return null;
     return amount * (from / to);
   }
 
@@ -397,6 +403,7 @@ export function createTokenDistanceSubsystem(deps) {
   }
 
   function clearHudTargetDistanceIndicators() {
+    distanceGeneration++;
     if (hudTargetDistanceIndicatorState.frame > 0 && typeof cancelAnimationFrame === "function") {
       cancelAnimationFrame(hudTargetDistanceIndicatorState.frame);
     }
@@ -418,10 +425,9 @@ export function createTokenDistanceSubsystem(deps) {
   }
 
   function hudControlledDistanceSourceToken() {
-    const controlled = Array.from(canvas?.tokens?.controlled ?? []).filter(token => token?.document && !token.destroyed);
-    if (!controlled.length) return null;
+    const controlled = Array.from(canvas?.tokens?.controlled ?? []).filter(token => isHudDistanceVisibleToken(token));
     if (uiState.token && controlled.includes(uiState.token)) return uiState.token;
-    return controlled[0] ?? null;
+    return controlled.length === 1 ? controlled[0] : null;
   }
 
   function hudHoveredDistanceToken() {
@@ -436,18 +442,18 @@ export function createTokenDistanceSubsystem(deps) {
     // previewType="dragging" value belongs to the temporary preview clone, not
     // to the controlled original, so checking previewType on placeables misses
     // normal token drags. Prefer the public isDragged accessor.
-    const controlled = Array.from(canvas?.tokens?.controlled ?? []);
-    return controlled.find(token => token?.isDragged === true)
-      ?? Array.from(canvas?.tokens?.placeables ?? []).find(token => token?.isDragged === true)
-      ?? null;
+    const dragged = Array.from(canvas?.tokens?.placeables ?? []).filter(token => token?.isDragged === true && isHudDistanceVisibleToken(token));
+    if (uiState.token && dragged.includes(uiState.token)) return uiState.token;
+    return dragged.length === 1 ? dragged[0] : null;
   }
 
   function hudDraggedDistancePreviewToken(sourceToken) {
-    if (!sourceToken) return null;
+    if (!distanceTokenIsCurrent(sourceToken)) return null;
     const sourceId = String(sourceToken.sourceId ?? "");
-    const previews = Array.from(canvas?.tokens?.preview?.children ?? []);
-    return previews.find(token => token?.previewType === "dragging"
-      && (!sourceId || String(token?.sourceId ?? "") === sourceId)) ?? null;
+    if (!sourceId) return null;
+    const previews = Array.from(canvas?.tokens?.preview?.children ?? []).filter(token =>
+      token?.previewType === "dragging" && !token.destroyed && String(token.sourceId ?? "") === sourceId);
+    return previews.length === 1 ? previews[0] : null;
   }
 
   function hudStandardRulerDistanceContext(settings) {
@@ -468,14 +474,19 @@ export function createTokenDistanceSubsystem(deps) {
   function hudTokenDragDistanceContext(settings) {
     if (!settings.tokenDragDistanceIndicatorEnabled) return null;
     const sourceToken = hudDraggedDistanceSourceToken();
-    if (!sourceToken) return null;
+    if (!sourceToken) {
+      return (canvas?.tokens?.placeables ?? []).some(token => token?.isDragged === true && isHudDistanceVisibleToken(token))
+        ? { mode: "suppressed", tokens: [] } : null;
+    }
     const previewToken = hudDraggedDistancePreviewToken(sourceToken);
-    const center = previewToken?.center ?? sourceToken.center;
-    if (!center || !Number.isFinite(Number(center.x)) || !Number.isFinite(Number(center.y))) return null;
+    const center = previewToken?.center;
+    if (!center || !Number.isFinite(Number(center.x)) || !Number.isFinite(Number(center.y))) return { mode: "suppressed", tokens: [] };
     return {
       mode: "token-drag",
       sourceToken,
-      sourceCenter: { x: Number(center.x), y: Number(center.y) },
+      sourceCenter: { x: Number(center.x), y: Number(center.y),
+        elevation: typeof previewToken.document?.elevation === "number" && Number.isFinite(previewToken.document.elevation)
+          ? previewToken.document.elevation : hudTargetTokenElevation(sourceToken) },
       tokens: Array.from(canvas?.tokens?.placeables ?? []).filter(token => isHudDistanceVisibleToken(token, sourceToken))
     };
   }
@@ -510,7 +521,7 @@ export function createTokenDistanceSubsystem(deps) {
       const range = hudTargetRangeLimit(activity);
       if (range === null || Number.isNaN(range) || range < 0) return { mode: "suppressed", tokens: [] };
       const sourceToken = hudTargetRangeSourceToken(activity);
-      if (!sourceToken) return { mode: "suppressed", tokens: [] };
+      if (!isHudDistanceVisibleToken(sourceToken)) return { mode: "suppressed", tokens: [] };
       return {
         mode: "activity",
         activity,
@@ -533,7 +544,7 @@ export function createTokenDistanceSubsystem(deps) {
 
   function refreshHudTargetDistanceIndicators() {
     hudTargetDistanceIndicatorState.frame = 0;
-    if (!canvas?.ready || !canvas?.tokens) {
+    if (distanceCanvasSuspended || !canvas?.ready || !canvas?.tokens) {
       clearHudTargetDistanceIndicators();
       return false;
     }
@@ -586,8 +597,11 @@ export function createTokenDistanceSubsystem(deps) {
   }
 
   function scheduleHudTargetDistanceIndicatorRefresh() {
-    if (hudTargetDistanceIndicatorState.frame) return;
-    const run = () => refreshHudTargetDistanceIndicators();
+    if (distanceCanvasSuspended || !canvas?.ready || hudTargetDistanceIndicatorState.frame) return;
+    const generation = distanceGeneration;
+    const run = () => {
+      if (generation === distanceGeneration) refreshHudTargetDistanceIndicators();
+    };
     if (typeof requestAnimationFrame === "function") hudTargetDistanceIndicatorState.frame = requestAnimationFrame(run);
     else {
       hudTargetDistanceIndicatorState.frame = -1;
@@ -596,8 +610,9 @@ export function createTokenDistanceSubsystem(deps) {
   }
 
   function onHudDistanceIndicatorHoverToken(token, hovered) {
+    if (!distanceTokenIsCurrent(token)) return;
     const id = hudTargetTokenId(token);
-    if (hovered && id) hudTargetDistanceIndicatorState.hoverTokenId = id;
+    if (hovered && id && isHudDistanceVisibleToken(token)) hudTargetDistanceIndicatorState.hoverTokenId = id;
     else if (id && String(hudTargetDistanceIndicatorState.hoverTokenId ?? "") === id) hudTargetDistanceIndicatorState.hoverTokenId = null;
     scheduleHudTargetDistanceIndicatorRefresh();
   }
@@ -624,7 +639,7 @@ export function createTokenDistanceSubsystem(deps) {
     }
     if (!canvas?.ready) return;
     const rulerActive = Boolean(canvas?.controls?.ruler?.active);
-    const tokenDragging = Boolean(hudDraggedDistanceSourceToken());
+    const tokenDragging = (canvas?.tokens?.placeables ?? []).some(token => token?.isDragged === true && isHudDistanceVisibleToken(token));
     const dynamic = rulerActive || tokenDragging;
     const dynamicChanged = hudTargetDistanceIndicatorState.pointerDynamic !== dynamic;
     hudTargetDistanceIndicatorState.pointerDynamic = dynamic;
@@ -684,7 +699,7 @@ export function createTokenDistanceSubsystem(deps) {
 
   function refreshHudTargetRangeHighlights() {
     rangeRefreshFrame = 0;
-    if (!hudTargetConfirmationState.app || !canvas?.ready || !canvas?.tokens) {
+    if (distanceCanvasSuspended || !hudTargetConfirmationState.app || !canvas?.ready || !canvas?.tokens) {
       removeHudTargetRangeHighlights();
       scheduleHudTargetDistanceIndicatorRefresh();
       return false;
@@ -698,7 +713,7 @@ export function createTokenDistanceSubsystem(deps) {
       return false;
     }
     const sourceToken = hudTargetRangeSourceToken(activity);
-    if (!sourceToken) {
+    if (!isHudDistanceVisibleToken(sourceToken)) {
       removeHudTargetRangeHighlights();
       scheduleHudTargetDistanceIndicatorRefresh();
       return false;
@@ -708,7 +723,7 @@ export function createTokenDistanceSubsystem(deps) {
     for (const token of canvas.tokens?.placeables ?? []) {
       if (!isHudTargetRangeCandidate(token, sourceToken)) continue;
       const distance = cachedIndicatorDistance({ sourceToken }, token);
-      if (Number.isFinite(range) && distance > (range + 1e-6)) continue;
+      if (!Number.isFinite(distance) || (Number.isFinite(range) && distance > (range + 1e-6))) continue;
       if (addHudTargetRangeHighlight(token)) wanted.add(hudTargetTokenId(token));
     }
     for (const id of rangeHighlights.keys()) if (!wanted.has(id)) removeHudTargetRangeHighlight(id);
@@ -717,8 +732,11 @@ export function createTokenDistanceSubsystem(deps) {
   }
 
   function scheduleHudTargetRangeHighlightRefresh() {
-    if (rangeRefreshFrame) return;
-    const run = () => refreshHudTargetRangeHighlights();
+    if (distanceCanvasSuspended || !canvas?.ready || rangeRefreshFrame) return;
+    const generation = rangeGeneration;
+    const run = () => {
+      if (generation === rangeGeneration) refreshHudTargetRangeHighlights();
+    };
     if (typeof requestAnimationFrame === "function") {
       rangeRefreshFrame = requestAnimationFrame(run);
     } else {
@@ -728,6 +746,7 @@ export function createTokenDistanceSubsystem(deps) {
   }
 
   function cancelTargetRangeRefresh() {
+    rangeGeneration++;
     if (rangeRefreshFrame > 0 && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rangeRefreshFrame);
     rangeRefreshFrame = 0;
   }
@@ -747,6 +766,7 @@ export function createTokenDistanceSubsystem(deps) {
   }
 
   function onCanvasReady() {
+    distanceCanvasSuspended = false;
     indicatorDistances = new WeakMap();
     clearHudSpellPlacementRange();
     hudTargetDistanceIndicatorState.hoverTokenId = null;
@@ -757,6 +777,7 @@ export function createTokenDistanceSubsystem(deps) {
   }
 
   function onCanvasTearDown() {
+    distanceCanvasSuspended = true;
     indicatorDistances = new WeakMap();
     clearHudSpellPlacementRange();
     hudTargetDistanceIndicatorState.hoverTokenId = null;
@@ -768,14 +789,25 @@ export function createTokenDistanceSubsystem(deps) {
 
   function onCanvasPan() {
     if (hudSpellPlacementRangeState.sessionId && typeof requestAnimationFrame === "function") {
-      requestAnimationFrame(() => drawHudSpellPlacementRange());
+      const scene = canvas.scene, sessionId = hudSpellPlacementRangeState.sessionId;
+      requestAnimationFrame(() => {
+        if (!distanceCanvasSuspended && canvas.scene === scene && hudSpellPlacementRangeState.sessionId === sessionId) drawHudSpellPlacementRange();
+      });
     }
     scheduleHudTargetDistanceIndicatorRefresh();
   }
 
   function onTokenDeleted(token) {
+    const doc = token?.document ?? token;
+    if (!doc?.id || doc.parent !== canvas?.scene) return;
+    const replacement = canvas.scene?.tokens?.get?.(doc.id);
+    if (replacement && replacement !== doc) return;
     onMeasurementChanged();
     const id = hudTargetTokenId(token);
+    const record = rangeHighlights.get(id);
+    if (record?.token?.document === doc) removeHudTargetRangeHighlight(id);
+    hudTargetDistanceIndicatorState.labels.get(id)?.remove?.();
+    hudTargetDistanceIndicatorState.labels.delete(id);
     if (id && String(hudTargetDistanceIndicatorState.hoverTokenId ?? "") === String(id)) {
       hudTargetDistanceIndicatorState.hoverTokenId = null;
     }
@@ -789,11 +821,16 @@ export function createTokenDistanceSubsystem(deps) {
   }
 
   function onTokenUpdated(token, changes) {
+    const doc = token?.document ?? token;
+    if (!doc?.id || doc.parent !== canvas?.scene || canvas.scene?.tokens?.get?.(doc.id) !== doc) return;
     onMeasurementChanged();
     const positionChanged = ["x", "y", "elevation"].some(key => Object.prototype.hasOwnProperty.call(changes ?? {}, key));
     if (positionChanged && hudSpellPlacementRangeState.sessionId
       && String(token?.id ?? "") === String(hudSpellPlacementRangeState.tokenId ?? "")) {
-      requestAnimationFrame(() => drawHudSpellPlacementRange());
+      const scene = canvas.scene, sessionId = hudSpellPlacementRangeState.sessionId;
+      requestAnimationFrame(() => {
+        if (!distanceCanvasSuspended && canvas.scene === scene && hudSpellPlacementRangeState.sessionId === sessionId) drawHudSpellPlacementRange();
+      });
     }
     if (hudSpellPlacementRangeState.sessionId
       && ["x", "y", "elevation", "width", "height", "hidden"].some(key => Object.prototype.hasOwnProperty.call(changes ?? {}, key))) {
