@@ -26,7 +26,8 @@ const ctx = vm.createContext({
   nativeEffectStart: () => ({ time: 100 }), clearLegacyEffectTimerFlag: async () => {},
   refreshNativeEffectDuration: e => e.duration, refreshVisibleEffectDurationTooltip: () => {}, scheduleRender: () => {},
   effectHasAdjustableDuration: () => false, effectMustBeDeletedWhenEnded: () => false,
-  effectIsConcentrationLifecycle: () => false, customDnd5eSelectedStatusPropagationEnabled: () => false
+  effectIsConcentrationLifecycle: () => false, customDnd5eSelectedStatusPropagationEnabled: () => false,
+  canHudEffectAction: (a,e) => Boolean(a?.isOwner && e?.isOwner && documents.get(e.uuid) === e)
 });
 ctx.loadedActiveEffectsForTimerRegistry = () => [...documents.values()].filter(e => e.duration);
 ctx.effectDurationSourceConfig = e => e.duration?.value > 0;
@@ -68,7 +69,7 @@ function actor(id) {
 function source(a, id) {
   const item = { documentName: 'Item', uuid: `${a.uuid}.Item.${id}`, actor: a };
   const effect = { id: 'source', uuid: `${item.uuid}.ActiveEffect.source`, parent: item, actor: a,
-    transfer: true, disabled: false, duration: { value: 60, units: 'seconds', remaining: 50, expired: false },
+    transfer: true, isOwner: true, disabled: false, duration: { value: 60, units: 'seconds', remaining: 50, expired: false },
     start: { time: 50 }, flags: {}, changes: [{ key: 'system.attributes.ac.bonus', mode: 2, value: '2' }],
     toObject() { return { _id: this.id, transfer: true, disabled: this.disabled, flags: structuredClone(this.flags),
       duration: structuredClone(this.duration), changes: structuredClone(this.changes), start: structuredClone(this.start) }; },

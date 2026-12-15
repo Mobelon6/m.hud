@@ -82,6 +82,7 @@ const suites = [
   'container-progressive-slots.cjs',
   'activity-candidates-behavior.cjs',
   'hud-use-authority.cjs',
+  'hud-command-side-effects.cjs',
   'activity-policy-behavior.cjs',
   'native-consumption-facts.cjs',
   'native-exception.cjs',

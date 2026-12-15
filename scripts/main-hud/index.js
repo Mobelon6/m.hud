@@ -27,7 +27,7 @@ export function createMainHudSubsystem(deps) {
     renderImageButton, renderMultiCommandGroup, renderMultiGroupReturnButton, renderMultiPortraitSurface,
     renderMultiStatusDecoration, renderStatusControl, renderSymmetricCornerConeBackings, renderSymmetricCornerConeFronts,
     reorderPinned, resolvedActionSlots, resolvedContainerItemSlots, resourceCandidates, rollSelectedAbility,
-    rollSelectedDeathSave, rollSelectedInitiative, rollSelectedSkill, rollSelectedTool, runHudUse, schedulePortraitSingleClick,
+    rollSelectedDeathSave, rollSelectedInitiative, rollSelectedSkill, rollSelectedTool, useHudItem, schedulePortraitSingleClick,
     selectMultiPortraitToken, selectedResource, selectedResourceItemIds, selectedUniqueActors, setActorExhaustionLevel,
     setCharacterIdentityTooltipVisible, setHudResourceValue, setMovementType, setSelectedStatus, setSelectedStatusWithDuration,
     selectedTokenTargets,
@@ -1952,7 +1952,7 @@ export function createMainHudSubsystem(deps) {
               if (!canHudEffectAction(uiState.actor, effect, "remove")) return;
               await endConcentrationFromHud(uiState.actor, effect);
             } else {
-              if (!canHudEffectAction(uiState.actor, effect, effect.disabled ? "apply" : "remove")) return;
+              if (!canHudEffectAction(uiState.actor, effect, effect.disabled && effect.parent?.documentName === "Item" ? "apply" : "remove")) return;
               await togglePassiveEffectFromHud(effect);
             }
           } catch (error) {
@@ -2483,7 +2483,7 @@ export function createMainHudSubsystem(deps) {
         if (command === "roll-skill") return await rollSelectedSkill(actor, button.dataset.skill, event);
         if (command === "use-item") {
           const item = actor.items?.get?.(button.dataset.itemId);
-          return item?.use ? await runHudUse("item", () => item.use({ event, legacy: false }, { event })) : undefined;
+          return await useHudItem(actor, item, event);
         }
         if (command === "roll-tool") return await rollSelectedTool(actor, button.dataset.tool, event);
         if (command === "execute") return await executeEntry(actor, button.dataset.key, button.dataset.actionKind, event);

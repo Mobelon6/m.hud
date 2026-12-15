@@ -1863,6 +1863,14 @@ function equipmentItemUsable(item) {
   return typeof item.use === "function" || activities.some(activity => typeof activity?.use === "function");
 }
 
+async function useHudItem(actor, item, event = null) {
+  const validate = () => resourceActorCanWrite(actor) && item?.isOwner &&
+    actorItemById(actor, item.id) === item && typeof item.use === "function";
+  if (!validate()) return;
+  // Keep the native Item chooser and avoid selecting an Activity implicitly.
+  return runHudUse("item", () => validate() ? item.use({ event, legacy: false }, { event }) : null, { validate });
+}
+
 async function useEquipmentItem(item, event = null) {
   const actor = item?.actor ?? item?.parent;
   const valid = () => resourceActorCanWrite(actor) && item?.isOwner && actor.items?.get?.(item.id) === item;
@@ -5707,14 +5715,20 @@ async function expireEffectFromHud(effect) {
 }
 
 async function togglePassiveEffectFromHud(effect) {
-  if (!effect || effectHasAdjustableDuration(effect)) return false;
+  const actor = effectActor(effect);
+  const wasDisabled = Boolean(effect?.disabled);
+  const kind = wasDisabled && effect?.parent?.documentName === "Item" && !effectMustBeDeletedWhenEnded(effect) ? "apply" : "remove";
+  const valid = () => effectIsCurrentDocument(effect) && effectActor(effect) === actor &&
+    canHudEffectAction(actor, effect, kind) && Boolean(effect.disabled) === wasDisabled &&
+    !effectHasAdjustableDuration(effect);
+  if (!valid()) return false;
   if (effectMustBeDeletedWhenEnded(effect)) {
     await effect.delete({ dioCombatHudLifecycleEnded: "hud-toggle" });
     scheduleRender();
     return true;
   }
   if (effect.parent?.documentName === "Item") {
-    const disabled = !Boolean(effect.disabled);
+    const disabled = !wasDisabled;
     const update = {
       disabled,
       [`flags.${MODULE_ID}.${PASSIVE_HUD_DISABLED_FLAG}`]: disabled
@@ -5722,6 +5736,7 @@ async function togglePassiveEffectFromHud(effect) {
     // Re-enabling a passive definition does not start a temporary timer.
     if (!disabled) {
       await removeTemporaryItemCopy(effect);
+      if (!valid()) return false;
       update["duration.expired"] = false;
       update.start = null;
     }
@@ -5737,19 +5752,20 @@ async function togglePassiveEffectFromHud(effect) {
   // mirrored onto the other currently controlled tokens.
   const bypassSelectedPropagation = customDnd5eSelectedStatusPropagationEnabled();
   const hadIgnoreFlag = Boolean(effect.getFlag?.(CUSTOM_DND5E_ID, "ignore"));
-  if (bypassSelectedPropagation && !hadIgnoreFlag) {
-    await effect.setFlag(CUSTOM_DND5E_ID, "ignore", true);
-  }
+  const addedGuard = bypassSelectedPropagation && !hadIgnoreFlag;
   try {
+    if (addedGuard) await effect.setFlag(CUSTOM_DND5E_ID, "ignore", true);
+    if (!valid()) return false;
     await effect.delete();
     scheduleRender();
     return true;
-  } catch (error) {
-    if (bypassSelectedPropagation && !hadIgnoreFlag && effect.parent) {
+  } finally {
+    // Roll back our one-operation flag only on the surviving exact document.
+    if (addedGuard && effectIsCurrentDocument(effect) && effect.isOwner &&
+        effect.getFlag?.(CUSTOM_DND5E_ID, "ignore")) {
       try { await effect.unsetFlag(CUSTOM_DND5E_ID, "ignore"); }
       catch (restoreError) { console.warn(`${MODULE_ID} | Failed to restore Custom D&D passive-effect guard`, restoreError); }
     }
-    throw error;
   }
 }
 
@@ -9336,7 +9352,7 @@ const mainHudSubsystem = createMainHudSubsystem({
     renderImageButton, renderMultiCommandGroup, renderMultiGroupReturnButton, renderMultiPortraitSurface,
     renderMultiStatusDecoration, renderStatusControl, renderSymmetricCornerConeBackings, renderSymmetricCornerConeFronts,
     reorderPinned, resolvedActionSlots, resolvedContainerItemSlots, resourceCandidates, rollSelectedAbility,
-    rollSelectedDeathSave, rollSelectedInitiative, rollSelectedSkill, rollSelectedTool, runHudUse, schedulePortraitSingleClick,
+    rollSelectedDeathSave, rollSelectedInitiative, rollSelectedSkill, rollSelectedTool, useHudItem, schedulePortraitSingleClick,
     selectMultiPortraitToken, selectedResource, selectedResourceItemIds, selectedUniqueActors, setActorExhaustionLevel,
     setCharacterIdentityTooltipVisible, setHudResourceValue, setMovementType, setSelectedStatus, setSelectedStatusWithDuration,
     selectedTokenTargets,
