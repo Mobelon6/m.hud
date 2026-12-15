@@ -4541,6 +4541,7 @@ const infoCardsSubsystem = createInfoCardsSubsystem({
   movementEntries,
   normalizeHexColor,
   normalizeLayoutSettings,
+  updatePresetFields,
   presetColorControlMarkup,
   subsystemSettingsCheckboxMarkup,
   subsystemSettingsFooterMarkup,
@@ -9265,14 +9266,16 @@ function presetFieldValue(form, key, fallback) {
   const input = key.startsWith("altTokenHud") && key.endsWith("ResourceIcon")
     ? form?.querySelector?.(`[name="${key}"]:checked`)
     : form?.querySelector?.(`[name="${key}"]`);
-  if (COLOR_LAYOUT_KEYS.has(key)) return normalizeHexColor(input?.value, String(fallback));
-  if (BOOLEAN_LAYOUT_KEYS.has(key)) return Boolean(input?.checked);
+  if (!input || input.disabled) return fallback;
+  if (COLOR_LAYOUT_KEYS.has(key)) return normalizeHexColor(input.value, String(fallback));
+  if (BOOLEAN_LAYOUT_KEYS.has(key)) return Boolean(input.checked);
   if (STRING_LAYOUT_KEYS.has(key)) {
     if (key === "coneGradientDirection" || key === "multiSectorGradientDirection") return String(input?.value ?? fallback) === "outward" ? "outward" : "inward";
     return String(input?.value ?? fallback);
   }
   const range = LAYOUT_RANGES[key] ?? {};
-  return clampNumber(input?.value, range.min, range.max, Number(fallback));
+  const raw = String(input.value ?? "").trim();
+  return raw ? clampNumber(raw, range.min, range.max, Number(fallback)) : fallback;
 }
 
 function collectPresetForm(form, base = WORLD_LAYOUT_DEFAULTS) {
@@ -9452,6 +9455,40 @@ function updateMultiSectorGradientPreview(form) {
   });
 }
 
+// Both local preset editors merge changed keys into the latest stored map.
+let presetWriteTail = Promise.resolve();
+async function updatePresetFields(presetId, patch) {
+  if (!/^preset[1-5]$/.test(presetId) || !game.user?.isGM) return false;
+  const changes = Object.entries(patch ?? {}).filter(([key]) => Object.hasOwn(WORLD_LAYOUT_DEFAULTS, key));
+  if (!changes.length) return false;
+  const operation = async () => {
+    if (!game.user?.isGM) return false;
+    const presets = clone(moduleSetting("layoutPresets", {}) ?? {});
+    const stored = presets[presetId] ?? {};
+    const current = normalizeLayoutSettings(stored);
+    const delta = Object.fromEntries(changes.filter(([key, value]) => !Object.is(current[key], value)));
+    if (!Object.keys(delta).length) return false;
+    const normalized = normalizeLayoutSettings({ ...current, ...delta });
+    if (Object.hasOwn(delta, "coneGradientStart") || Object.hasOwn(delta, "coneOpaqueStart")) {
+      for (const key of ["coneGradientStart", "coneOpaqueStart"]) {
+        if (Object.hasOwn(delta,key) || !Object.is(current[key],normalized[key])) delta[key] = normalized[key];
+      }
+    }
+    presets[presetId] = { ...stored, ...delta };
+    await game.settings.set(MODULE_ID, "layoutPresets", presets);
+    scheduleRender();
+    return true;
+  };
+  const task = presetWriteTail.then(operation, operation);
+  presetWriteTail = task;
+  return task;
+}
+
+const presetFormStates = new WeakMap();
+function presetFormState(form) {
+  return presetFormStates.get(form?.querySelector?.(".dio-presets-content") ?? form);
+}
+
 let LayoutPresetsConfigClass = null;
 function getLayoutPresetsConfigClass() {
   if (LayoutPresetsConfigClass) return LayoutPresetsConfigClass;
@@ -9476,29 +9513,32 @@ function getLayoutPresetsConfigClass() {
     static async handleSubmit(_event, form, _formData) {
       if (this._liveSaveTimer) clearTimeout(this._liveSaveTimer);
       this._liveSaveTimer = null;
-      await this.saveCurrentPreset(form);
-      ui.notifications?.info(localize("DIOHUD.Settings.Presets.Saved"));
+      if (this._switching || !game.user?.isGM) return;
+      await this.saveCurrentPreset(form?.querySelector?.(".dio-presets-content") ?? form);
+      if (game.user?.isGM) ui.notifications?.info(localize("DIOHUD.Settings.Presets.Saved"));
     }
 
-    async saveCurrentPreset(form = this.form, presetId = this._presetId) {
-      if (!form || !presetId) return;
+    async saveCurrentPreset(form = this.form) {
+      const state = presetFormState(form);
+      if (!state || !game.user?.isGM) return false;
+      const snapshot = collectPresetForm(form, state.baseline);
       const operation = async () => {
-        const presets = clone(moduleSetting("layoutPresets", {}) ?? {});
-        const base = normalizeLayoutSettings(presets[presetId] ?? WORLD_LAYOUT_DEFAULTS);
-        presets[presetId] = collectPresetForm(form, base);
-        await game.settings.set(MODULE_ID, "layoutPresets", presets);
-        scheduleRender();
+        if (!game.user?.isGM) return false;
+        const patch = Object.fromEntries(Object.entries(snapshot).filter(([key, value]) => !Object.is(state.baseline[key], value)));
+        const changed = await updatePresetFields(state.id, patch);
+        if (game.user?.isGM) state.baseline = snapshot;
+        return changed;
       };
       this._saving = this._saving.then(operation, operation);
       return this._saving;
     }
 
     queueLiveSave(form = this.form) {
-      if (!form) return;
+      if (!form || this._switching || !presetFormState(form)) return;
       if (this._liveSaveTimer) clearTimeout(this._liveSaveTimer);
       this._liveSaveTimer = setTimeout(() => {
         this._liveSaveTimer = null;
-        this.saveCurrentPreset(form, this._presetId);
+        void this.saveCurrentPreset(form).catch(error => console.warn(`${MODULE_ID} | Failed to save preset`, error));
       }, 120);
     }
 
@@ -9508,6 +9548,7 @@ function getLayoutPresetsConfigClass() {
       const values = normalizeLayoutSettings(presets[this._presetId] ?? WORLD_LAYOUT_DEFAULTS);
       const element = document.createElement("div");
       element.className = "dio-presets-content";
+      presetFormStates.set(element, { id: this._presetId, baseline: values });
       const presetOptions = Array.from({ length: PRESET_COUNT }, (_, index) => {
         const id = `preset${index + 1}`;
         return `<option value="${id}" ${id === this._presetId ? "selected" : ""}>${escapeHTML(localize("DIOHUD.Settings.Presets.Preset"))} ${index + 1}</option>`;
@@ -9532,18 +9573,32 @@ function getLayoutPresetsConfigClass() {
 
     async _postRender(context, options) {
       await super._postRender(context, options);
-      const form = this.form;
-      if (!form) return;
+      const form = this.form?.querySelector?.(".dio-presets-content");
+      const state = presetFormState(form);
+      if (!form || !state) return;
       const selector = form.querySelector("[data-preset-selector]");
       selector?.addEventListener("change", async event => {
-        const next = String(event.currentTarget.value);
-        if (!/^preset[1-5]$/.test(next) || next === this._presetId) return;
-        event.currentTarget.disabled = true;
-        await this.saveCurrentPreset(form, this._presetId);
-        await game.settings.set(MODULE_ID, "activePreset", next);
-        this._presetId = next;
-        scheduleRender();
-        await this.render({ force: true });
+        const control = event.currentTarget;
+        const next = String(control.value);
+        if (!game.user?.isGM || this._switching || !/^preset[1-5]$/.test(next) || next === state.id) return;
+        this._switching = true;
+        control.disabled = true;
+        if (this._liveSaveTimer) clearTimeout(this._liveSaveTimer);
+        this._liveSaveTimer = null;
+        try {
+          await this.saveCurrentPreset(form);
+          if (!game.user?.isGM) { control.value = state.id; return; }
+          await game.settings.set(MODULE_ID, "activePreset", next);
+          this._presetId = next;
+          scheduleRender();
+          await this.render({ force: true });
+        } catch (error) {
+          control.value = state.id;
+          console.warn(`${MODULE_ID} | Failed to switch preset`, error);
+        } finally {
+          control.disabled = false;
+          this._switching = false;
+        }
       });
       const keepGradientOrder = changedKey => {
         const startInput = form.querySelector('[name="coneGradientStart"]');
@@ -9625,7 +9680,9 @@ function getLayoutPresetsConfigClass() {
         });
       }
       for (const input of form.querySelectorAll(".dio-preset-field > input[type='number']")) {
-        input.addEventListener("change", () => this.saveCurrentPreset(form, this._presetId));
+        input.addEventListener("change", () => {
+          if (!this._switching) void this.saveCurrentPreset(form).catch(error => console.warn(`${MODULE_ID} | Failed to save preset`, error));
+        });
       }
       for (const iconInput of form.querySelectorAll('.dio-preset-icon-choice input[type="radio"]')) {
         iconInput.addEventListener("change", () => this.queueLiveSave(form));

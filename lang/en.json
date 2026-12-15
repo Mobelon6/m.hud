@@ -605,7 +605,7 @@
         },
         "General": "General",
         "Resources": "Card resources",
-        "ActivePresetHint": "Resource icons and colors belong to active visual preset #{preset}; resource names are shared world settings.",
+        "ActivePresetHint": "Resource icons and colors will be saved to the visual preset shown when this window opened (#{preset}), even if you switch presets elsewhere. Resource names are shared world settings.",
         "Permissions": "Data visibility",
         "PermissionHint": "Visible tokens only. Does not change Actor permissions. Data unavailable to the client is not yet transferred.",
         "Fields": {

@@ -45,7 +45,7 @@ export function createInfoCardsSubsystem(deps) {
     MODULE_ID, TOKEN_HUD_STEALTHY_FIELDS, TOKEN_RESOURCE_SLOT_ORDER, WORLD_LAYOUT_DEFAULTS, activePresetId, actorSummary,
     clone, escapeHTML, hudNumber, layoutSettings, localize, moduleSetting, movementEntries,
     isDnd5eGroupActor, groupActorMemberActors,
-    normalizeHexColor, normalizeLayoutSettings, presetColorControlMarkup, subsystemSettingsCheckboxMarkup,
+    normalizeHexColor, normalizeLayoutSettings, updatePresetFields, presetColorControlMarkup, subsystemSettingsCheckboxMarkup,
     subsystemSettingsFooterMarkup, subsystemSettingsTextMarkup, subsystemSettingsSelectMarkup, tokenConfiguredBarAttribute, tokenConfiguredBarData,
     tokenHudStealthyFieldState, tokenHudStealthyValueMasked,
     tokenResourceSlotFromAttribute, routeAvoidanceZones = () => ({ segments: [], rects: [] }),
@@ -871,6 +871,7 @@ export function createInfoCardsSubsystem(deps) {
     return `<div class="dio-preset-alt-resource-visuals">${["primary", "secondary", "tertiary"].map(iconPicker).join("")}</div>`;
   }
 
+  const infoSettingsForms = new WeakMap();
   let SettingsConfigClass = null;
   function getSettingsConfigClass() {
     if (SettingsConfigClass) return SettingsConfigClass;
@@ -886,46 +887,75 @@ export function createInfoCardsSubsystem(deps) {
       };
 
       static async handleSubmit(_event, form, _formData) {
-        await game.settings.set(MODULE_ID, "customAltTokenHud", Boolean(form?.querySelector?.('[name="customAltTokenHud"]')?.checked));
-
+        const scope = form?.querySelector?.(".dio-info-card-settings-content") ?? form;
+        const state = infoSettingsForms.get(scope);
+        if (!state || !game.user?.isGM) return;
+        const field = (key, suffix = "") => {
+          const input = scope?.querySelector?.(`[name="${key}"]${suffix}`);
+          return input && !input.disabled ? input : null;
+        };
+        let changed = false;
+        const save = async (key, value) => {
+          if (!game.user?.isGM || value === undefined || Object.is(value, state.world[key])) return;
+          if (!Object.is(value, moduleSetting(key, undefined))) {
+            await game.settings.set(MODULE_ID, key, value);
+            changed = true;
+          }
+          state.world[key] = value;
+        };
+        const toggle = field("customAltTokenHud");
+        if (toggle) await save("customAltTokenHud", Boolean(toggle.checked));
+        const patch = {};
         for (const slot of ["Primary", "Secondary", "Tertiary"]) {
-          const key = `altTokenHud${slot}ResourceName`;
-          await game.settings.set(MODULE_ID, key, String(form?.querySelector?.(`[name="${key}"]`)?.value ?? "").trim());
-        }
-
-        for (const field of INFO_CARD_PERMISSION_FIELDS) {
-          const key = `infoCardPermission${field}`;
-          const value = form?.querySelector?.(`[name="${key}"]`)?.value;
-          if (INFO_CARD_PERMISSION_MODES.includes(value)) await game.settings.set(MODULE_ID, key, value);
-        }
-
-        // Resource icon/colour choices remain part of the active visual preset so
-        // switching presets keeps its existing appearance. They are edited here,
-        // however, so every callout-card control lives in one settings menu.
-        const presetId = activePresetId();
-        const presets = clone(moduleSetting("layoutPresets", {}) ?? {});
-        const current = normalizeLayoutSettings(presets[presetId] ?? WORLD_LAYOUT_DEFAULTS);
-        for (const slot of ["Primary", "Secondary", "Tertiary"]) {
+          const nameKey = `altTokenHud${slot}ResourceName`;
+          const name = field(nameKey);
+          if (name) await save(nameKey, String(name.value ?? "").trim());
           const iconKey = `altTokenHud${slot}ResourceIcon`;
           const colorKey = `altTokenHud${slot}ResourceColor`;
-          const selectedIcon = String(form?.querySelector?.(`[name="${iconKey}"]:checked`)?.value ?? current[iconKey] ?? "");
-          current[iconKey] = ALT_TOKEN_HUD_RESOURCE_ICON_CHOICES.some(choice => choice.value === selectedIcon) ? selectedIcon : "";
-          current[colorKey] = normalizeHexColor(form?.querySelector?.(`[name="${colorKey}"]`)?.value, WORLD_LAYOUT_DEFAULTS[colorKey]);
+          const icon = field(iconKey, ":checked");
+          if (icon && ALT_TOKEN_HUD_RESOURCE_ICON_CHOICES.some(choice => choice.value === icon.value)
+            && !Object.is(icon.value, state.visual[iconKey])) patch[iconKey] = icon.value;
+          const color = field(colorKey);
+          const raw = String(color?.value ?? "").trim();
+          if (color && /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(raw)) {
+            const value = normalizeHexColor(raw, state.visual[colorKey]);
+            if (!Object.is(value, state.visual[colorKey])) patch[colorKey] = value;
+          }
         }
-        presets[presetId] = current;
-        await game.settings.set(MODULE_ID, "layoutPresets", presets);
-
-        syncCustomAltTokenHudSetting();
-        scheduleCustomAltTokenHudRefresh({ refreshContent: true });
-        scheduleCustomAltTokenHudPosition();
+        for (const fieldName of INFO_CARD_PERMISSION_FIELDS) {
+          const key = `infoCardPermission${fieldName}`;
+          const value = field(key)?.value;
+          if (INFO_CARD_PERMISSION_MODES.includes(value)) await save(key, value);
+        }
+        if (game.user?.isGM && Object.keys(patch).length) {
+          changed = await updatePresetFields(state.id, patch) || changed;
+          if (game.user?.isGM) Object.assign(state.visual, patch);
+        }
+        if (!game.user?.isGM) return;
+        if (changed) {
+          syncCustomAltTokenHudSetting();
+          scheduleCustomAltTokenHudRefresh({ refreshContent: true });
+          scheduleCustomAltTokenHudPosition();
+        }
         ui.notifications?.info(localize("DIOHUD.Settings.InfoCards.Menu.Saved"));
       }
 
       async _renderHTML() {
         const element = document.createElement("div");
-        element.className = "dio-token-hud-settings-content";
+        element.className = "dio-token-hud-settings-content dio-info-card-settings-content";
+        const presetId = activePresetId();
         const values = layoutSettings();
-        const activePresetNumber = String(activePresetId()).replace(/^preset/, "") || "1";
+        const world = { customAltTokenHud: Boolean(moduleSetting("customAltTokenHud", false)) };
+        for (const slot of ["Primary", "Secondary", "Tertiary"]) {
+          const key = `altTokenHud${slot}ResourceName`;
+          world[key] = String(moduleSetting(key, "") ?? "");
+        }
+        for (const field of INFO_CARD_PERMISSION_FIELDS) {
+          const key = `infoCardPermission${field}`;
+          world[key] = moduleSetting(key, "native");
+        }
+        infoSettingsForms.set(element, { id: presetId, visual: { ...values }, world });
+        const activePresetNumber = String(presetId).replace(/^preset/, "") || "1";
         element.innerHTML = `
           <p class="dio-token-hud-settings-hint">${escapeHTML(localize("DIOHUD.Settings.InfoCards.Menu.Hint"))}</p>
           <fieldset class="dio-subsystem-settings-group"><legend>${escapeHTML(localize("DIOHUD.Settings.InfoCards.General"))}</legend>

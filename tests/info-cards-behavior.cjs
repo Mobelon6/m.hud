@@ -80,8 +80,9 @@ const assert = require('node:assert/strict');
   assert.match(rendered.innerHTML,/infoCardPermissionHealthValues/);
   assert.doesNotMatch(rendered.innerHTML, /NonOwnerVisibility|altTokenHudNonOwner|non-owner-visibility-grid/);
   assert.doesNotMatch(rendered.innerHTML, /[Hh]ealthEstimate|health-estimate/);
+  game.user = { isGM: true };
   await Settings.handleSubmit(null, { querySelector: () => null, querySelectorAll: () => [] }, {});
-  assert.ok(writes.includes('layoutPresets'));
+  assert.deepEqual(writes, [], 'unbound form cannot rewrite stored settings');
   assert.ok(!writes.some(key => /altTokenHudNonOwner|altTokenHudHealthEstimate/.test(key)), 'submit preserves obsolete stored preferences without using or rewriting them');
 
   console.log('PASS: info-cards-behavior.cjs');

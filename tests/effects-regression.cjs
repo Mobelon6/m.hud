@@ -71,7 +71,7 @@ assert.match(main, /const TIMED_EFFECT_SHIFT_RMB_CHOICES = Object\.freeze\(\["no
 assert.match(main, /function normalizedTimedEffectShiftRightClickMode\([\s\S]*?"decrease"/);
 assert.match(main, /game\.settings\.register\(MODULE_ID, TIMED_EFFECT_SHIFT_RMB_SETTING,[\s\S]*?scope: "world"[\s\S]*?default: "decrease"/);
 assert.match(main, /subsystemSettingsSelectMarkup\(TIMED_EFFECT_SHIFT_RMB_SETTING,[\s\S]*?TIMED_EFFECT_SHIFT_RMB_CHOICES/);
-assert.match(main, /game\.settings\.set\(MODULE_ID, TIMED_EFFECT_SHIFT_RMB_SETTING, normalizedTimedEffectShiftRightClickMode/);
+assert.match(main, /saveWorldSettingField\(form, TIMED_EFFECT_SHIFT_RMB_SETTING,\s*input => TIMED_EFFECT_SHIFT_RMB_CHOICES\.includes\(input\.value\)/);
 assert.match(main, /async function expireEffectFromHud\(effect\)[\s\S]*?effectIsConcentrationLifecycle\(effect\)[\s\S]*?endConcentrationFromHud\(effect\.parent, effect\)/);
 
 // Timed effect behavior matrix:
