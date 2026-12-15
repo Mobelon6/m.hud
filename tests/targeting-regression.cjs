@@ -223,7 +223,7 @@ assert.match(main, /if \(resolution === true\) \{[\s\S]*?scheduleHudUseTargetCle
 assert.match(main, /hudTargetConfirmationState\.app \|\| targetingSubsystem\.active\(\)[\s\S]*?setTimeout\(cleanup, 250\)/);
 assert.match(main, /if \(!uiState\.hudUseSession \|\| !isMidiTargetConfirmationApplication\(application\)\) return;/);
 assert.match(main, /Hooks\.on\("renderApplicationV2", onHudTargetConfirmationApplicationRendered\)/);
-assert.match(main, /async function executeEntry[\s\S]*?typeof explicitActivity\?\.use === "function"[\s\S]*?typeof entry\.item\?\.use === "function"/);
+assert.match(main, /async function executeEntry[\s\S]*?if \(activityId\) return runActivity\(getActivity\(item, activityId\)\);[\s\S]*?typeof item\.use === "function"/);
 assert.match(main, /async function useHandSlot[\s\S]*?item\.use\(config, \{ event \}\)/);
 assert.match(main, /element\.inert = true/);
 assert.match(main, /element\.style\.display = "none"/);
@@ -478,7 +478,7 @@ assert.match(main, /if \(autoResolveHudPreflightMidiTargetConfirmation\(applicat
 assert.match(main, /function warnHudTargetPreflightEmpty\(application\)/);
 assert.match(main, /localize\("DIOHUD\.TargetConfirmation\.SelectTargets"\)/);
 assert.match(main, /runHudUse\(`hand:\$\{hand\}`,[\s\S]*?\{ activity \}\)/);
-assert.match(main, /runHudUse\(kind,[\s\S]*?\{ activity: explicitActivity \}\)/);
+assert.match(main, /async function executeEntry[\s\S]*?getActivity\(item, id\) !== activity[\s\S]*?\{ activity \}\)/);
 const preUseHook = main.slice(main.indexOf('Hooks.on("dnd5e.preUseActivity"'), main.indexOf('Hooks.on("renderApplicationV2"'));
 assert.doesNotMatch(preUseHook, /await |runHudTargetPreflight/, 'the synchronous preUseActivity hook cannot await target selection');
 
