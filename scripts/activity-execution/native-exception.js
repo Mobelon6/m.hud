@@ -47,7 +47,7 @@ export function inspectNativeException(activity,config,{
        item.system.level!==live.system?.level||item.system.method!==live.system?.method||
        pool?.level!==item.system.level)return null;
   }
-  const observation=nativeConsumptionFacts(activity,config,{nativePath:true,activationTypes,initialConsume});
+  const observation=nativeConsumptionFacts(activity,config,{nativePath:true,activationTypes,initialConsume,includeCosts:true});
   if(observation.unresolved.length||observation.facts.some(f=>f.state==="unknown"))return null;
   const rows=observation.costs;
   if(rows.length!==selection.resources.length+Number(selection.spellSlot)||

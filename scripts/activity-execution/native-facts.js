@@ -35,9 +35,9 @@ export function omittedNativeConsumption(initial, final, targetCount) {
   ];
 }
 
-export function nativeConsumptionFacts(activity, config, { nativePath = false, activationTypes, initialConsume } = {}) {
+export function nativeConsumptionFacts(activity, config, { nativePath = false, activationTypes, initialConsume, includeCosts = false } = {}) {
   const facts = [], unresolved = [], costs = [];
-  const result = () => ({ facts, unresolved, costs });
+  const result = () => ({ facts, unresolved: [...new Set(unresolved)], ...(includeCosts ? {costs} : {}) });
   if (nativePath !== true) { unresolved.push("path"); return result(); }
   const actor = activity?.actor, item = activity?.item;
   // A scaled clone has the same document UUID but is not the embedded Item.
@@ -92,7 +92,7 @@ export function nativeConsumptionFacts(activity, config, { nativePath = false, a
     const old = rows.get(key);
     // Multiple targets can share an update path. Native merging and cost
     // semantics are not equivalent to adding or independently charging them.
-    costs.push({category,subject,required,available,selector});
+    if (includeCosts) costs.push({category,subject,required,available,selector});
     if (old) old.state = "unknown";
     else rows.set(key, { category, code: "insufficient", subject, state });
   };
@@ -174,5 +174,5 @@ export function nativeConsumptionFacts(activity, config, { nativePath = false, a
     }
   } else if (selection != null && selection !== false) unresolved.push("selection");
   facts.push(...rows.values());
-  return { facts, unresolved: [...new Set(unresolved)], costs };
+  return result();
 }
