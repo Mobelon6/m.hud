@@ -5374,14 +5374,23 @@ async function finishTemporaryItemEffect(effect) {
     { [EFFECT_EXPIRY_DISABLE_OPTION]: true });
 }
 
-async function temporaryItemEffect(source) {
+async function temporaryItemEffect(source, amount, unit, { expiry = undefined } = {}) {
   const actor = effectActor(source);
   if (!actor?.isOwner || !effectIsCurrentDocument(source)) return null;
   const copyUuid = source.flags?.[MODULE_ID]?.temporaryHudCopy;
   const existing = copyUuid ? await globalThis.fromUuid?.(copyUuid, { strict: false }) : null;
   if (!effectIsCurrentDocument(source) || effectActor(source) !== actor || !actor.isOwner) return null;
   if (effectIsCurrentDocument(existing) && existing.parent === actor
-    && existing.flags?.[MODULE_ID]?.temporaryItemSource?.uuid === source.uuid) return existing;
+    && existing.flags?.[MODULE_ID]?.temporaryItemSource?.uuid === source.uuid) {
+    if (!source.disabled || source.flags?.[MODULE_ID]?.temporaryHudCopy !== copyUuid) return null;
+    return await writeNativeEffectDuration(existing, amount, unit, { expiry }) ? existing : null;
+  }
+  const liveCopies = () => collectionContents(actor.effects).filter(e =>
+    e?.flags?.[MODULE_ID]?.temporaryItemSource?.uuid === source.uuid);
+  if (liveCopies().length) {
+    console.warn(`${MODULE_ID} | Unresolved temporary Item effect binding`, source.uuid);
+    return null;
+  }
   const data = source.toObject();
   delete data._id;
   data.transfer = false;
@@ -5393,33 +5402,59 @@ async function temporaryItemEffect(source) {
   data.flags[MODULE_ID] = { ...data.flags[MODULE_ID], temporaryItemSource: { uuid: source.uuid } };
   delete data.flags[MODULE_ID].temporaryHudCopy;
   delete data.flags[MODULE_ID][PASSIVE_HUD_DISABLED_FLAG];
+  delete data.flags[MODULE_ID][EFFECT_TIMER_FLAG];
   data.flags.dae = { ...data.flags.dae, expiryMode: "delete" };
   data.start = nativeEffectStart(game.combat);
-  data.duration = { ...data.duration, expired: false };
+  // Native create hooks must see the requested duration on first creation.
+  data.duration = { ...data.duration, value: amount, units: unit, expired: false };
+  if (expiry !== undefined) data.duration.expiry = expiry;
   const previous = {
     disabled: Boolean(source.disabled),
     start: foundry.utils.deepClone(source.start ?? null),
-    passiveHudDisabled: source.flags?.[MODULE_ID]?.[PASSIVE_HUD_DISABLED_FLAG]
+    passiveHudDisabled: source.flags?.[MODULE_ID]?.[PASSIVE_HUD_DISABLED_FLAG],
+    copyUuid
   };
+  const sourceSuppressed = () => effectIsCurrentDocument(source) && effectActor(source) === actor
+    && source.disabled === true && source.start == null
+    && source.flags?.[MODULE_ID]?.[PASSIVE_HUD_DISABLED_FLAG] === true;
   let copy;
   try {
     await source.update({ disabled: true, "duration.expired": false, start: null, [`flags.${MODULE_ID}.${PASSIVE_HUD_DISABLED_FLAG}`]: true },
       { [EFFECT_EXPIRY_DISABLE_OPTION]: true });
+    if (!sourceSuppressed() || !actor.isOwner || source.flags?.[MODULE_ID]?.temporaryHudCopy !== previous.copyUuid
+      || liveCopies().length) throw new Error("Temporary Item source changed during activation");
     [copy] = await actor.createEmbeddedDocuments("ActiveEffect", [data]);
-    if (!copy) throw new Error("Temporary Item effect was not created");
+    if (!effectIsCurrentDocument(copy) || copy.parent !== actor
+      || copy.flags?.[MODULE_ID]?.temporaryItemSource?.uuid !== source.uuid
+      || copy.disabled || copy.duration?.value !== amount || copy.duration?.units !== unit
+      || (expiry !== undefined && copy.duration?.expiry !== expiry)) throw new Error("Temporary Item effect was not created as requested");
+    if (!sourceSuppressed() || !actor.isOwner || source.flags?.[MODULE_ID]?.temporaryHudCopy !== previous.copyUuid
+      || liveCopies().length !== 1) throw new Error("Temporary Item source changed during creation");
     await source.setFlag(MODULE_ID, "temporaryHudCopy", copy.uuid);
+    if (!sourceSuppressed() || source.flags?.[MODULE_ID]?.temporaryHudCopy !== copy.uuid
+      || !effectIsCurrentDocument(copy)) throw new Error("Temporary Item effect binding was not committed");
+    await clearLegacyEffectTimerFlag(copy);
+    await clearLegacyEffectTimerFlag(source);
+    syncEffectTimerRegistryMembership(copy);
     return copy;
   } catch (error) {
-    // Creation can be vetoed by a system or module hook. Restore *all* source
-    // state touched above, including its old timer start and the HUD-only flag.
-    try { if (copy) await copy.delete({ dioCombatHudTemporaryRollback: true }); }
-    catch (rollbackError) { console.error(`${MODULE_ID} | Failed to remove temporary Item effect after error`, source.uuid, rollbackError); }
+    // A native call can reject after it has committed. Remove only the exact
+    // returned copy; do not reactivate the source while another copy survives.
+    try {
+      if (effectIsCurrentDocument(copy) && copy.parent === actor
+        && copy.flags?.[MODULE_ID]?.temporaryItemSource?.uuid === source.uuid) {
+        await copy.delete({ dioCombatHudTemporaryRollback: true });
+      }
+    } catch (rollbackError) { console.error(`${MODULE_ID} | Failed to remove temporary Item effect after error`, source.uuid, rollbackError); }
+    if (!sourceSuppressed() || liveCopies().length) throw error;
+    const binding = source.flags?.[MODULE_ID]?.temporaryHudCopy;
+    if (binding !== previous.copyUuid && binding !== copy?.uuid && binding !== undefined) throw error;
     const restore = { disabled: previous.disabled, start: previous.start };
-    // Never set expired=true on a reusable Item: native expiry can delete it.
-    // Restore only the safe non-expired state and only the still-current source.
-    if (!effectIsCurrentDocument(source)) throw error;
+    // Never replay expired=true on a reusable Item definition.
     if (previous.passiveHudDisabled === undefined) restore[`flags.${MODULE_ID}.-=${PASSIVE_HUD_DISABLED_FLAG}`] = null;
     else restore[`flags.${MODULE_ID}.${PASSIVE_HUD_DISABLED_FLAG}`] = previous.passiveHudDisabled;
+    if (previous.copyUuid === undefined) restore[`flags.${MODULE_ID}.-=temporaryHudCopy`] = null;
+    else restore[`flags.${MODULE_ID}.temporaryHudCopy`] = previous.copyUuid;
     try { await source.update(restore, { [EFFECT_EXPIRY_DISABLE_OPTION]: true }); }
     catch (rollbackError) { console.error(`${MODULE_ID} | Failed to restore Item effect after error`, source.uuid, rollbackError); }
     throw error;
@@ -5487,8 +5522,7 @@ async function writeNativeEffectDuration(effect, value, unit, { expiry = undefin
     const key = effect.uuid;
     const previous = temporaryItemEffectTasks.get(key) ?? Promise.resolve();
     const pending = previous.catch(() => {}).then(async () => {
-      const copy = await temporaryItemEffect(effect);
-      return copy ? writeNativeEffectDuration(copy, amount, normalizedUnit, { expiry }) : false;
+      return Boolean(await temporaryItemEffect(effect, amount, normalizedUnit, { expiry }));
     });
     temporaryItemEffectTasks.set(key, pending);
     try { return await pending; }

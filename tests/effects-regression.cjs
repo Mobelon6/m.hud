@@ -53,7 +53,7 @@ assert.match(css, /\.dio-hud-effect-icon\.is-disabled[\s\S]*?opacity: \.5;[\s\S]
 const js = loadRuntimeSource();
 assert.doesNotMatch(js, /CONFIG\.ActiveEffect\.expiryAction\s*=/);
 assert.match(js, /Hooks\.on\("preDeleteActiveEffect"/);
-assert.match(js, /temporaryItemEffect\(effect\)/);
+assert.match(js, /temporaryItemEffect\(effect, amount, normalizedUnit, \{ expiry \}\)/);
 assert.match(js, /function nativeEffectDurationInfo\(effect\)[\s\S]*?duration\.remaining/);
 }
 

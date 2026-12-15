@@ -16,7 +16,7 @@ let nativeDeletes = 0;
 const ctx = vm.createContext({
   console, queueMicrotask, Set, Map, Object, Number, Boolean,
   foundry: { utils: { deepClone: x => structuredClone(x) } },
-  MODULE_ID: 'dio-combat-hud', PASSIVE_HUD_DISABLED_FLAG: 'passiveHudDisabled', EFFECT_EXPIRY_DISABLE_OPTION: 'dioCombatHudExpiryDisable',
+  MODULE_ID: 'dio-combat-hud', PASSIVE_HUD_DISABLED_FLAG: 'passiveHudDisabled', EFFECT_EXPIRY_DISABLE_OPTION: 'dioCombatHudExpiryDisable', EFFECT_TIMER_FLAG: 'effectTimer',
   EFFECT_TIMER_UNITS: { seconds: {}, minutes: {} }, temporaryItemEffectTasks: new Map(),
   game: { user: gm, users: Object.assign(new Map([['gm',gm]]), { activeGM: gm }), combat: null, time: { worldTime: 100 } },
   CONFIG: { ActiveEffect: {} }, ActiveEffect: { registry },
@@ -190,5 +190,47 @@ function source(a, id) {
   assert.equal(queued.start,null);
   assert.equal(queued.disabled,true);
   assert.equal(nativeDeletes,0);
+  const initialActor=actor('initial'), initial=source(initialActor,'item');
+  const nativeCreate=initialActor.createEmbeddedDocuments;
+  let createdData;
+  initialActor.createEmbeddedDocuments=async function(type, data) {
+    createdData=structuredClone(data[0]);
+    const result=await nativeCreate.call(this,type,data);
+    result[0].update=async()=>{throw Error('unexpected second timer write');};
+    return result;
+  };
+  assert.equal(await ctx.writeNativeEffectDuration(initial,13,'minutes',{expiry:null}),true);
+  assert.equal(createdData.duration.value,13);
+  assert.equal(createdData.duration.units,'minutes');
+  assert.equal(createdData.duration.expiry,null);
+  const partialActor=actor('partial'), partial=source(partialActor,'item');
+  const nativeSetFlag=partial.setFlag;
+  partial.setFlag=async function(...args){await nativeSetFlag.apply(this,args);throw Error('ambiguous binding');};
+  await assert.rejects(()=>ctx.writeNativeEffectDuration(partial,9,'seconds'),/ambiguous binding/);
+  assert.equal(partialActor.effects.size,0);
+  assert.equal(partial.disabled,false);
+  assert.equal(partial.start.time,50);
+  assert.equal(partial.flags['dio-combat-hud'].temporaryHudCopy,undefined);
+  const failActor=actor('failed-delete'), fail=source(failActor,'item');
+  failActor.createEmbeddedDocuments=async function(type,data){const result=await nativeCreate.call(this,type,data);result[0].delete=async()=>{throw Error('delete failed');};return result;};
+  fail.setFlag=async()=>{throw Error('binding failed');};
+  await assert.rejects(()=>ctx.writeNativeEffectDuration(fail,7,'seconds'),/binding failed/);
+  assert.equal(fail.disabled,true);
+  assert.equal(failActor.effects.size,1);
+  assert.equal(await ctx.writeNativeEffectDuration(fail,8,'seconds'),false,'unlinked copy blocks duplicate activation');
+  assert.equal(failActor.effects.size,1);
+  const vetoActor=actor('veto'), veto=source(vetoActor,'item');
+  veto.update=async()=>{};
+  await assert.rejects(()=>ctx.writeNativeEffectDuration(veto,8,'seconds'),/source changed/);
+  assert.equal(veto.disabled,false);
+  assert.equal(vetoActor.effects.size,0);
+  const parallelActor=actor('parallel'), parallel=source(parallelActor,'item');
+  assert.deepEqual(await Promise.all([ctx.writeNativeEffectDuration(parallel,20,'seconds'),ctx.writeNativeEffectDuration(parallel,40,'seconds')]),[true,true]);
+  assert.equal(parallelActor.effects.size,1);
+  assert.equal([...parallelActor.effects.values()][0].duration.value,40);
+  const staleActor=actor('stale'), stale=source(staleActor,'item');
+  source(staleActor,'item');
+  assert.equal(await ctx.writeNativeEffectDuration(stale,20,'seconds'),false);
+  assert.equal(staleActor.effects.size,0);
   console.log('PASS: Item definition/runtime-copy timers, no double bonuses, repeated edits, native registry, manual expiry, passive toggles, four actor contexts, failure rollback and applied enchantments.');
 })().catch(error => { console.error(error); process.exitCode=1; });
