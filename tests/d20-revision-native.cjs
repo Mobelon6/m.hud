@@ -47,6 +47,46 @@ const bad3=make();bad3.terms[1].operator="*";assert.equal(adapter.read(bad3),nul
 const bad4=make();bad4.terms[0].results[0].rerolled=true;assert.equal(adapter.read(bad4),null);
 const bad5=make();bad5.total=99;assert.equal(adapter.read(bad5),null);
 const bad6=make();bad6.terms[4].faces=20;assert.equal(adapter.read(bad6),null);
+// Native Elven Accuracy already evaluated: preserve all three original dice.
+const elvenData=make().toJSON();
+elvenData.options.elvenAccuracy=true;
+elvenData.options.advantageMode=1;
+Object.assign(elvenData.terms[0].options,{elvenAccuracy:true,advantageMode:1});
+Object.assign(elvenData.terms[0],{number:3,modifiers:["adv2"],results:[
+ {result:7,active:false,discarded:true},{result:19,active:true},{result:4,active:false,discarded:true}]});
+elvenData.total=24;
+const elven=new D20Roll(elvenData),elvenBefore=JSON.stringify(elven.toJSON());
+assert.equal(adapter.read(elven).pool.values.join(","),"7,19,4");
+assert.equal(adapter.needsDie(elven,dis),false);
+const elvenDis=adapter.reconstruct(elven,dis);
+assert.equal(elvenDis.roll.total,9);
+assert.equal(elvenDis.roll.options.elvenAccuracy,true);
+assert.equal(elvenDis.roll.terms[0].options.elvenAccuracy,true);
+assert.equal(adapter.reconstruct(elvenDis.roll,adv).roll.total,24);
+const elvenMore=adapter.reconstruct(elven,{kind:"inspiration"},20);
+assert.equal(elvenMore.roll.total,25);
+assert.equal(elvenMore.pool.values.length,4);
+const elvenNormal=adapter.reconstruct(elvenMore.roll,{kind:"mode",mode:"normal"});
+assert.equal(elvenNormal.needsChoice,true);
+assert.equal(adapter.reconstruct(elvenNormal.roll,{kind:"select",index:2}).roll.total,9);
+assert.equal(JSON.stringify(elven.toJSON()),elvenBefore);
+const lone=make();lone.options.elvenAccuracy=true;lone.terms[0].options.elvenAccuracy=true;
+assert.ok(adapter.read(lone));
+assert.equal(adapter.needsDie(lone,adv),null);
+assert.equal(adapter.reconstruct(lone,adv,20),null);
+assert.equal(adapter.needsDie(lone,{kind:"inspiration"}),true);
+const two=adapter.reconstruct(lone,{kind:"inspiration"},16);
+assert.equal(adapter.needsDie(two.roll,adv),null);
+const three=adapter.reconstruct(two.roll,{kind:"inspiration"},12);
+assert.equal(adapter.needsDie(three.roll,adv),false);
+assert.equal(adapter.reconstruct(three.roll,adv).roll.total,21);
+const invalidEA=new D20Roll(elvenData);invalidEA.options.elvenAccuracy=false;
+assert.equal(adapter.read(invalidEA),null);
+const wrongCount=new D20Roll(elvenData);wrongCount.terms[0].number=2;wrongCount.terms[0].results.pop();
+assert.equal(adapter.read(wrongCount),null);
+assert.equal(adapter.needsDie(r,{kind:"unknown"}),null);
+assert.equal(adapter.needsDie(r,adv),true);
+assert.equal(adapter.needsDie(a.roll,dis),false);
 corrupt=true;assert.equal(adapter.reconstruct(r,adv,20),null);assert.equal(JSON.stringify(r.toJSON()),before);
 
 console.log('PASS: additive D20Roll reconstruction preserves evaluated terms');
