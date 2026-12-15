@@ -41,7 +41,7 @@ const windowButton=g.document.body.children[0].children[0].children[2].children[
 format="chat";g.service.refresh();assert.equal(g.document.body.children.length,0);
 format="window";g.service.refresh();assert.equal(msg.root.children.length,0);assert.equal(g.document.body.children.length,1);
 await chatButton.click({stopPropagation(){}});assert.equal(executes,0);
-format="both";g.service.refresh();g.service.renderChat(msg,msg.root);assert.equal(messages.length,1);assert.equal(msg.root.children.length,1);
+format="both";g.service.refresh();await flush();assert.equal(messages.length,1);assert.equal(msg.root.children.length,1);
 windowButton.click({stopPropagation(){}});await flush();assert.equal(executes,0); // stale detached window
 const live=g.document.body.children[0].children[0].children[2].children[0];
 live.click({stopPropagation(){}});await msg.root.children[0]?.children[2]?.click({stopPropagation(){}});await flush();

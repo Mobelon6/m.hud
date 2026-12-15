@@ -9,7 +9,7 @@ import {createActivityRequestChat,normalizeRequestFormat} from "./request-chat.j
 
 export function createActivityRequests({
   currentUser,activeGM,lookupUser,resolveUuid,inspect,queries,sessionId,
-  waitMs,timeoutMs,schedule,unschedule,document,localize,createMessage,refreshMessage,
+  queryName=ACTIVITY_REQUEST_QUERY,waitMs,timeoutMs,schedule,unschedule,document,localize,createMessage,refreshMessage,
   beginHold,endHold,format=()=>"window",onError=()=>{}
 }={}) {
   if(typeof format!=="function")throw new TypeError("Expected format adapter");
@@ -18,7 +18,7 @@ export function createActivityRequests({
   const lifecycle=createActivityRequestLifecycle({activeGM,lookupUser,sessionId,onError});
   const inbox=createActivityRequestInbox({currentUser,activeGM,lookupUser,resolveUuid,inspect,beginHold,endHold,onError,
     onChange:refresh,sendDecision:(u,d)=>channel.query(u,d),sendTerminal:(u,d)=>channel.query(u,d)});
-  channel=createActivityRequestChannel({queries,queryName:ACTIVITY_REQUEST_QUERY,currentUser,activeGM,lookupUser,
+  channel=createActivityRequestChannel({queries,queryName,currentUser,activeGM,lookupUser,
     handler:createActivityRequestQueryHandler({inbox,lifecycle}),timeoutMs});
   const transport=createActivityRequestTransport({lifecycle,lookupUser,query:channel.query,waitMs,schedule,unschedule,onError});
   const mode=()=>normalizeRequestFormat(format());

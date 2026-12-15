@@ -42,13 +42,24 @@ export function createActivityRequestChat({inbox,currentUser,activeGM,lookupUser
   }
   function sync(format){
     const mode=normalizeRequestFormat(format),author=gm();
+    const restoring=currentFormat==="window"&&mode!=="window";
     currentFormat=mode;
     const rows=!disposed&&author?inbox.pendingRequests():[];
     const ids=new Set(rows.map(r=>r.id));
     for(const entry of entries.values())if(!ids.has(entry.id))forget(entry);
     if(mode==="window"){for(const entry of entries.values())removeControls(entry);return;}
     for(const row of rows){
-      if(entries.has(row.id))continue;
+      const existing=entries.get(row.id);
+      if(existing){
+        if(restoring&&existing.message&&!existing.failed){
+          const message=existing.message;
+          Promise.resolve().then(()=>{
+            if(!disposed&&currentFormat!=="window"&&entries.get(row.id)===existing&&rowFor(row.id))
+              return refreshMessage(message,{notify:false});
+          }).catch(e=>{existing.failed=true;report(e);}).finally(changed);
+        }
+        continue;
+      }
       const requester=lookupUser(row.requesterId);
       if(!requester?.active || requester.isGM!==false || requester===author)continue;
       const entry={id:row.id,message:null,nodes:new Set(),busy:false,failed:false};
@@ -75,7 +86,7 @@ export function createActivityRequestChat({inbox,currentUser,activeGM,lookupUser
       b.addEventListener("click",async event=>{
         event.stopPropagation();
         const current=rowFor(entry.id);
-        if(disposed||currentFormat==="window"||entry.busy||!entry.nodes.has(node)||byMessage.get(message)!==entry||!current||message.isContentVisible!==true||
+        if(disposed||currentFormat==="window"||entry.busy||!entry.nodes.has(node)||node.isConnected===false||byMessage.get(message)!==entry||!current||message.isContentVisible!==true||
           (choice.kind==="approve"&&!current.spendModes.includes(choice.spend)))return;
         entry.busy=true;
         for(const view of entry.nodes)for(const child of view.children)if(child.tagName==="BUTTON")child.disabled=true;

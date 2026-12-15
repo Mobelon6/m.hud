@@ -34,7 +34,12 @@ assert.equal(decisions.length,1);assert.equal(decisions[0].choice.spend,"native"
 release();await a;assert.equal(root.children.length,0);assert.equal(pop.children.length,0);
 assert.equal(chat.render(m,root),false);
 rows=[{...row,id:"second"}];chat.sync("chat");await flush();assert.equal(messages.length,2);
-assert.equal(chat.needsWindow("second"),false);chat.deleted(messages[1]);chat.sync("chat");await flush();assert.equal(messages.length,2);assert.equal(chat.needsWindow("second"),true);
+assert.equal(chat.needsWindow("second"),true,"message without rendered controls needs fallback");
+const root2=new Node("li");assert.equal(chat.render(messages[1],root2),true);
+assert.equal(chat.needsWindow("second"),false);
+root2.children[0].isConnected=false;assert.equal(chat.needsWindow("second"),true);
+await root2.children[0].children[2].click({stopPropagation(){}});assert.equal(decisions.length,1);
+chat.deleted(messages[1]);chat.sync("chat");await flush();assert.equal(messages.length,2);assert.equal(chat.needsWindow("second"),true);
 assert.equal(decisions.length,1);assert.equal(rows.length,1);
 chat.dispose();assert.equal(chat.render(messages[1],root),false);
 const failure=create({...adapter,createMessage:async()=>{throw Error("denied");}});
