@@ -11,8 +11,8 @@ async function run(source){
   const canvas={ready:true,scene,level:{id:'floor'},tokens:{controlled:[token],placeables:[token,remoteToken]}};
   const game={user:{isGM:false}};
   const state={cache:null,tokenId:null,movementSequences:new Map()};
-  let invalidations=0,refreshes=0;const frames=[];
-  const env={game,canvas,movementRangeOverlayState:state,movementRangeInvalidate:()=>{invalidations++;state.cache=null;},scheduleMovementRangeOverlayRefresh:()=>{refreshes++;},requestAnimationFrame:cb=>{frames.push(cb);return frames.length;}};
+  let invalidations=0,refreshes=0,queuedFrames=0;const frames=[];
+  const env={game,canvas,movementRangeOverlayState:state,movementRangeInvalidate:()=>{invalidations++;state.cache=null;},scheduleMovementRangeOverlayRefresh:()=>{refreshes++;},requestAnimationFrame:cb=>{queuedFrames++;frames.push(cb);return frames.length;}};
   const f=new Function(...Object.keys(env),source+'\nreturn {movementRangeCurrentDocument,movementRangeVisibleToken,movementRangeControlledToken,movementRangePending,movementRangeCachedControlledToken,movementRangeBeginMovement,movementRangeQueueAfterMovement,onTokenDeleted};')(...Object.values(env));
   let n=0;const eq=(a,b)=>{assert.equal(a,b);n++;};
   eq(f.movementRangeCurrentDocument(doc),true);eq(f.movementRangeCurrentDocument(remote),false);
@@ -30,14 +30,24 @@ async function run(source){
   eq(f.movementRangePending(token),true);eq(f.movementRangeCachedControlledToken(),null);
   token.movementAnimationPromise=new Promise(r=>done2=r);
   f.movementRangeQueueAfterMovement(doc);await Promise.resolve();
-  done1();await flush();eq(refreshes,0);eq(f.movementRangePending(token),true);
+  const beforeSuperseded=queuedFrames;
+  done1();await flush();eq(refreshes,0);eq(f.movementRangePending(token),true);eq(queuedFrames,beforeSuperseded);
   done2();await flush();eq(refreshes,1);eq(f.movementRangePending(token),false);
   f.movementRangeQueueAfterMovement(remote);await flush();eq(refreshes,1);
   token.movementAnimationPromise=new Promise(r=>done1=r);f.movementRangeQueueAfterMovement(doc);await Promise.resolve();
   state.movementSequences.clear();canvas.scene=other;canvas.tokens.controlled=[remoteToken];
   f.movementRangeQueueAfterMovement(remote);await flush();eq(refreshes,2);
-  done1();await flush();eq(refreshes,2);
+  const beforeTeardown=queuedFrames;
+  done1();await flush();eq(refreshes,2);eq(queuedFrames,beforeTeardown);
   f.onTokenDeleted(doc);eq(refreshes,2);f.onTokenDeleted(remote);eq(refreshes,3);
+  canvas.scene=scene;canvas.tokens.controlled=[token];
+  let animationReads=0;Object.defineProperty(token,'movementAnimationPromise',{configurable:true,get(){animationReads++;return null;}});
+  for(let i=0;i<100;i++)f.movementRangeQueueAfterMovement(doc);
+  const beforeBurst=queuedFrames;await flush();
+  eq(animationReads,1);eq(queuedFrames,beforeBurst+1);eq(refreshes,4);
+  f.movementRangeQueueAfterMovement(doc);state.movementSequences.clear();
+  const beforeCleared=queuedFrames;await flush();
+  eq(animationReads,1);eq(queuedFrames,beforeCleared);eq(refreshes,4);
   return n;
 }
 const names=['movementRangeCurrentDocument','movementRangeVisibleToken','movementRangeControlledToken','movementRangePending','movementRangeCachedControlledToken','movementRangeBeginMovement','movementRangeAnimationPromise','movementRangeQueueAfterMovement','onTokenDeleted'];

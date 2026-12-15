@@ -215,7 +215,7 @@ export function createTokenHudSubsystem(deps) {
     tokenResourceLayoutQueued.add(token);
     const run = () => {
       tokenResourceLayoutQueued.delete(token);
-      if (!token?.destroyed && token?.bars && canvas?.ready && token.document?.parent === canvas.scene) {
+      if (token?.bars && tokenHudCanonicalToken(token) === token) {
         try { layoutTrackedTokenResourceBars(token); }
         catch (error) { console.warn(`${MODULE_ID} | Failed to arrange token hover resource bars`, error); }
       }
@@ -1442,8 +1442,11 @@ export function createTokenHudSubsystem(deps) {
     data.amountInput.value = ui.amount;
     syncCoreTokenHudElevationControl(state, item);
     if (!focus) return;
+    const token = state.app?.object;
     requestAnimationFrame(() => {
-      if (!item.isConnected || !coreTokenHudElevationUiState(state.app).open) return;
+      if (tokenHudRadialStates.get(state.root) !== state || !state.root?.isConnected
+        || !item.isConnected || !state.root.contains(item) || item._dioTokenHudElevationData !== data
+        || state.app?.object !== token || !coreTokenHudElevationUiState(state.app).open) return;
       try {
         data.amountInput.focus({ preventScroll: true });
       } catch (_error) {
@@ -2133,6 +2136,11 @@ export function createTokenHudSubsystem(deps) {
   }
 
   function clearCoreTokenHudRing(state) {
+    if (state.frame) cancelAnimationFrame(state.frame);
+    if (state.settleTimer) clearTimeout(state.settleTimer);
+    state.frame = state.settleTimer = 0;
+    for (const timer of state.timers) clearTimeout(timer);
+    state.timers.clear();
     for (const item of state.items) {
       resetCoreTokenHudRingItem(item);
       restoreCoreTokenHudElevationControl(item);
@@ -2322,7 +2330,7 @@ export function createTokenHudSubsystem(deps) {
       return;
     }
     if (!moduleSetting("replaceTokenHud", false)) {
-      if (state.initializing || state.hasLaidOut) clearCoreTokenHudRing(state);
+      if (state.initializing || state.hasLaidOut || state.frame || state.settleTimer || state.timers.size) clearCoreTokenHudRing(state);
       applyCoreTokenHudStatusVisibility(state.root);
       return;
     }

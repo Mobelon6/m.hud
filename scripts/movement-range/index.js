@@ -205,10 +205,17 @@ export function createMovementRangeSubsystem(deps) {
     if (!marker) return;
     void (async () => {
       await Promise.resolve();
+      if (movementRangeOverlayState.movementSequences.get(tokenDocument) !== marker) return;
       const animation = movementRangeAnimationPromise(tokenDocument);
       if (animation) {
         try { await animation; }
         catch (_error) {}
+      }
+      // A superseded or torn-down animation must not enqueue another frame.
+      if (movementRangeOverlayState.movementSequences.get(tokenDocument) !== marker) return;
+      if (!movementRangeCurrentDocument(tokenDocument)) {
+        movementRangeOverlayState.movementSequences.delete(tokenDocument);
+        return;
       }
       await new Promise(resolve => requestAnimationFrame(resolve));
       if (movementRangeOverlayState.movementSequences.get(tokenDocument) !== marker) return;

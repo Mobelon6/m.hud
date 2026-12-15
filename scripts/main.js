@@ -11433,7 +11433,6 @@ Hooks.on("updateToken", (token, changes, operation = {}) => {
   tokenDistanceSubsystem.onTokenUpdated(token, changes);
   if (token?.parent === canvas?.scene && Object.prototype.hasOwnProperty.call(changes ?? {}, "hidden")) movementRulerSubsystem.onVisibilityRefresh();
   if (positionChanged && !hasMovementWorkflow) {
-    movementRangeBeginMovement(token);
     movementRangeQueueAfterMovement(token);
   }
   if (token?.parent === canvas?.scene && ["width", "height", "depth", "rotation", "shape", "level", "hidden"].some(key => Object.prototype.hasOwnProperty.call(changes ?? {}, key))) {
