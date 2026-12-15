@@ -20,13 +20,24 @@ export function createRollRevisionService({classes,currentUser,lookupMessage,lis
     mounted.get(root)?.node.remove();mounted.delete(root);
   }
   function prune(){for(const root of mounted.keys())if(root.isConnected===false)remove(root);}
+  function refreshMounted(){
+    prune();
+    for(const [root,{message}] of [...mounted]){
+      try{renderChat(message,root);}catch(error){remove(root);report(error);}
+    }
+  }
   async function run(operation){
     if(disposed)return {state:"unavailable"};
+    if(active)return {state:"busy"};
     active++;
+    // A native update may render another card before the counter debit
+    // completes. Disable existing and newly rendered controls until both
+    // writes settle; do not rely on the native render hook firing again.
+    for(const {node} of mounted.values())for(const child of node.children)child.disabled=true;
     let outcome;
     try{outcome=await operation();}
     catch(error){report(error);outcome={state:"failed"};}
-    finally{active--;}
+    finally{active--;refreshMounted();}
     try{onOutcome(outcome.state);}catch(error){report(error);}
     return outcome;
   }
@@ -34,7 +45,7 @@ export function createRollRevisionService({classes,currentUser,lookupMessage,lis
     if(disposed||!root?.querySelector)return false;
     prune();remove(root);
     const target=root.querySelector(".message-content");
-    if(!target||lookupMessage(message?.id)!==message)return false;
+    if(!target||!message?.id||lookupMessage(message.id)!==message)return false;
     const handle=candidates.select(message.id),ctx=handle&&candidates.recheck(handle);
     if(!ctx)return false;
     const node=document.createElement("div");
@@ -44,14 +55,12 @@ export function createRollRevisionService({classes,currentUser,lookupMessage,lis
     function button(label,command,pressed){
       const b=document.createElement("button");b.type="button";b.textContent=label;
       b.setAttribute("aria-pressed",String(pressed));
-      b.disabled=revision.needsDie(ctx.roll,command)===null;
+      b.disabled=active>0||revision.needsDie(ctx.roll,command)===null;
       b.addEventListener("click",async event=>{
         event.preventDefault();event.stopPropagation();
         // Exact rendered snapshot, not a new lookup of a changed pool.
-        if(disposed||mounted.get(root)!==record||node.isConnected===false||b.disabled)return;
-        for(const child of node.children)child.disabled=true;
+        if(disposed||active||mounted.get(root)!==record||node.isConnected===false||b.disabled)return;
         await run(()=>lifecycle.reviseCaptured(handle,command));
-        if(mounted.get(root)===record&&root.isConnected!==false)renderChat(message,root);
       });
       node.append(b);
     }

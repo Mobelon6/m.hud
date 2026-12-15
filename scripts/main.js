@@ -727,11 +727,11 @@ function installRollRevisionAcceptance(actor, { disposableWorld = false } = {}) 
     localize, document,
     onError: ({stage}) => console.warn(MODULE_ID + " | Roll Revision acceptance: " + stage),
     onOutcome: state => {
-      if (state !== "completed") ui.notifications?.warn(localize("DIOHUD.RollRevision." +
-        (["uncertain", "blocked"].includes(state) ? "Uncertain" : "Unavailable")));
+      if (state !== "completed") ui.notifications?.warn(["uncertain", "blocked"].includes(state)
+        ? localize("DIOHUD.RollRevision.Uncertain") : localize("DIOHUD.RollRevision.Unavailable"));
     }
   });
-  const hook = Hooks.on("renderChatMessageHTML", (message, html) => service.renderChat(message, html));
+  const hook = Hooks.on("renderChatMessageHTML", (message, html) => { service.renderChat(message, html); });
   const entry = { actor, service };
   rollRevisionAcceptance = entry;
   return Object.freeze({ dispose() {

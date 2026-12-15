@@ -30,7 +30,7 @@ class Node{
  get lastElementChild(){return this.children.at(-1);}
  querySelector(s){return s===".message-content"?this.children[0]:null;}
 }
-let charge=3,draws=0,updates=0,sets=0,allowed=true,errors=0;
+let charge=3,draws=0,updates=0,sets=0,allowed=true,errors=0,afterUpdate=null;
 const outcomes=[],user={id:"p",isGM:false};
 const actor={uuid:"Actor.a",testUserPermission:()=>allowed,async setFlag(ns,path,v){sets++;charge=v;return this;}};
 const original=new D20Roll({formula:"1d20 + 4",total:11,options:{configured:true,advantageMode:0},
@@ -39,7 +39,7 @@ const original=new D20Roll({formula:"1d20 + 4",total:11,options:{configured:true
 const message={id:"m",timestamp:1,type:"check",speakerActor:actor,isAuthor:true,isContentVisible:true,isRoll:true,
  canUserModify:()=>true,rolls:[original],flavor:"Ability check",whisper:["p"],blind:false,modified:1,
  toObject(){return {id:this.id,rolls:this.rolls.map(r=>r.toJSON()),flavor:this.flavor,whisper:this.whisper,blind:this.blind,_stats:{modifiedTime:this.modified}};},
- async update(patch){updates++;this.rolls=patch.rolls.map(Roll.fromData);this.flavor=patch.flavor;this.modified++;return this;}};
+ async update(patch){updates++;this.rolls=patch.rolls.map(Roll.fromData);this.flavor=patch.flavor;this.modified++;if(afterUpdate)afterUpdate();return this;}};
 const messages=new Map([[message.id,message]]);
 let tail=Promise.resolve(),drawHook=null;
 const service=create({classes:{Roll,RollTerm,D20Roll,D20Die,NumericTerm,OperatorTerm,Die},currentUser:()=>user,
@@ -53,9 +53,20 @@ const click=b=>b.click({preventDefault(){},stopPropagation(){}});
 assert.equal(service.renderChat(message,root),true);
 assert.equal(content.children.length,1);assert.equal(content.children[0].children.length,3);
 assert.equal(service.renderChat(message,root),true);assert.equal(content.children.length,1);
-const stale=content.children[0].children[1];
+const otherRoot=new Node("li"),otherContent=new Node("div");otherRoot.append(otherContent);
+assert.equal(service.renderChat(message,otherRoot),true);
+const stale=content.children[0].children[1],otherStale=otherContent.children[0].children[1];
+let during=false;
+afterUpdate=()=>{
+ assert.equal(service.renderChat(message,otherRoot),true);
+ during=otherContent.children[0].children.every(b=>b.disabled);
+};
 assert.equal((await service.inspire(actor)).state,"completed");assert.equal(charge,2);assert.equal(draws,1);assert.equal(sets,1);
-await click(stale);assert.equal(outcomes.at(-1),"stale");assert.equal(draws,1);assert.equal(updates,1);
+assert.equal(during,true);afterUpdate=null;
+assert.equal(otherContent.children[0].children.length,5);
+assert.equal(otherContent.children[0].children[4].disabled,false);
+const outcomesBefore=outcomes.length;
+await click(stale);await click(otherStale);assert.equal(outcomes.length,outcomesBefore);assert.equal(draws,1);assert.equal(updates,1);
 let row=content.children[0];assert.equal(row.children.length,5);assert.equal(row.children[4].textContent,"14");
 await click(row.children[4]);assert.equal(message.rolls[0].total,18);assert.equal(charge,2);assert.equal(draws,1);
 row=content.children[0];await click(row.children[2]);assert.equal(message.rolls[0].total,11);assert.equal(charge,2);
@@ -66,8 +77,12 @@ message.isContentVisible=false;assert.equal(service.renderChat(message,root),fal
 assert.equal((await service.inspire(actor)).state,"unavailable");assert.equal(charge,1);message.isContentVisible=true;
 allowed=false;assert.equal(service.renderChat(message,root),false);assert.equal((await service.inspire(actor)).state,"unavailable");allowed=true;
 let resolve;drawHook=()=>new Promise(r=>resolve=r);const pending=service.inspire(actor);for(let n=0;n<10&&!resolve;n++)await Promise.resolve();
-assert.equal(service.busy(),true);assert.equal(service.dispose(),false);resolve();assert.equal((await pending).state,"completed");assert.equal(charge,0);
-assert.equal(service.renderChat(message,root),true);assert.equal(service.dispose(),true);assert.equal(content.children.length,0);
+assert.equal(service.busy(),true);assert.equal(service.dispose(),false);
+assert.equal(service.renderChat(message,root),true);
+assert.equal(content.children[0].children.every(b=>b.disabled),true);
+assert.equal((await service.inspire(actor)).state,"busy");
+resolve();assert.equal((await pending).state,"completed");assert.equal(charge,0);
+assert.equal(service.renderChat(message,root),true);assert.equal(service.dispose(),true);assert.equal(content.children.length,0);assert.equal(otherContent.children.length,0);
 assert.equal(service.renderChat(message,root),false);assert.equal((await service.inspire(actor)).state,"unavailable");
 assert.equal(errors,0);
 
