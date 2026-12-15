@@ -55,3 +55,5 @@
 4E: native-bridge.js — explicit candidate adapter single verified consume descriptor + synchronous preUse observation, no additional Activity.use wrapper; no production registration. Timed start/release excluded from candidate until integration acceptance.
 
 5A: scripts/roll-revision/pool.js — чистая модель выбора d20, не источник игровых Roll или ресурсов. Native reconstruction/permissions/workflow остаются отдельным адаптером. См. audit/ROLL-REVISION.md.
+
+5B: scripts/roll-revision/native-roll.js — isolated reconstruction candidate for evaluated additive D20Roll; public serialization/hydration, no native evaluate or document writes. Live shape/render/provider verification outstanding.
