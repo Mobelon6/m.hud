@@ -22,14 +22,23 @@ function requestData(raw) {
 }
 const rejected = () => ({status:"rejected"});
 
-export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, resolveUuid, inspect, sendDecision, sendTerminal = null, onError = () => {} } = {}) {
+export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, resolveUuid, inspect, sendDecision, sendTerminal = null, beginHold = null, endHold = null, onError = () => {} } = {}) {
   if ([currentUser,activeGM,lookupUser,resolveUuid,inspect,sendDecision].some(fn=>typeof fn !== "function")) throw new TypeError("Missing request authority adapters");
+  if ((beginHold != null || endHold != null) &&
+      (typeof beginHold !== "function" || typeof endHold !== "function"))
+    throw new TypeError("Expected paired GM hold callbacks");
   const records = new Map();
   const validUser = user => Boolean(user?.id && user.active === true && lookupUser(user.id) === user);
   const responsible = () => { const user=currentUser(); return validUser(user) && user.isGM === true && activeGM() === user; };
   const authorized = record => responsible() && currentUser() === record.gm && validUser(record.sender) && record.sender.isGM === false;
   const report = e => { try { onError(e); } catch {} };
+  function releaseHold(record) {
+    if (record.hold == null) return;
+    const hold=record.hold; record.hold=null;
+    try { endHold(hold); } catch(e) { report(e); }
+  }
   const terminal = (record,state) => {
+    releaseHold(record);
     record.state=state;
     // Keep only session-local replay identity and status, not game data.
     record.request=record.review=null;
@@ -51,7 +60,7 @@ export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, 
     if (!authorized(record) || result?.scope !== request.scope ||
         !Array.isArray(result?.spendModes) || !result.spendModes.length ||
         result.spendModes.some(mode=>!modes.includes(mode))) return null;
-    return Object.freeze({scope:result.scope, spendModes:Object.freeze(unique(result.spendModes))});
+    return Object.freeze({scope:result.scope, spendModes:Object.freeze(unique(result.spendModes)), actor});
   }
   async function submit(raw,sender) {
     if (!responsible() || !validUser(sender) || sender.isGM !== false) return rejected();
@@ -64,6 +73,13 @@ export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, 
       if (record.state !== "validating") return rejected();
       if (!result) { terminal(record,"stale"); return rejected(); }
       record.review=result; record.state="pending";
+      if (beginHold) {
+        try {
+          const hold=beginHold({request,sender,actor:result.actor});
+          if (record.state==="pending") record.hold=hold;
+          else if (hold != null) endHold(hold);
+        } catch(e) { report(e); }
+      }
       return {status:"pending"};
     } catch (e) {
       if (record.state === "validating") terminal(record,"failed");
@@ -100,6 +116,7 @@ export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, 
         return false;
       }
       record.state="sending";
+      releaseHold(record);
       // Transport failures are ambiguous; never re-send an approval.
       const reply=await sendDecision(record.sender,{kind:"decision",id,decision});
       terminal(record,reply?.status==="accepted" ? (deny?"denied":"delivered") : "undelivered");

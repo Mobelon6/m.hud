@@ -11,10 +11,10 @@ const extract = (start, end) => {
   return source.slice(a, b);
 };
 let now = 100000;
-const owner = { id: 'player', isGM: false };
+const owner = { id: 'player', isGM: false, active: true };
 const stranger = { id: 'other', isGM: false };
 const gm = { id: 'gm', isGM: true, isActiveGM: true };
-const actor = { id: 'actor', testUserPermission: user => user.id === owner.id || user.isGM };
+const actor = { id: 'actor', uuid: 'Actor.actor', testUserPermission: user => user.id === owner.id || user.isGM };
 const combatant = { id: 'combatant', actor };
 const combat = { id: 'combat', started: true, round: 1, turn: 0, combatant, state: null };
 const key = 'combat:1:0:combatant';
@@ -29,7 +29,7 @@ const context = vm.createContext({
   timerCommandQueue: Promise.resolve(), console,
   game: {
     paused: false, user: gm,
-    combats: { get: id => id === combat.id ? combat : null },
+    combats: { get: id => id === combat.id ? combat : null, contents: [combat] },
     users: { get: id => [gm, owner, stranger].find(user => user.id === id) }
   },
   carouselSettings: () => ({ turnTimerEnabled: true, turnTimerSeconds: 60 }),
@@ -38,6 +38,7 @@ const context = vm.createContext({
   combatTurnKey: value => value.combatant.id === 'combatant' ? key : 'combat:1:1:next',
   turnTimerState: value => value.state,
   combatantActor: value => value.actor,
+  collectionContents: value => value.contents,
   timerNow: () => now,
   timerRemainingMs: state => state.status !== 'running'
     ? state.remainingMs : Math.max(0, state.remainingMs - Math.max(0, now - state.startedAt)),
@@ -52,6 +53,9 @@ vm.runInContext(extract('async function applyTurnTimerGamePause(', 'function sen
 vm.runInContext(extract('function queueTimerMutation(', 'function handleTimerSocket('), context);
 const apply = vm.runInContext('applyTimerCommand', context);
 const syncPause = vm.runInContext('syncTurnTimerGamePause', context);
+const beginRequest = vm.runInContext('beginRequestHold', context);
+const endRequest = vm.runInContext('endRequestHold', context);
+const drain = () => vm.runInContext('timerCommandQueue', context);
 const command = (action, phase, sessionId, requesterId = owner.id, extra = {}) => ({
   type: 'timer', combatId: combat.id, key, action, phase, sessionId,
   requesterId, actorId: actor.id, ...extra
@@ -119,5 +123,40 @@ const command = (action, phase, sessionId, requesterId = owner.id, extra = {}) =
   combat.state = { ...baseState(), key: 'combat:1:1:next' };
   assert.equal(await apply(command('interaction-end', 'targets', 'old-turn')), false);
   assert.equal(combat.state.status, 'running', 'old dialog cannot affect a later turn');
+
+  combat.combatant = combatant;
+  combat.state = baseState();
+  const request = {id:'request:1', actorUuid:actor.uuid};
+  assert.equal(await apply(command('interaction-begin','gm-request',request.id,owner.id,{actorUuid:actor.uuid})), false);
+  assert.equal(beginRequest({request,sender:stranger,actor}), null);
+  const hold = beginRequest({request,sender:owner,actor});
+  assert.ok(hold);
+  await drain();
+  assert.equal(combat.state.status,'paused');
+  assert.equal(combat.state.interactionHolds['player:gm-request:request:1'],owner.id);
+  assert.equal(await apply(command('interaction-end','gm-request',request.id)),false);
+  await apply(command('interaction-begin','area','overlap'));
+  owner.active=false;
+  endRequest(hold); await drain();
+  assert.equal(combat.state.status,'paused');
+  assert.equal(Object.keys(combat.state.interactionHolds).length,1);
+  owner.active=true;
+  await apply(command('interaction-end','area','overlap'));
+  assert.equal(combat.state.status,'running');
+  const second=beginRequest({request:{...request,id:'request:2'},sender:owner,actor});
+  assert.ok(second); await drain();
+  combat.combatant={id:'next',actor};
+  combat.state={...baseState(),key:'combat:1:1:next'};
+  endRequest(second);await drain();
+  assert.equal(combat.state.status,'running');
+  assert.equal(Object.keys(combat.state.interactionHolds).length,0);
+  combat.combatant=combatant;combat.state=baseState();
+  context.game.combats.contents.push({...combat,id:'other'});
+  assert.equal(beginRequest({request,sender:owner,actor}),null);
+  context.game.combats.contents.pop();
+  const rapid=beginRequest({request:{...request,id:'rapid'},sender:owner,actor});
+  endRequest(rapid);await drain();
+  assert.equal(combat.state.status,'running');
+  assert.equal(Object.keys(combat.state.interactionHolds).length,0);
   console.log('turn timer interaction holds passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });

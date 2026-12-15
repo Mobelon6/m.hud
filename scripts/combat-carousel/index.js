@@ -750,6 +750,35 @@ export function createCombatCarouselSubsystem({
     return true;
   }
 
+  // Only the validated local GM inbox may call these methods.
+  // Never route request holds through the unauthenticated module socket.
+  function beginRequestHold({request, sender, actor} = {}) {
+    if (!game.user?.isActiveGM || !turnTimerEnabled(carouselSettings()) ||
+        !actor?.uuid || actor.uuid !== request?.actorUuid ||
+        game.users?.get?.(sender?.id) !== sender || !sender?.active ||
+        !request.id || typeof request.id !== "string" || request.id.length > 160) return null;
+    const matches = collectionContents(game.combats).filter(combat =>
+      combat?.started && combatantActor(combat.combatant)?.uuid === actor.uuid &&
+      userMayEndCurrentTurn(combat, sender));
+    if (matches.length !== 1) return null;
+    const combat = matches[0], state = turnTimerState(combat);
+    if (!state || state.key !== combatTurnKey(combat)) return null;
+    const handle = Object.freeze({combatId: combat.id, key: state.key, requesterId: sender.id,
+      sessionId: request.id, phase: "gm-request", actorUuid: actor.uuid});
+    void queueTimerMutation(() => applyTimerCommand({
+      ...handle, type: TURN_TIMER_SOCKET_TYPE, action: "interaction-begin"
+    }, true)).catch(() => {}); // queue reports the error
+    return handle;
+  }
+
+  function endRequestHold(handle) {
+    if (!handle || handle.phase !== "gm-request" || !game.user?.isActiveGM) return false;
+    void queueTimerMutation(() => applyTimerCommand({
+      ...handle, type: TURN_TIMER_SOCKET_TYPE, action: "interaction-end"
+    }, true)).catch(() => {});
+    return true;
+  }
+
   function userMayEndCurrentTurn(combat, user = game.user) {
     if (!combat?.started || !combat?.combatant || !user) return false;
     if (user.isGM) return true;
@@ -760,11 +789,13 @@ export function createCombatCarouselSubsystem({
     catch (_error) { return user === game.user ? Boolean(actor.isOwner) : false; }
   }
 
-  async function applyTimerCommand(message = {}) {
+  async function applyTimerCommand(message = {}, localRequestHold = false) {
     if (!game.user?.isActiveGM || message?.type !== TURN_TIMER_SOCKET_TYPE) return false;
     if (!turnTimerEnabled(carouselSettings())) return false;
-    const combat = game.combats?.get?.(message.combatId) ?? currentCombatForCanvas();
-    if (!combat?.started) return false;
+    const requestPhase = message.phase === "gm-request";
+    if (requestPhase !== localRequestHold) return false;
+    const combat = game.combats?.get?.(message.combatId) ?? (requestPhase ? null : currentCombatForCanvas());
+    if (!combat?.started || (requestPhase && !message.key)) return false;
     const state = turnTimerState(combat);
     if (!state || state.key !== combatTurnKey(combat) || (message.key && message.key !== state.key)) return false;
     const requester = game.users?.get?.(message.requesterId) ?? null;
@@ -773,17 +804,24 @@ export function createCombatCarouselSubsystem({
     let next = { ...state, updatedAt: now };
 
     if (action === "interaction-begin" || action === "interaction-end") {
-      if (!requester || !userMayEndCurrentTurn(combat, requester)) return false;
+      // Release the captured hold even after loss of ownership or connection.
+      if (!(requestPhase && action === "interaction-end") &&
+          (!requester || !userMayEndCurrentTurn(combat, requester))) return false;
       const phase = String(message.phase ?? "");
       const sessionId = String(message.sessionId ?? "");
-      if (!["targets", "area"].includes(phase) || !sessionId || sessionId.length > 100) return false;
+      if (!(requestPhase || ["targets", "area"].includes(phase)) || !sessionId ||
+          sessionId.length > (requestPhase ? 160 : 100)) return false;
+      const requesterId = requestPhase ? message.requesterId : requester.id;
+      if (typeof requesterId !== "string" || !requesterId) return false;
       const holds = { ...(state.interactionHolds ?? {}) };
-      const id = `${requester.id}:${phase}:${sessionId}`;
+      const id = `${requesterId}:${phase}:${sessionId}`;
       if (action === "interaction-begin") {
         const actorId = String(combatantActor(combat.combatant)?.id ?? "");
-        if (!actorId || String(message.actorId ?? "") !== actorId) return false;
+        if (requestPhase ? (!requester.active || !message.actorUuid ||
+            combatantActor(combat.combatant)?.uuid !== message.actorUuid) :
+            (!actorId || String(message.actorId ?? "") !== actorId)) return false;
         if (holds[id]) return true;
-        holds[id] = requester.id;
+        holds[id] = requesterId;
         if (state.status === "running") {
           next.remainingMs = timerRemainingMs(state, now);
           next.startedAt = null;
@@ -791,7 +829,7 @@ export function createCombatCarouselSubsystem({
           next.resumeAfterInteraction = true;
         } else if (state.pausedByGame) next.resumeAfterInteraction = true;
       } else {
-        if (holds[id] !== requester.id) return false;
+        if (holds[id] !== requesterId) return false;
         delete holds[id];
         if (!Object.keys(holds).length && state.resumeAfterInteraction) {
           if (game.paused) next.pausedByGame = true;
@@ -2373,6 +2411,8 @@ export function createCombatCarouselSubsystem({
     syncPause: syncTurnTimerGamePause,
     beginInteractionHold,
     endInteractionHold,
+    beginRequestHold,
+    endRequestHold,
     syncSelection: syncSceneSelection,
     onActivityUsed,
     onUpdateCombat,

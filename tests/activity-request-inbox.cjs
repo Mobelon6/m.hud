@@ -4,7 +4,8 @@ const load=async file=>import('data:text/javascript;base64,'+Buffer.from(fs.read
 (async()=>{const [api,life]=await Promise.all([load('request-inbox.js'),load('request-lifecycle.js')]);
 const {createActivityRequestInbox:create,createActivityRequestQueryHandler:handler}=api;
 const gm={id:'g',active:true,isGM:true},p={id:'p',active:true,isGM:false},q={id:'q',active:true,isGM:false},g2={id:'g2',active:true,isGM:true};
-const users=new Map([gm,p,q,g2].map(x=>[x.id,x]));let designated=gm, current=gm, ownership=true, scope='scope-a', supported=['native'], sent=0, executed=0, errors=0, inspectHook=null, sendHook=null;
+const users=new Map([gm,p,q,g2].map(x=>[x.id,x]));let holds=0,releases=0; const held=new Set();
+let designated=gm, current=gm, ownership=true, scope='scope-a', supported=['native'], sent=0, executed=0, errors=0, inspectHook=null, sendHook=null;
 const actor={uuid:'Actor.a',items:new Map(),testUserPermission:u=>ownership&&u===p};
 const item={id:'i',actor,system:{activities:new Map()},testUserPermission:u=>ownership&&u===p};
 const activity={id:'a',uuid:'Actor.a.Item.i.Activity.a',actor,item};
@@ -14,6 +15,8 @@ const lifecycle=life.createActivityRequestLifecycle({activeGM:()=>designated,loo
 const playerHandler=handler({inbox:{},lifecycle});
 const inbox=create({currentUser:()=>current,activeGM:()=>designated,lookupUser:id=>users.get(id),resolveUuid:async id=>docs.get(id),
  inspect:async()=>{await inspectHook?.();return {scope,spendModes:supported};},
+ beginHold:({request,sender,actor:heldActor})=>{assert.equal(sender,p);assert.equal(heldActor,actor);holds++;held.add(request.id);return request.id;},
+ endHold:id=>{assert.equal(held.delete(id),true);releases++;},
  sendDecision:async(user,data)=>{sent++;if(sendHook)return sendHook(user,data);return playerHandler(data,{user:gm});},onError:()=>errors++});
 const gmHandler=handler({inbox,lifecycle:{}});
 const request=(id)=>({id,actorUuid:actor.uuid,activityUuid:activity.uuid,scope:'scope-a',selection:{slot:null,scaling:0,action:false,spellSlot:false,resources:[0]}});
@@ -26,7 +29,7 @@ assert.equal((await gmHandler({kind:'submit',request:request('wrong-owner')},{us
 assert.equal((await gmHandler({kind:'submit',request:{...r,selection:{...r.selection,resources:[-1]}}},{user:p})).status,'rejected');
 assert.equal((await gmHandler({kind:'submit',request:r},{user:p})).status,'pending');
 assert.equal((await gmHandler({kind:'submit',request:r},{user:p})).status,'rejected');
-assert.equal(inbox.pendingRequests().length,1);
+assert.equal(inbox.pendingRequests().length,1);assert.equal(held.has(h.id),true);
 assert.equal(inbox.pendingRequests()[0].requesterId,p.id);
 current=q;assert.equal(inbox.pendingRequests().length,0);current=gm;
 assert.equal(inbox.cancel(h.id,q).status,'rejected');
@@ -35,7 +38,7 @@ assert.equal((await playerHandler({kind:'decision',id:h.id,decision:{kind:'appro
 assert.equal(await inbox.decide(h.id,{kind:'approve',spend:'remaining'}),false);
 const running=inbox.decide(h.id,{kind:'approve',spend:'native'});
 assert.equal(await inbox.decide(h.id,{kind:'approve',spend:'native'}),false);
-assert.equal(await running,true);assert.equal(sent,1);assert.equal(executed,1);
+assert.equal(await running,true);assert.equal(held.has(h.id),false);assert.equal(sent,1);assert.equal(executed,1);
 assert.equal((await h.result).state,'completed');assert.equal(inbox.pendingRequests().length,0);
 assert.equal((await gmHandler({kind:'submit',request:r},{user:p})).status,'rejected');
 const h2=operation();assert.equal((await inbox.submit(request(h2.id),p)).status,'pending');
@@ -61,6 +64,7 @@ const h9=operation();await inbox.submit(request(h9.id),p);item.system.activities
 assert.equal(await inbox.decide(h9.id,{kind:'approve',spend:'native'}),false);
 item.system.activities.set('a',activity);
 assert.equal(sent,3);assert.equal(executed,1);
+assert.equal(holds,releases);assert.equal(held.size,0);
 lifecycle.cancelPending();
 
 console.log('PASS: GM inbox strict DTO, ownership, scoped approval, duplicate, stale and transport failure');
