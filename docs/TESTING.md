@@ -126,3 +126,5 @@ CI №16 (892448c): 70/71 PASS; единственный FAIL main-hud-regressio
 4D: [NATIVE-01–04](audit/NATIVE-CONSUMPTION-LIVE-PROBE.md) — ручной стенд реального consume/deltas/refund на синтетических документах; тестовая модель native-consumption-probe.cjs в runner. Foundry NOT RUN.
 
 4E: [единый live runbook](audit/ACTIVITY-EXECUTION-LIVE.md) объединяет RQ/NATIVE и новый E2E native Activity.use + real User.query/approval/deltas/refund на disposable fixture. Fixture guard model PASS; обе реальные версии NOT RUN.
+
+5B: [ROLL-01–05](audit/ROLL-REVISION-LIVE.md) — ручной native Roll/ChatMessage roundtrip, self-only synthetic card, cleanup. Модель теста PASS; реальный Foundry NOT RUN.
