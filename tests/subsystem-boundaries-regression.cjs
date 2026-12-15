@@ -36,7 +36,7 @@ assert.doesNotMatch(main, /function getTokenHudSettingsConfigClass\(/);
 
 // Callout cards and highlighting are cleanly separated.
 assert.match(cards, /function customAltTokenHudCardData\(/);
-assert.match(cards, /import \{ layoutInfoCards \} from "\.\/layout\.js"/);
+assert.match(cards, /import \{ layoutInfoCards, snapshotInfoCardLayout, reuseInfoCardLayout \} from "\.\/layout\.js"/);
 assert.doesNotMatch(cards, /nativeBorders:\s*new Map|nativeDecorations:\s*new Map|outlines:\s*new Map|function createOutlineFilter\(/);
 assert.doesNotMatch(cards, /customAltTokenHudHideNative\(|customAltTokenHudSyncAllOutlineReasons\(/,
   'info-cards must not retain dangling calls into extracted highlighting implementation');

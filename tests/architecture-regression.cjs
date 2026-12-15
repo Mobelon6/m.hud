@@ -79,7 +79,7 @@ assert.doesNotMatch(tokenBridge + distanceBridge + movementBridge + rulerBridge,
 assert.match(infoCards, /function getSettingsConfigClass\(/);
 assert.match(infoCards, /function registerSettings\(/);
 assert.match(infoCards, /function customAltTokenHudCardData\(/);
-assert.match(infoCards, /import \{ layoutInfoCards \} from "\.\/layout\.js"/);
+assert.match(infoCards, /import \{ layoutInfoCards, snapshotInfoCardLayout, reuseInfoCardLayout \} from "\.\/layout\.js"/);
 assert.doesNotMatch(infoCards, /nativeBorders:\s*new Map|nativeDecorations:\s*new Map|outlines:\s*new Map|function createOutlineFilter\(/);
 assert.doesNotMatch(main, /function customAltTokenHudCardData\(|function getInfoCardSettingsConfigClass\(|function normalizeAltTokenHudHealthEstimates\(/);
 

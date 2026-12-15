@@ -123,6 +123,7 @@ const suites = [
   'info-card-layout-behavior.cjs',
   'info-card-permission-policy.cjs',
   'info-card-composition-behavior.cjs',
+  'info-card-geometry-equivalence.cjs',
   'stealthy-regression.cjs',
   'stealthy-context-behavior.cjs',
   'stealthy-edit-behavior.cjs',

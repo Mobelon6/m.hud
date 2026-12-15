@@ -21,7 +21,7 @@ function loadMainHudSource(root = path.resolve(__dirname, "..")) {
 function loadInfoCardsSource(root = path.resolve(__dirname, "..")) {
   const layout = sanitizeModuleSource(fs.readFileSync(path.join(root, "scripts", "info-cards", "layout.js"), "utf8"));
   const cards = sanitizeModuleSource(fs.readFileSync(path.join(root, "scripts", "info-cards", "index.js"), "utf8"));
-  return `const layoutInfoCards = (() => {\n${layout}\nreturn layoutInfoCards;\n})();\n${cards}`;
+  return `const { layoutInfoCards, snapshotInfoCardLayout, reuseInfoCardLayout } = (() => {\n${layout}\nreturn { layoutInfoCards, snapshotInfoCardLayout, reuseInfoCardLayout };\n})();\n${cards}`;
 }
 
 function loadOverlaySource(root = path.resolve(__dirname, "..")) {

@@ -18,20 +18,22 @@ function segmentCrosses(a, b, c, d) {
 }
 
 function segmentHits(a, b, r, padding = 0) {
-  // Slab clipping also handles horizontal/vertical and collinear segments.
+  // Same slab clipping, without allocating axis arrays for each candidate.
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const left = r.left - padding, right = r.right + padding;
+  const top = r.top - padding, bottom = r.bottom + padding;
   let near = 0, far = 1;
-  for (const [key, low, high] of [["x", r.left - padding, r.right + padding], ["y", r.top - padding, r.bottom + padding]]) {
-    const delta = b[key] - a[key];
-    if (Math.abs(delta) < 0.0001) {
-      if (a[key] < low || a[key] > high) return false;
-      continue;
-    }
-    const t1 = (low - a[key]) / delta, t2 = (high - a[key]) / delta;
+  if (Math.abs(dx) < 0.0001) {
+    if (a.x < left || a.x > right) return false;
+  } else {
+    const t1 = (left - a.x) / dx, t2 = (right - a.x) / dx;
     near = Math.max(near, Math.min(t1, t2));
     far = Math.min(far, Math.max(t1, t2));
     if (near > far) return false;
   }
-  return true;
+  if (Math.abs(dy) < 0.0001) return a.y >= top && a.y <= bottom;
+  const t1 = (top - a.y) / dy, t2 = (bottom - a.y) / dy;
+  return Math.max(near, Math.min(t1, t2)) <= Math.min(far, Math.max(t1, t2));
 }
 
 function candidate(item, left, top, viewport) {
@@ -63,9 +65,12 @@ function diagonalPenalty(item, placement) {
 function makeCandidates(item, placed, obstacles, viewport) {
   const result = [], seen = new Set();
   const push = (left, top) => {
-    const c = candidate(item, left, top, viewport);
-    const key = `${Math.round(c.rect.left * 2)}:${Math.round(c.rect.top * 2)}`;
-    if (!seen.has(key)) { seen.add(key); result.push(c); }
+    left = clamp(left, viewport.left, viewport.right - item.width);
+    top = clamp(top, viewport.top, viewport.bottom - item.height);
+    const key = `${Math.round(left * 2)}:${Math.round(top * 2)}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    result.push(candidate(item, left, top, viewport));
   };
   const { width: w, height: h, tokenRect: r } = item;
   if (item.offscreen) {
@@ -139,13 +144,14 @@ function scoreCandidate(c, item, placed, obstacles, routes, origin, multiple, be
     if (reject()) return [ownOverlap, collisions, 0];
   }
   const cardCenter = center(c.rect);
+  const cardAngle = multiple && !item.central ? angle(cardCenter, origin) : 0;
   for (const other of placed) {
     if (segmentHits(item.center, c.anchor, other.rect, 2)) { leaderCost += 120; cardHits++; }
     if (segmentHits(other.item.center, other.anchor, c.rect, 2)) { leaderCost += 120; cardHits++; }
     if (segmentCrosses(item.center, c.anchor, other.item.center, other.anchor)) { leaderCost += 220; crossings++; }
     if (multiple && !item.central && !other.item.central) {
       const sourceDelta = (other.item.angle - item.angle + TAU) % TAU;
-      const cardDelta = (angle(center(other.rect), origin) - angle(cardCenter, origin) + TAU) % TAU;
+      const cardDelta = (other.angleForScore - cardAngle + TAU) % TAU;
       // Prefer the same clockwise order; near-identical/opposite bearings do not
       // have a meaningful angular order and must not cause arbitrary jumps.
       if (Math.abs(Math.sin(sourceDelta)) > 0.12 && (sourceDelta < Math.PI) !== (cardDelta < Math.PI)) orderCost += 3000;
@@ -168,7 +174,7 @@ function scoreCandidate(c, item, placed, obstacles, routes, origin, multiple, be
   const dy = Math.max(item.tokenRect.top - c.rect.bottom, c.rect.top - item.tokenRect.bottom, 0);
   let direction = 0;
   if (multiple && !item.central) {
-    const delta = Math.abs(angle(cardCenter, origin) - item.angle);
+    const delta = Math.abs(cardAngle - item.angle);
     direction = Math.max(0, Math.min(delta, TAU - delta) - Math.PI / 6) * 800;
   }
   const previous = item.previous?.rect;
@@ -201,7 +207,9 @@ function layoutLocalFallback(entries, { viewport, multiple = false, obstacles = 
   })).sort((a, b) => Number(a.central) - Number(b.central) || a.angle - b.angle || a.id.localeCompare(b.id));
   const placements = new Map();
   const choose = item => {
-    const placed = [...reserved, ...placements.values()];
+    const placed = [...reserved, ...placements.values()].map(p => ({
+      ...p, angleForScore: angle(center(p.rect), origin)
+    }));
     let best = null;
     for (const c of makeCandidates(item, placed, multiple ? obstacles : [], viewport)) {
       c.score = scoreCandidate(c, item, placed, obstacles, routes, origin, multiple, best?.score, cleanLeaders);
