@@ -1,0 +1,15 @@
+# 11A — комплексный аудит runtime
+
+Исходный контроль: c575e77, [CI 49666768645](https://github.com/Mobelon6/m.hud/actions/runs/49666768645): 133/133 suites, 66 JS + 135 CJS syntax, 120 settings / 9 menus / 777 keys, diagnostic ZIP PASS, package 79 files, SHA-256 `832beaed13b2b5d34b85bab2dafd82012ace15c127a511ba5f44edd44a8619f7`. [Промежуточный артефакт](https://github.com/Mobelon6/m.hud/actions/runs/49666768645/artifacts/16940345525). Не финальный релиз.
+
+## Порядок прохода
+
+- 11A.1 — idle work/lifecycle: инвентаризация timers/RAF в main, carousel, diagnostics/storage, info-cards, movement-range/ruler, token-hud; проверка active/closed scope, dedup, отмена/смена scene и отключение модуля.
+- 11A.2 — межподсистемные операции и права: hook routing, actual document identity, async stale callbacks, native side effects/duplicate writes, diagnostics privacy.
+- 11A.3 — целостность runtime и упаковки: reachable imports/assets, локализация, миграции, исключение dev/test/report data, сверка manifest; полный check/package.
+- 11B — браузерные проверки layout/input/mount/cleanup и сценарии нагрузки на моделях; реальные эталоны и Foundry отдельно.
+- 11C — игровые проверки и цикл исправлений по QUALITY/TESTING и INTEGRATION-ACCEPTANCE. При отсутствии Foundry не закрывать live gate. Финальный ZIP только после применимых критериев.
+
+## 11A.1a — Players actor picker
+
+Наблюдатели Players планировали RAF даже при закрытом picker, transitionrun/start запускали 700 ms цикл без активного overlay. Закрытие не отменяло уже запланированную геометрию, а потеря anchor/overlay оставляла stale picker state. Исправлено: closed scope no RAF, coalescing geometry/follow, cancel on close, close on detached/out-of-root anchor or detached overlay. Нативные transitions, row click, positions, CSS и доступность не изменены. Модель фактического извлечённого runtime: 23/23 assertions; 100 idle observer/transition events → 0 frames/0 geometry reads, 100 open observer events → 1 frame, transition subsumes queued frame, cancellation/expiry/disconnect verified. Это счётчики операций, не измерение FPS. CI нового блока и реальный браузер не выполнены. Далее 11A.1b — carousel timer and remaining event/RAF paths, then 11A.2.

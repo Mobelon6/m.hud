@@ -8587,6 +8587,9 @@ function playerActorPickerCandidates(userId) {
 }
 
 function closePlayerActorPicker() {
+  stopPlayersActorButtonsFollow();
+  if (playersActorButtonsState.geometryRaf) cancelAnimationFrame(playersActorButtonsState.geometryRaf);
+  playersActorButtonsState.geometryRaf = 0;
   playerActorPickerState.element?.remove?.();
   playerActorPickerState.anchor?.classList?.remove?.("dio-hud-player-actor-anchor-active");
   playerActorPickerState.anchor?.removeAttribute?.("aria-expanded");
@@ -8752,7 +8755,7 @@ function stopPlayersActorButtonsFollow() {
 }
 
 function queuePlayersActorButtonsGeometry() {
-  if (playersActorButtonsState.geometryRaf) return;
+  if (!playerActorPickerState.element || playersActorButtonsState.geometryRaf || playersActorButtonsState.followRaf) return;
   playersActorButtonsState.geometryRaf = requestAnimationFrame(() => {
     playersActorButtonsState.geometryRaf = 0;
     syncPlayersActorButtonsGeometry();
@@ -8760,12 +8763,18 @@ function queuePlayersActorButtonsGeometry() {
 }
 
 function followPlayersActorButtonsDuringNativeTransition(duration = 700) {
+  if (!playerActorPickerState.element) return;
   playersActorButtonsState.followUntil = Math.max(playersActorButtonsState.followUntil, performance.now() + duration);
   if (playersActorButtonsState.followRaf) return;
+  if (playersActorButtonsState.geometryRaf) cancelAnimationFrame(playersActorButtonsState.geometryRaf);
+  playersActorButtonsState.geometryRaf = 0;
   const tick = () => {
     playersActorButtonsState.followRaf = 0;
     syncPlayersActorButtonsGeometry();
-    if (performance.now() >= playersActorButtonsState.followUntil) return;
+    if (!playerActorPickerState.element || performance.now() >= playersActorButtonsState.followUntil) {
+      stopPlayersActorButtonsFollow();
+      return;
+    }
     playersActorButtonsState.followRaf = requestAnimationFrame(tick);
   };
   playersActorButtonsState.followRaf = requestAnimationFrame(tick);
@@ -8802,7 +8811,12 @@ function syncPlayersActorButtonsGeometry() {
   const root = playersActorButtonsState.root;
   const anchor = playerActorPickerState.anchor;
   const overlay = playerActorPickerState.element;
-  if (!(root instanceof HTMLElement) || !root.isConnected || !(anchor instanceof HTMLElement) || !anchor.isConnected || !overlay) return;
+  if (!overlay) return;
+  if (!(root instanceof HTMLElement) || !root.isConnected || !(anchor instanceof HTMLElement)
+    || !anchor.isConnected || !root.contains(anchor) || !overlay.isConnected) {
+    closePlayerActorPicker();
+    return;
+  }
   const rootRect = root.getBoundingClientRect();
   const anchorRect = anchor.getBoundingClientRect();
   const style = getComputedStyle(anchor);
