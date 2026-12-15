@@ -36,6 +36,7 @@ export function createTokenHudSubsystem(deps) {
     ...TOKEN_HUD_PANEL_COMPATIBILITY.map(adapter => adapter.panelSelector)
   ].join(", ");
   const tokenHudRadialStates = new WeakMap();
+  const tokenHudRootsByApp = new WeakMap();
   const TOKEN_HUD_RADIAL_SETTLE_MS = 48;
   const TOKEN_HUD_RADIAL_INITIAL_SETTLE_MS = 42;
   const TOKEN_HUD_RADIAL_INITIAL_MAX_WAIT_MS = 180;
@@ -2146,12 +2147,21 @@ export function createTokenHudSubsystem(deps) {
     state.initialSettleTimer = 0;
     state.initialMaxTimer = 0;
     state.initializing = false;
-    if (!state.root?.isConnected) return;
+    if (tokenHudRadialStates.get(state.root) !== state) return;
+    if (!state.root?.isConnected) {
+      teardownCoreTokenHudRadial(state.root);
+      return;
+    }
     layoutCoreTokenHud(state);
   }
 
   function scheduleCoreTokenHudInitialLayout(state, { resetQuiet = true } = {}) {
-    if (!state?.root?.isConnected) return;
+    if (!state || tokenHudRadialStates.get(state.root) !== state) return;
+    if (!state.root.isConnected) {
+      teardownCoreTokenHudRadial(state.root);
+      return;
+    }
+    if (!moduleSetting("replaceTokenHud", false)) return;
     state.initializing = true;
     state.root.classList.add("dio-token-hud-radial", "dio-token-hud-layout-pending");
 
@@ -2171,7 +2181,16 @@ export function createTokenHudSubsystem(deps) {
   }
 
   function scheduleCoreTokenHudLayout(state, { settle = false } = {}) {
-    if (!state) return;
+    if (!state || tokenHudRadialStates.get(state.root) !== state) return;
+    if (!state.root.isConnected) {
+      teardownCoreTokenHudRadial(state.root);
+      return;
+    }
+    if (!moduleSetting("replaceTokenHud", false)) {
+      if (state.initializing || state.hasLaidOut) clearCoreTokenHudRing(state);
+      applyCoreTokenHudStatusVisibility(state.root);
+      return;
+    }
     if (state.initializing || !state.hasLaidOut) {
       scheduleCoreTokenHudInitialLayout(state, { resetQuiet: true });
       return;
@@ -2191,13 +2210,17 @@ export function createTokenHudSubsystem(deps) {
     if (state.frame) return;
     state.frame = requestAnimationFrame(() => {
       state.frame = 0;
-      layoutCoreTokenHud(state);
+      if (tokenHudRadialStates.get(state.root) === state) layoutCoreTokenHud(state);
     });
   }
 
-  function teardownCoreTokenHudRadial(root) {
+  function teardownCoreTokenHudRadial(root, app = null) {
+    // closeTokenHUD may run after the application has lost its element.
+    root = (app && tokenHudRootsByApp.get(app)) || root;
     const state = tokenHudRadialStates.get(root);
     if (!state) return;
+    tokenHudRadialStates.delete(root);
+    if (state.app && tokenHudRootsByApp.get(state.app) === root) tokenHudRootsByApp.delete(state.app);
     if (state.frame) cancelAnimationFrame(state.frame);
     if (state.settleTimer) clearTimeout(state.settleTimer);
     if (state.initialSettleTimer) clearTimeout(state.initialSettleTimer);
@@ -2210,15 +2233,15 @@ export function createTokenHudSubsystem(deps) {
     clearCoreTokenHudRing(state);
     root.querySelectorAll(".dio-token-hud-standard-status-hidden")
       .forEach(node => node.classList.remove("dio-token-hud-standard-status-hidden"));
-    tokenHudRadialStates.delete(root);
   }
 
   function ensureCoreTokenHudRadialState(app, root) {
     let state = tokenHudRadialStates.get(root);
-    if (state) {
-      state.app = app;
-      return state;
+    if (state && state.app !== app) {
+      teardownCoreTokenHudRadial(root);
+      state = null;
     }
+    if (state) return state;
     state = {
       app,
       root,
@@ -2235,18 +2258,30 @@ export function createTokenHudSubsystem(deps) {
       mutationObserver: null,
       resizeObserver: null,
       documentPointerdown: event => {
-        if (!root.isConnected) return;
+        if (!root.isConnected) {
+          teardownCoreTokenHudRadial(root);
+          return;
+        }
         const openItem = root.querySelector(".attribute.elevation.dio-token-hud-elevation-open");
         if (!(openItem instanceof HTMLElement)) return;
         if (event.target instanceof Node && openItem.contains(event.target)) return;
         closeCoreTokenHudElevationPopovers(state);
       },
       documentKeydown: event => {
+        if (!root.isConnected) {
+          teardownCoreTokenHudRadial(root);
+          return;
+        }
         if (event.key !== "Escape") return;
         closeCoreTokenHudElevationPopovers(state);
       }
     };
     state.mutationObserver = new MutationObserver(records => {
+      if (tokenHudRadialStates.get(root) !== state) return;
+      if (!root.isConnected || !moduleSetting("replaceTokenHud", false)) {
+        scheduleCoreTokenHudLayout(state);
+        return;
+      }
       markCoreTokenHudAddedControlsPending(state, records);
       if (!coreTokenHudMutationAffectsLayout(records)) return;
       if (state.initializing || !state.hasLaidOut) {
@@ -2263,11 +2298,14 @@ export function createTokenHudSubsystem(deps) {
     document.addEventListener("pointerdown", state.documentPointerdown, true);
     document.addEventListener("keydown", state.documentKeydown, true);
     tokenHudRadialStates.set(root, state);
+    if (app) tokenHudRootsByApp.set(app, root);
     return state;
   }
 
   function decorateCoreTokenHud(app, element) {
     const root = tokenHudRootElement(app, element);
+    const previousRoot = app && tokenHudRootsByApp.get(app);
+    if (previousRoot && previousRoot !== root) teardownCoreTokenHudRadial(previousRoot);
     if (!root) return;
     decorateTransformation(app, root);
     const enabled = Boolean(moduleSetting("replaceTokenHud", false));
@@ -2288,9 +2326,13 @@ export function createTokenHudSubsystem(deps) {
       root.classList.add("dio-token-hud-radial", "dio-token-hud-layout-pending");
       scheduleCoreTokenHudInitialLayout(state, { resetQuiet: true });
     } else {
-      applyCoreTokenHudStatusVisibility(root);
+      scheduleCoreTokenHudLayout(state);
+      return;
     }
 
+    // Repeated renders of the same root must not accumulate delayed work.
+    for (const timer of state.timers) clearTimeout(timer);
+    state.timers.clear();
     for (const delay of [60, 180]) {
       const timer = setTimeout(() => {
         state.timers.delete(timer);

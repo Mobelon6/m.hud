@@ -1,0 +1,42 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const src=fs.readFileSync(path.join(__dirname,'../scripts/token-hud/index.js'),'utf8');
+const names=['finalizeCoreTokenHudInitialLayout','scheduleCoreTokenHudInitialLayout','scheduleCoreTokenHudLayout','teardownCoreTokenHudRadial','ensureCoreTokenHudRadialState','decorateCoreTokenHud'];
+function run(source) {
+  let enabled=true, seq=0, layouts=0, marks=0, clears=0, status=0;
+  const timers=new Map(), listeners=new Map(), observers=[], frames=new Map();
+  class Observer {constructor(callback){this.callback=callback;this.closed=false;observers.push(this);} observe(){} disconnect(){this.closed=true;}}
+  const document={addEventListener(k,f){const s=listeners.get(k)||new Set();s.add(f);listeners.set(k,s);},removeEventListener(k,f){listeners.get(k)?.delete(f);}};
+  const root=()=>({isConnected:true,classList:{add(){},remove(){}},querySelectorAll(){return [];}});
+  const env={document,MutationObserver:Observer,ResizeObserver:Observer,setTimeout(f){timers.set(++seq,f);return seq;},clearTimeout(id){timers.delete(id);},requestAnimationFrame(f){frames.set(++seq,f);return seq;},cancelAnimationFrame(id){frames.delete(id);},tokenHudRootElement:(app,element)=>element??app.element,moduleSetting:k=>k==='replaceTokenHud'?enabled:true,decorateTransformation(){},applyCoreTokenHudStatusVisibility(){status++;},clearCoreTokenHudRing(s){clears++;s.hasLaidOut=false;s.initializing=false;},layoutCoreTokenHud(){layouts++;},markCoreTokenHudAddedControlsPending(){marks++;},coreTokenHudMutationAffectsLayout:()=>true};
+  const f=new Function(...Object.keys(env),'const globalThis={ResizeObserver}; const tokenHudRadialStates=new WeakMap(), tokenHudRootsByApp=new WeakMap(); const TOKEN_HUD_RADIAL_SETTLE_MS=48,TOKEN_HUD_RADIAL_INITIAL_SETTLE_MS=42,TOKEN_HUD_RADIAL_INITIAL_MAX_WAIT_MS=180;\n'+source+'\nreturn {decorateCoreTokenHud,teardownCoreTokenHudRadial,scheduleCoreTokenHudLayout,tokenHudRadialStates,tokenHudRootsByApp};')(...Object.values(env));
+  let n=0; const eq=(x,y)=>{assert.deepEqual(x,y);n++;};
+  const app={}, a=root(), b=root();
+  f.decorateCoreTokenHud(app,a);
+  const old=f.tokenHudRadialStates.get(a);
+  eq(listeners.get('pointerdown').size,1);eq(timers.size,4);
+  f.decorateCoreTokenHud(app,a);
+  eq(listeners.get('pointerdown').size,1);eq(timers.size,4);
+  const stale=[...timers.values()];
+  a.isConnected=false;
+  f.decorateCoreTokenHud(app,b);
+  eq(f.tokenHudRadialStates.has(a),false);eq(f.tokenHudRootsByApp.get(app)===b,true);eq(old.mutationObserver.closed,true);eq(old.resizeObserver.closed,true);
+  eq(listeners.get('pointerdown').size,1);eq(listeners.get('keydown').size,1);eq(timers.size,4);
+  for(const cb of stale)cb();
+  old.mutationObserver.callback([]);
+  eq(layouts,0);eq(marks,0);eq(timers.size,4);
+  f.teardownCoreTokenHudRadial(null,app);
+  eq(timers.size,0);eq(listeners.get('pointerdown').size,0);eq(listeners.get('keydown').size,0);eq(f.tokenHudRootsByApp.has(app),false);
+  enabled=false;const c=root();f.decorateCoreTokenHud(app,c);const statusState=f.tokenHudRadialStates.get(c);
+  eq(timers.size,0);eq(frames.size,0);eq(status>0,true);
+  statusState.mutationObserver.callback([]);
+  eq(marks,0);eq(timers.size,0);
+  enabled=true;f.decorateCoreTokenHud(app,c);eq(timers.size,4);
+  c.isConnected=false;f.scheduleCoreTokenHudLayout(statusState);
+  eq(f.tokenHudRadialStates.has(c),false);eq(timers.size,0);eq(listeners.get('keydown').size,0);
+  return n;
+}
+const source=names.map(name=>{const start=src.indexOf('  function '+name+'(');assert.ok(start>=0,name);return src.slice(start,src.indexOf('\n  function ',start+1));}).join('\n');
+console.log('PASS token HUD lifecycle model: '+run(source)+' assertions');

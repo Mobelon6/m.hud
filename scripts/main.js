@@ -431,7 +431,7 @@ function decorateCoreTokenHud(app, element) { return tokenHudSubsystem.decorate(
 function syncRenderedCoreTokenHudStealthyState() { return tokenHudSubsystem.syncStealthyState(); }
 function relayoutRenderedCoreTokenHud() { return tokenHudSubsystem.relayout(); }
 function rerenderCoreTokenHud() { return tokenHudSubsystem.rerender(); }
-function teardownCoreTokenHudRadial(root) { return tokenHudSubsystem.teardown(root); }
+function teardownCoreTokenHudRadial(root, app = null) { return tokenHudSubsystem.teardown(root, app); }
 
 function playerResourceKindAllowed(kind) {
   if (kind === "hp") return moduleSetting("allowPlayerHpResourceEdit", true) !== false;
@@ -10923,7 +10923,7 @@ Hooks.on("highlightObjects", onCustomAltTokenHudHighlight);
 Hooks.on("closeTokenHUD", app => {
   onCustomAltTokenHudCloseHud(app);
   const root = tokenHudRootElement(app, app?.element);
-  if (root) teardownCoreTokenHudRadial(root);
+  teardownCoreTokenHudRadial(root, app);
 });
 Hooks.on("canvasPan", () => relayoutRenderedCoreTokenHud());
 Hooks.on("canvasPan", () => {
