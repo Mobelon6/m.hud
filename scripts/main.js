@@ -9830,6 +9830,26 @@ function getMainHudSettingsConfigClass() {
   return MainHudSettingsConfigClass;
 }
 
+// Restricted settings menus share the same small write gate. Missing/disabled
+// inputs and invalid values are not requests to restore defaults.
+async function saveWorldSettingField(form, key, read) {
+  if (!game.user?.isGM) return false;
+  const input = form?.querySelector?.(`[name="${key}"]`);
+  if (!input || input.disabled) return false;
+  const current = moduleSetting(key, undefined);
+  const value = read(input, current);
+  if (value === undefined || Object.is(value, current)) return false;
+  await game.settings.set(MODULE_ID, key, value);
+  return true;
+}
+
+function readWorldSettingNumber(input, min, max, integer = false) {
+  const raw = String(input.value ?? "").trim();
+  const number = Number(raw);
+  if (!raw || !Number.isFinite(number)) return undefined;
+  return Math.max(min, Math.min(max, integer ? Math.round(number) : number));
+}
+
 let SceneOverlaySettingsConfigClass = null;
 function getSceneOverlaySettingsConfigClass() {
   if (SceneOverlaySettingsConfigClass) return SceneOverlaySettingsConfigClass;
@@ -9845,8 +9865,10 @@ function getSceneOverlaySettingsConfigClass() {
     };
 
     static async handleSubmit(_event, form, _formData) {
+      if (!game.user?.isGM) return;
+      let changed = false;
       for (const key of ["movementRangeOverlay", "targetDistanceIndicatorEnabled", "rulerDragDistanceIndicatorEnabled", "tokenDragDistanceIndicatorEnabled", "tokenHoverDistanceIndicatorEnabled"]) {
-        await game.settings.set(MODULE_ID, key, Boolean(form?.querySelector?.(`[name="${key}"]`)?.checked));
+        changed = await saveWorldSettingField(form, key, input => Boolean(input.checked)) || changed;
       }
       for (const [key, fallback] of [
         [TURN_INDICATOR_SETTINGS.currentImage, TURN_INDICATOR_DEFAULTS.currentImage],
@@ -9854,19 +9876,18 @@ function getSceneOverlaySettingsConfigClass() {
         [TURN_INDICATOR_SETTINGS.currentColor, TURN_INDICATOR_DEFAULTS.currentColor],
         [TURN_INDICATOR_SETTINGS.nextColor, TURN_INDICATOR_DEFAULTS.nextColor]
       ]) {
-        const value = String(form?.querySelector?.(`[name="${key}"]`)?.value ?? "").trim() || fallback;
-        await game.settings.set(MODULE_ID, key, value);
+        changed = await saveWorldSettingField(form, key, input => String(input.value ?? "").trim() || fallback) || changed;
       }
-      const routeNodeSizeInput = Number(form?.querySelector?.(`[name="${MOVEMENT_RULER_SETTINGS.nodeSize}"]`)?.value);
-      const routeNodeSize = Number.isFinite(routeNodeSizeInput)
-        ? Math.min(32, Math.max(8, routeNodeSizeInput))
-        : MOVEMENT_RULER_DEFAULTS.nodeSize;
-      await game.settings.set(MODULE_ID, MOVEMENT_RULER_SETTINGS.nodeSize, routeNodeSize);
-      movementRulerSubsystem.refresh();
-      turnIndicatorSubsystem.refresh({ reloadTextures: true });
-      if (movementRangeSubsystem.hasCache()) scheduleMovementRangeOverlayRedraw();
-      else scheduleMovementRangeOverlayRefresh();
-      scheduleHudTargetDistanceIndicatorRefresh();
+      changed = await saveWorldSettingField(form, MOVEMENT_RULER_SETTINGS.nodeSize,
+        input => readWorldSettingNumber(input, 8, 32)) || changed;
+      if (!game.user?.isGM) return;
+      if (changed) {
+        movementRulerSubsystem.refresh();
+        turnIndicatorSubsystem.refresh({ reloadTextures: true });
+        if (movementRangeSubsystem.hasCache()) scheduleMovementRangeOverlayRedraw();
+        else scheduleMovementRangeOverlayRefresh();
+        scheduleHudTargetDistanceIndicatorRefresh();
+      }
       ui.notifications?.info(localize("DIOHUD.Settings.SceneOverlayMenu.Saved"));
     }
 
@@ -9916,49 +9937,39 @@ function getCombatCarouselSettingsConfigClass() {
     };
 
     static async handleSubmit(_event, form, _formData) {
-      const source = String(form?.querySelector?.(`[name="${keys.imageSource}"]`)?.value ?? "portrait");
-      const size = Math.max(50, Math.min(200, Number(form?.querySelector?.(`[name="${keys.portraitSize}"]`)?.value ?? combatCarousel.defaults.portraitSize)));
-      const currentScale = Math.max(1, Math.min(2, Number(form?.querySelector?.(`[name="${keys.currentScale}"]`)?.value ?? combatCarousel.defaults.currentScale)));
-      const savedRounds = Math.max(1, Math.min(10, Math.round(Number(form?.querySelector?.(`[name="${keys.savedRounds}"]`)?.value ?? combatCarousel.defaults.savedRounds))));
-      const color = String(form?.querySelector?.(`[name="${keys.currentBackdropColor}"]`)?.value ?? combatCarousel.defaults.currentBackdropColor);
-      const participantHighlightColor = String(form?.querySelector?.(`[name="${keys.participantHighlightColor}"]`)?.value ?? combatCarousel.defaults.participantHighlightColor);
-      const initiativePermissionLevel = String(form?.querySelector?.(`[name="${keys.initiativePermissionLevel}"]`)?.value ?? combatCarousel.defaults.initiativePermissionLevel).toUpperCase();
-      const turnNotificationPermissionLevel = String(form?.querySelector?.(`[name="${keys.turnNotificationPermissionLevel}"]`)?.value ?? combatCarousel.defaults.turnNotificationPermissionLevel).toUpperCase();
-      const turnTimerSeconds = Math.max(0, Math.min(3600, Math.round(Number(form?.querySelector?.(`[name="${keys.turnTimerSeconds}"]`)?.value ?? combatCarousel.defaults.turnTimerSeconds))));
-      const turnTimerSize = Math.max(24, Math.min(120, Number(form?.querySelector?.(`[name="${keys.turnTimerSize}"]`)?.value ?? combatCarousel.defaults.turnTimerSize)));
-      const turnTimerColor = String(form?.querySelector?.(`[name="${keys.turnTimerColor}"]`)?.value ?? combatCarousel.defaults.turnTimerColor);
-      const turnTimerFontColor = String(form?.querySelector?.(`[name="${keys.turnTimerFontColor}"]`)?.value ?? combatCarousel.defaults.turnTimerFontColor);
-      const turnTimerFontSize = Math.max(8, Math.min(48, Number(form?.querySelector?.(`[name="${keys.turnTimerFontSize}"]`)?.value ?? combatCarousel.defaults.turnTimerFontSize)));
-      const turnStartText = String(form?.querySelector?.(`[name="${keys.turnStartText}"]`)?.value ?? "");
-      const turnNotificationAlignment = String(form?.querySelector?.(`[name="${keys.turnNotificationAlignment}"]`)?.value ?? combatCarousel.defaults.turnNotificationAlignment);
-      const nextTurnText = String(form?.querySelector?.(`[name="${keys.nextTurnText}"]`)?.value ?? "");
-      await game.settings.set(MODULE_ID, keys.enabled, Boolean(form?.querySelector?.(`[name="${keys.enabled}"]`)?.checked));
-      await game.settings.set(MODULE_ID, keys.hideUiInZone, Boolean(form?.querySelector?.(`[name="${keys.hideUiInZone}"]`)?.checked));
-      await game.settings.set(MODULE_ID, keys.showIndicatorValues, Boolean(form?.querySelector?.(`[name="${keys.showIndicatorValues}"]`)?.checked));
-      await game.settings.set(MODULE_ID, keys.initiativePermissionLevel, initiativePermissionLevel);
-      await game.settings.set(MODULE_ID, keys.cameraFollowGM, Boolean(form?.querySelector?.(`[name="${keys.cameraFollowGM}"]`)?.checked));
-      await game.settings.set(MODULE_ID, keys.cameraFollowPlayers, Boolean(form?.querySelector?.(`[name="${keys.cameraFollowPlayers}"]`)?.checked));
-      await game.settings.set(MODULE_ID, keys.cameraAvoidHiddenPlayers, Boolean(form?.querySelector?.(`[name="${keys.cameraAvoidHiddenPlayers}"]`)?.checked));
-      await game.settings.set(MODULE_ID, keys.hideNpcUntilTurn, Boolean(form?.querySelector?.(`[name="${keys.hideNpcUntilTurn}"]`)?.checked));
-      await game.settings.set(MODULE_ID, keys.hideUnseenUntilTurn, Boolean(form?.querySelector?.(`[name="${keys.hideUnseenUntilTurn}"]`)?.checked));
-      await game.settings.set(MODULE_ID, keys.skipDefeated, Boolean(form?.querySelector?.(`[name="${keys.skipDefeated}"]`)?.checked));
-      await game.settings.set(MODULE_ID, keys.savedRounds, savedRounds);
-      await game.settings.set(MODULE_ID, keys.imageSource, source === "token" ? "token" : "portrait");
-      await game.settings.set(MODULE_ID, keys.portraitSize, size);
-      await game.settings.set(MODULE_ID, keys.currentScale, currentScale);
-      await game.settings.set(MODULE_ID, keys.currentBackdropColor, color);
-      await game.settings.set(MODULE_ID, keys.participantHighlightColor, participantHighlightColor);
-      await game.settings.set(MODULE_ID, keys.turnTimerEnabled, Boolean(form?.querySelector?.(`[name="${keys.turnTimerEnabled}"]`)?.checked));
-      await game.settings.set(MODULE_ID, keys.turnTimerSeconds, turnTimerSeconds);
-      await game.settings.set(MODULE_ID, keys.turnTimerSize, turnTimerSize);
-      await game.settings.set(MODULE_ID, keys.turnTimerColor, turnTimerColor);
-      await game.settings.set(MODULE_ID, keys.turnTimerFontColor, turnTimerFontColor);
-      await game.settings.set(MODULE_ID, keys.turnTimerFontSize, turnTimerFontSize);
-      await game.settings.set(MODULE_ID, keys.turnStartText, turnStartText);
-      await game.settings.set(MODULE_ID, keys.turnNotificationAlignment, ["left", "center", "right"].includes(turnNotificationAlignment) ? turnNotificationAlignment : "center");
-      await game.settings.set(MODULE_ID, keys.turnNotificationPermissionLevel, ["NONE", "LIMITED", "OBSERVER", "OWNER"].includes(turnNotificationPermissionLevel) ? turnNotificationPermissionLevel : combatCarousel.defaults.turnNotificationPermissionLevel);
-      await game.settings.set(MODULE_ID, keys.nextTurnText, nextTurnText);
-      combatCarousel.render({ resetScroll: true });
+      if (!game.user?.isGM) return;
+      let changed = false;
+      const save = async (key, read) => {
+        changed = await saveWorldSettingField(form, keys[key], read) || changed;
+      };
+      for (const key of ["enabled", "hideUiInZone", "showIndicatorValues", "cameraFollowGM", "cameraFollowPlayers",
+        "cameraAvoidHiddenPlayers", "hideNpcUntilTurn", "hideUnseenUntilTurn", "skipDefeated", "turnTimerEnabled"]) {
+        await save(key, input => Boolean(input.checked));
+      }
+      for (const [key, min, max, integer] of [
+        ["savedRounds", 1, 10, true], ["portraitSize", 50, 200, false], ["currentScale", 1, 2, false],
+        ["turnTimerSeconds", 0, 3600, true], ["turnTimerSize", 24, 120, false], ["turnTimerFontSize", 8, 48, false]
+      ]) await save(key, input => readWorldSettingNumber(input, min, max, integer));
+      for (const [key, choices] of [
+        ["imageSource", ["portrait", "token"]],
+        ["initiativePermissionLevel", ["NONE", "LIMITED", "OBSERVER", "OWNER"]],
+        ["turnNotificationPermissionLevel", ["NONE", "LIMITED", "OBSERVER", "OWNER"]],
+        ["turnNotificationAlignment", ["left", "center", "right"]]
+      ]) await save(key, input => choices.includes(input.value) ? input.value : undefined);
+      for (const key of ["currentBackdropColor", "participantHighlightColor", "turnTimerColor", "turnTimerFontColor"]) {
+        await save(key, input => {
+          const value = String(input.value ?? "").trim();
+          return /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(value) ? value : undefined;
+        });
+      }
+      for (const [key, label] of [["turnStartText", "TurnStartDefault"], ["nextTurnText", "NextTurnDefault"]]) {
+        await save(key, (input, current) => {
+          const value = String(input.value ?? "");
+          return !current && value === localize(`DIOHUD.CombatCarousel.${label}`) ? current : value;
+        });
+      }
+      if (!game.user?.isGM) return;
+      if (changed) combatCarousel.render({ resetScroll: true });
       ui.notifications?.info(localize("DIOHUD.Settings.CombatCarouselMenu.Saved"));
     }
 
@@ -10036,13 +10047,14 @@ function getTargetingSettingsConfigClass() {
     };
 
     static async handleSubmit(_event, form, _formData) {
-      const image = String(form?.querySelector?.(`[name="${TARGETING_SETTINGS.indicatorImage}"]`)?.value ?? "").trim()
-        || TARGETING_DEFAULTS.indicatorImage;
-      const color = String(form?.querySelector?.(`[name="${TARGETING_SETTINGS.indicatorColor}"]`)?.value ?? "").trim()
-        || TARGETING_DEFAULTS.indicatorColor;
-      await game.settings.set(MODULE_ID, TARGETING_SETTINGS.indicatorImage, image);
-      await game.settings.set(MODULE_ID, TARGETING_SETTINGS.indicatorColor, color);
-      targetingSubsystem.refreshTargetIndicators({ reloadTexture: true });
+      if (!game.user?.isGM) return;
+      let changed = false;
+      for (const [key, fallback] of [
+        [TARGETING_SETTINGS.indicatorImage, TARGETING_DEFAULTS.indicatorImage],
+        [TARGETING_SETTINGS.indicatorColor, TARGETING_DEFAULTS.indicatorColor]
+      ]) changed = await saveWorldSettingField(form, key, input => String(input.value ?? "").trim() || fallback) || changed;
+      if (!game.user?.isGM) return;
+      if (changed) targetingSubsystem.refreshTargetIndicators({ reloadTexture: true });
       ui.notifications?.info(localize("DIOHUD.Settings.TargetingMenu.Saved"));
     }
 
@@ -10077,12 +10089,15 @@ function getLifecycleSettingsConfigClass() {
     };
 
     static async handleSubmit(_event, form, _formData) {
-      await game.settings.set(MODULE_ID, CALENDAR_REALTIME_SYNC_SETTING, Boolean(form?.querySelector?.(`[name="${CALENDAR_REALTIME_SYNC_SETTING}"]`)?.checked));
-      await game.settings.set(MODULE_ID, EFFECT_TIMER_MAX_UNIT_SETTING, normalizedEffectTimerMaxUnit(form?.querySelector?.(`[name="${EFFECT_TIMER_MAX_UNIT_SETTING}"]`)?.value));
-      await game.settings.set(MODULE_ID, TIMED_EFFECT_SHIFT_RMB_SETTING, normalizedTimedEffectShiftRightClickMode(form?.querySelector?.(`[name="${TIMED_EFFECT_SHIFT_RMB_SETTING}"]`)?.value));
-      await game.settings.set(MODULE_ID, INSTANT_REGION_CLEANUP_SETTING, Boolean(form?.querySelector?.(`[name="${INSTANT_REGION_CLEANUP_SETTING}"]`)?.checked));
-      await game.settings.set(MODULE_ID, TIMED_REGION_CLEANUP_SETTING, Boolean(form?.querySelector?.(`[name="${TIMED_REGION_CLEANUP_SETTING}"]`)?.checked));
-      ui.notifications?.info(localize("DIOHUD.Settings.LifecycleMenu.Saved"));
+      if (!game.user?.isGM) return;
+      for (const key of [CALENDAR_REALTIME_SYNC_SETTING, INSTANT_REGION_CLEANUP_SETTING, TIMED_REGION_CLEANUP_SETTING]) {
+        await saveWorldSettingField(form, key, input => Boolean(input.checked));
+      }
+      await saveWorldSettingField(form, EFFECT_TIMER_MAX_UNIT_SETTING,
+        input => EFFECT_TIMER_MAX_UNIT_CHOICES.includes(input.value) ? input.value : undefined);
+      await saveWorldSettingField(form, TIMED_EFFECT_SHIFT_RMB_SETTING,
+        input => TIMED_EFFECT_SHIFT_RMB_CHOICES.includes(input.value) ? input.value : undefined);
+      if (game.user?.isGM) ui.notifications?.info(localize("DIOHUD.Settings.LifecycleMenu.Saved"));
     }
 
     async _renderHTML() {

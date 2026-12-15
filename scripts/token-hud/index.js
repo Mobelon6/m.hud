@@ -2522,10 +2522,19 @@ export function createTokenHudSubsystem(deps) {
       };
 
       static async handleSubmit(_event, form, _formData) {
-        await game.settings.set(MODULE_ID, "replaceTokenHud", Boolean(form?.querySelector?.('[name="replaceTokenHud"]')?.checked));
-        await game.settings.set(MODULE_ID, "hideStandardTokenHudStatus", Boolean(form?.querySelector?.('[name="hideStandardTokenHudStatus"]')?.checked));
-        await game.settings.set(MODULE_ID, "allowPlayerStealthPerceptionEdit", Boolean(form?.querySelector?.('[name="allowPlayerStealthPerceptionEdit"]')?.checked));
-        rerenderCoreTokenHud();
+        if (!game.user?.isGM) return;
+        let changed = false;
+        for (const key of ["replaceTokenHud", "hideStandardTokenHudStatus", "allowPlayerStealthPerceptionEdit"]) {
+          if (!game.user?.isGM) return;
+          const input = form?.querySelector?.(`[name="${key}"]`);
+          if (!input || input.disabled) continue;
+          const value = Boolean(input.checked);
+          if (moduleSetting(key, false) === value) continue;
+          await game.settings.set(MODULE_ID, key, value);
+          changed = true;
+        }
+        if (!game.user?.isGM) return;
+        if (changed) rerenderCoreTokenHud();
         ui.notifications?.info(localize("DIOHUD.Settings.TokenHudMenu.Saved"));
       }
 

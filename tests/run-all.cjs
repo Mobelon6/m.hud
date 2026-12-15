@@ -51,6 +51,7 @@ const suites = [
   'compatibility-regression.cjs',
   'settings-regression.cjs',
   'main-hud-settings-submit.cjs',
+  'restricted-settings-submit.cjs',
   'combat-carousel-regression.cjs',
   'combat-carousel-scene-behavior.cjs',
   'combat-carousel-address-behavior.cjs',
