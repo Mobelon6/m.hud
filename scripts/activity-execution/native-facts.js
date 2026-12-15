@@ -12,7 +12,30 @@ const poolValue = uses => whole(uses?.value) && whole(uses?.max) && whole(uses?.
   uses.value <= uses.max && uses.spent === uses.max - uses.value ? uses.value : null;
 const slotKey = key => typeof key === "string" && /^(spell[1-9]|pact)$/.test(key);
 
-export function nativeConsumptionFacts(activity, config, { nativePath = false } = {}) {
+// Compare configured consumption selections only if the caller captured the
+// initial native configuration of this SAME invocation before the dialog.
+// A disabled selection is evidence of a change, not of an illegal action.
+export function omittedNativeConsumption(initial, final, targetCount) {
+  const valid = value => value === true || value === false ||
+    Boolean(value && typeof value === "object" && !Array.isArray(value));
+  if (!valid(initial) || !valid(final) || !whole(targetCount)) return null;
+  const enabled = (value, key) => value === true || (value !== false && value[key] === true);
+  const indexes = value => {
+    const selection = value === true ? true : value === false ? false : value.resources;
+    if (selection === true) return Array.from({ length: targetCount }, (_, i) => i);
+    if (selection == null || selection === false) return [];
+    if (!Array.isArray(selection) || selection.some(i => !whole(i) || i >= targetCount)) return null;
+    return [...new Set(selection)];
+  };
+  const before = indexes(initial), after = indexes(final);
+  if (!before || !after) return null;
+  return [
+    ...["action", "spellSlot"].filter(key => enabled(initial, key) && !enabled(final, key)),
+    ...before.filter(i => !after.includes(i)).map(i => "resource:" + i)
+  ];
+}
+
+export function nativeConsumptionFacts(activity, config, { nativePath = false, activationTypes, initialConsume } = {}) {
   const facts = [], unresolved = [];
   const result = () => ({ facts, unresolved });
   if (nativePath !== true) { unresolved.push("path"); return result(); }
@@ -27,7 +50,32 @@ export function nativeConsumptionFacts(activity, config, { nativePath = false } 
     unresolved.push("context"); return result();
   }
   if (config?.cause) { unresolved.push("linked"); return result(); }
+  // Preparation is independent of spending. Use the native derived capability
+  // and numeric states, not legacy preparation getters or a canUse guess.
+  if (item.type === "spell") {
+    const spell = item.system, current = liveItem.system;
+    if (spell?.level !== 0 || current?.level !== 0) {
+      let state = "unknown";
+      if (whole(spell?.level) && spell.level >= 1 && spell.level <= 9 &&
+          spell.level === current?.level && spell.method === current?.method &&
+          spell.canPrepare === current?.canPrepare && spell.prepared === current?.prepared &&
+          typeof spell.canPrepare === "boolean") {
+        if (spell.canPrepare === false) state = "clear";
+        else if (spell.prepared === 0) state = "violation";
+        else if ([1, 2].includes(spell.prepared)) state = "clear";
+      }
+      facts.push({ category: "preparation", code: "unprepared", subject: item.uuid, state });
+    }
+  }
   const consume = config?.consume;
+  if (initialConsume !== undefined) {
+    const omitted = omittedNativeConsumption(initialConsume, consume, activity.consumption?.targets?.length);
+    if (omitted === null) unresolved.push("selectionContext");
+    else if (omitted.length) unresolved.push("disabledConsumption");
+  } else if (consume === false && (activity.consumption?.targets?.length ||
+      (activity.requiresSpellSlot && activity.consumption?.spellSlot))) {
+    unresolved.push("selectionContext");
+  }
   if (consume === false) return result();
   if (consume !== true && (!consume || typeof consume !== "object" || Array.isArray(consume))) {
     unresolved.push("configuration"); return result();
@@ -56,8 +104,26 @@ export function nativeConsumptionFacts(activity, config, { nativePath = false } 
       (key === "pact" || pool.level === Number(key.slice(5))) ? pool.value : null;
     add("spellSlots", slotKey(key) ? actor.uuid + ".slot." + key : activity.uuid + ".slot", 1, value);
   }
-  if (consume === true || consume.action === true) unresolved.push("actionEconomy");
   const targets = collection(activity.consumption?.targets);
+  if (consume === true || consume.action === true) {
+    const type = activity.activation?.type;
+    const property = activationTypes?.[type]?.consume?.property;
+    // These are the two counted pools defined by both supported versions.
+    // The usual action/bonus/reaction markers belong to other integrations.
+    const expected = ["legendary", "mythic"].includes(type) ? "resources.legact"
+      : type === "crew" ? "attributes.actions" : null;
+    if (!expected || property !== expected || !targets ||
+        targets.some(target => target?.type === "attribute" && target.target === property + ".value")) {
+      unresolved.push("actionEconomy");
+    } else {
+      const current = property === "resources.legact" ? actor.system?.resources?.legact
+        : actor.system?.attributes?.actions;
+      const count = activity.activation?.value ?? 1;
+      // Native rejects current.value < 1 even when activation.value is 0.
+      add("actionEconomy", actor.uuid + "." + property, whole(count) ? Math.max(1, count) : null,
+        poolValue(current));
+    }
+  }
   const selection = consume === true ? true : consume.resources;
   if (selection === true || Array.isArray(selection)) {
     if (!targets) { unresolved.push("targets"); }

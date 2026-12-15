@@ -17,7 +17,7 @@ const get=(consume,extra={},source=activity)=>read(source,{consume,...extra},{na
 const state=(row,category)=>row.facts.find(f=>f.category===category)?.state;
 const decision=row=>evaluate({facts:row.facts,gmAvailable:true}).decision;
 assert.deepEqual(read(activity,{consume:true}),{facts:[],unresolved:['path']});
-assert.deepEqual(get(false),{facts:[],unresolved:[]});
+assert.deepEqual(get(false),{facts:[],unresolved:['selectionContext']});
 assert.deepEqual(get({spellPoints:true}),{facts:[],unresolved:['spellPointsProvider']});
 assert.deepEqual(get({canUseSpellpoints:true,spellSlot:true}),{facts:[],unresolved:['spellPointsProvider']});
 assert.deepEqual(get(true,{cause:{activity:'x'}}),{facts:[],unresolved:['linked']});
@@ -68,5 +68,52 @@ actor.isOwner=false;assert.deepEqual(get({resources:true}),{facts:[],unresolved:
 item.system.activities.delete('a');assert.deepEqual(get({resources:true}),{facts:[],unresolved:['context']});item.system.activities.set('a',activity);
 assert.equal(item.system.uses.value,1);assert.equal(actor.system.spells.spell3.value,0);assert.equal(material.system.quantity,1);
 
- console.log('PASS: selected native resource facts, fixed costs, unknown boundaries, identity and independent policy integration');
+
+// Source-native preparation capability: pact also requires preparation;
+// at-will/innate/ritual methods do not if canPrepare is false.
+item.type='spell';Object.assign(item.system,{level:3,method:'spell',canPrepare:true,prepared:0});
+assert.equal(state(get(false),'preparation'),'violation');
+assert.equal(decision(get(false)),'warn');
+item.system.method='pact';assert.equal(state(get(false),'preparation'),'violation');
+for(const prepared of [1,2]){item.system.prepared=prepared;assert.equal(state(get(false),'preparation'),'clear');}
+item.system.prepared=0;item.system.method='innate';item.system.canPrepare=false;
+assert.equal(state(get(false),'preparation'),'clear');
+item.system.canPrepare=undefined;assert.equal(state(get(false),'preparation'),'unknown');
+item.system.level=0;assert.equal(state(get(false),'preparation'),undefined);
+item.system.level=3;item.system.canPrepare=true;
+const altered={...activity,item:{...item,system:{...item.system,prepared:1}}};
+assert.equal(state(get(false,{},altered),'preparation'),'unknown');
+assert.equal(state(get({spellPoints:true}),'preparation'),'violation');
+item.type='feat';
+activity.consumption.targets=[];
+const activationTypes={legendary:{consume:{property:'resources.legact'}},mythic:{consume:{property:'resources.legact'}},crew:{consume:{property:'attributes.actions'}},action:{}};
+actor.system.resources={legact:pool(1,3)};actor.system.attributes={actions:pool(0,2)};
+const actionRead=(consume={action:true})=>read(activity,{consume},{nativePath:true,activationTypes});
+activity.activation={type:'legendary',value:2};
+assert.equal(state(actionRead(),'actionEconomy'),'violation');
+assert.equal(decision(actionRead()),'none'); // default no additional control
+assert.equal(evaluate({facts:actionRead().facts,policies:{actionEconomy:'gm'},gmAvailable:true}).decision,'request');
+activity.activation.type='mythic';activity.activation.value=1;assert.equal(state(actionRead(),'actionEconomy'),'clear');
+activity.activation={type:'crew',value:0};assert.equal(state(actionRead(),'actionEconomy'),'violation');
+activity.activation={type:'action',value:1};assert.deepEqual(actionRead().unresolved,['actionEconomy']);
+activity.activation={type:'legendary',value:2};activity.consumption.targets=[target('attribute',1,{target:'resources.legact.value'})];
+assert.deepEqual(actionRead().unresolved,['actionEconomy']);
+assert.equal(actionRead({action:false}).facts.length,0);
+activity.consumption.targets=[];actor.system.resources.legact.value=8;
+assert.equal(state(actionRead(),'actionEconomy'),'unknown');
+const omitted=api.omittedNativeConsumption;
+assert.deepEqual(omitted({action:true,spellSlot:true,resources:[0,1,1]},{action:false,spellSlot:true,resources:[1]},2),['action','resource:0']);
+assert.deepEqual(omitted({resources:[1]},false,2),['resource:1']);
+assert.deepEqual(omitted(false,{resources:true},2),[]);
+assert.deepEqual(omitted(true,true,2),[]);
+assert.equal(omitted({resources:[8]},false,2),null);
+assert.equal(omitted(undefined,false,2),null);
+assert.equal(omitted({resources:[0]},{resources:['0']},2),null);
+activity.consumption.targets=[target('activityUses',1)];
+const disabled=read(activity,{consume:false},{nativePath:true,initialConsume:{resources:[0]}});
+assert.deepEqual(disabled,{facts:[],unresolved:['disabledConsumption']});
+assert.deepEqual(read(activity,{consume:false},{nativePath:true,initialConsume:false}),{facts:[],unresolved:[]});
+assert.equal(decision(disabled),'none'); // no inferred rule violation or permission
+assert.deepEqual(read(activity,{consume:{resources:[]}},{nativePath:true,initialConsume:{resources:[0]}}).unresolved,['disabledConsumption']);
+ console.log('PASS: selected native resource facts, preparation, counted actions, omitted selection and independent policy integration');
 })().catch(error=>{console.error(error);process.exitCode=1;});
