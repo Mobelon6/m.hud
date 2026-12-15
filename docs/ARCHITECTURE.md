@@ -47,3 +47,5 @@
 4D: native-binding.js связывает ограниченный план с original consume и независимым GM inspect; verifyPath/readPolicies/readActivationTypes обязательные адаптеры, без автоматической регистрации.
 
 4D: native-remaining.js — экспериментальный opt-in adapter для фиксированных делимых расходов, temporary clone DataModel.updateSource и штатный consume; отключён до live проверки source isolation и deltas. Не вводит manual document updates.
+
+4D: native-invocation.js — изолированный tracker exact working config/message/clone/workflow, snapshot initial selection; pure base-level depleted native slot option projection. Никакой регистрации, native/Midi path verification остаётся внешним контрактом.
