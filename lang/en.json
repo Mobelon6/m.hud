@@ -652,7 +652,7 @@
       },
       "CalendarRealTimeSync": {
         "Name": "Synchronize calendar clock with real time",
-        "Hint": "When enabled, outside combat and while the game is unpaused, Foundry world time advances 1:1 with real time. Pausing stops automatic advancement. During an active combat, real time is not used: the D&D5e combat clock advances world time normally (1 round = 6 seconds). When disabled, world time changes only through normal Foundry actions such as manual time advancement and combat progression."
+        "Hint": "When enabled, outside combat and while the game is unpaused, Foundry world time advances 1:1 with real time. Pausing stops automatic advancement. During an active combat, real time is not used: the D&D5e combat clock advances world time normally (1 round = 6 seconds). When disabled, world time changes only through normal Foundry actions such as manual time advancement and combat progression. Use only one automatic clock. Dio synchronization is suspended while Simple Calendar/its compatibility bridge clock is active or its status is unknown."
       },
       "DeleteInstantRegionsAfterDamage": {
         "Name": "Delete instant regions after damage roll",

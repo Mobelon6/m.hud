@@ -20,3 +20,5 @@
 5C: см. audit/ROLL-REVISION.md — Midi-QOL v14.0.17/v14.7.4 native workflow has reactions/macros/expiry before confirm; snapshot undo not suitable for selective correction. DSN animateRoll documented broadcast; actual audience and duplicate-update behavior NOT RUN. Current Retroactive git.gay source not accessible; retain existing module.
 
 10A.1: Foundry V14 native calendar clock uses Users.activeGM and GameTime.advance; global active combat checked independently of viewed encounter. See [TIME-EFFECTS](audit/TIME-EFFECTS.md). Third-party real-time clock ownership and double advance not yet verified; no provider disabled or configured automatically.
+
+10A.2: Simple Calendar/compat bridge public clockStatus read-only guard, no automatic changes to provider settings; unknown status suspends Dio clock with warning. Standalone Seasons & Stars, Simple Timekeeping and other providers lack verified integration here; use a single automatic clock. Actual installed versions and live acceptance open. See [TIME-EFFECTS](audit/TIME-EFFECTS.md).

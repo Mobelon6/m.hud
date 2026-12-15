@@ -286,7 +286,7 @@ assert.match(carousel, /function syncTurnTimerGamePause\(paused\)/);
 assert.match(carousel, /remainingMs: timerRemainingMs\(state, now\)[\s\S]*?status: "paused"[\s\S]*?pausedByGame: true/);
 assert.match(carousel, /state\.status === "paused" && state\.pausedByGame[\s\S]*?status: interactionHoldIds\(state\)\.length \? "paused" : "running"/);
 assert.match(main, /Hooks\.on\("pauseGame", paused => \{[\s\S]*?combatCarousel\?\.syncPause\?\.\(Boolean\(paused\)\)/);
-assert.match(main, /Hooks\.on\("userConnected", \(\) => combatCarousel\?\.render\(\)\)/);
+assert.match(main, /Hooks\.on\("userConnected", user => \{[\s\S]*?calendarSync\.resetAnchor\(\);[\s\S]*?combatCarousel\?\.render\(\);\s*\}\)/);
 assert.match(carousel, /function expireTurnTimer\(combat, settings, state\)[\s\S]*?await stepCombatTurn\(combat, 1, latest\)/, 'timer expiry must advance through the same public turn-navigation path using fresh settings');
 assert.match(carousel, /dio-combat-carousel-turn-timer/);
 assert.match(css, /\.dio-combat-carousel-turn-timer::before[\s\S]*?border: calc\(var\(--dio-carousel-timer-outer\) \* 2\)/, 'inner timer ring must be twice the outer ring thickness');

@@ -13,9 +13,7 @@ let settingEnabled = false;
 let interval = null;
 const game = {
   user: { id: 'gm-a', active: true, isGM: true },
-  users: Object.assign([{ id: 'gm-a', active: true, isGM: true }], {
-    get activeGM() { return this[0]; }
-  }),
+  users: [{ id: 'gm-a', active: true, isGM: true }],
   paused: false,
   combat: null,
   time: {
@@ -23,6 +21,7 @@ const game = {
     async advance(seconds, options) { advances.push({ seconds, options }); }
   }
 };
+Object.defineProperty(game.users, 'activeGM', { get() { return this[0]; } });
 const context = vm.createContext({
   game, console,
   setInterval(callback, delay) {
@@ -38,7 +37,7 @@ const clock = context.createClock({
   setting: 'syncCalendarWithRealTime',
   option: 'dioCombatHudCalendarRealTimeSync',
   moduleSetting: () => settingEnabled,
-  collectionContents: collection => collection
+  collectionContents: collection => collection ?? []
 });
 const step = async time => {
   game.time.serverTime = time;

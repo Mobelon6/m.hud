@@ -101,6 +101,7 @@ const suites = [
   'time-regions-regression.cjs',
   'calendar-sync-behavior.cjs',
   'calendar-authority-behavior.cjs',
+  'calendar-provider-behavior.cjs',
   'movement-regression.cjs',
   'movement-ruler-participants-regression.cjs',
   'movement-ruler-context-behavior.cjs',

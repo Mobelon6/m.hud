@@ -6,6 +6,7 @@ export function createCalendarSync({ moduleId, setting, option, moduleSetting, c
   let remainder = 0;
   let busy = false;
   let running = false;
+  let externalBlock = null;
 
   function enabled() {
     return Boolean(moduleSetting(setting, false));
@@ -18,8 +19,31 @@ export function createCalendarSync({ moduleId, setting, option, moduleSetting, c
     return game.users?.activeGM?.id === current.id;
   }
 
+  // Only query documented, synchronous provider status. Never start, stop
+  // or configure another module's clock. A display-only calendar is fine.
+  function externalClockBlock() {
+    const sc = game.modules?.get?.("foundryvtt-simple-calendar")?.active;
+    const bridge = game.modules?.get?.("foundryvtt-simple-calendar-compat")?.active;
+    if (!sc && !bridge) return null;
+    // The bridge documents a minimal {started:boolean} result; the original
+    // Simple Calendar additionally exposes stopped and paused.
+    try {
+      const status = globalThis.SimpleCalendar?.api?.clockStatus?.();
+      if (status?.started === true || status?.paused === true) return "external-active";
+      if (status?.started === false && status?.paused !== true
+        && (status.stopped === true || (bridge && !sc && status.stopped === undefined))) return null;
+    } catch (_error) {}
+    return "external-unknown";
+  }
+
   function canRun() {
     if (!enabled() || !authority() || game?.paused) return false;
+    const block = externalClockBlock();
+    if (block !== externalBlock) {
+      externalBlock = block;
+      if (block) console.warn(`${moduleId} | Calendar real-time synchronization suspended: ${block}. Use only one automatic world-time clock.`);
+    }
+    if (block) return false;
     // World time is global; the tracker can be viewing another encounter.
     return !collectionContents(game?.combats).some(combat => combat?.active && combat.started)
       && !(game?.combat?.active !== false && game?.combat?.started);
@@ -73,6 +97,7 @@ export function createCalendarSync({ moduleId, setting, option, moduleSetting, c
     lastMs = 0;
     remainder = 0;
     running = false;
+    externalBlock = null;
     // An in-flight native advance cannot be cancelled by stopping this clock.
     // Keep its lock until settlement, including across disable/enable.
   }
