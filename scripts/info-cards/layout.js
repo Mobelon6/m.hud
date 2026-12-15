@@ -363,6 +363,75 @@ function componentPlan(nodes, viewport, obstacles, routes, rotation) {
   return { result, score };
 }
 
+// Bounded, aligned slots around a dense component. Use only if ordinary
+// component lanes cannot fit; never cover tokens or reduce the card count.
+// The four strips are disjoint, including their corners.
+function denseGridPlan(nodes, viewport, obstacles, routes) {
+  const items = nodes.map(n => n.item).filter(Boolean);
+  if (items.length < 16 || items.length > 32 || routes?.rects?.length || routes?.segments?.length) return null;
+  const w = Math.max(...items.map(i => i.width)), h = Math.max(...items.map(i => i.height));
+  if (!(w > 0 && h > 0)) return null;
+  const bounds = unionBounds(nodes), origin = center(bounds), slots = [];
+  const v = { left: viewport.left + GAP, top: viewport.top + GAP, right: viewport.right - GAP, bottom: viewport.bottom - GAP };
+  if (bounds.left < v.left || bounds.right > v.right || bounds.top < v.top || bounds.bottom > v.bottom) return null;
+  const add = (l, t, r, b) => {
+    const nx = Math.floor((r - l + GAP) / (w + GAP)), ny = Math.floor((b - t + GAP) / (h + GAP));
+    if (nx < 1 || ny < 1) return;
+    if (nx * ny > 160 || slots.length + nx * ny > 160) return;
+    const sx = (l + r - (nx * w + (nx - 1) * GAP)) / 2;
+    const sy = (t + b - (ny * h + (ny - 1) * GAP)) / 2;
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+      const rect = { left: sx + i * (w + GAP), top: sy + j * (h + GAP) };
+      rect.right = rect.left + w; rect.bottom = rect.top + h;
+      if (!obstacles.some(o => overlap(rect, o.rect, 2))) slots.push(rect);
+    }
+  };
+  add(v.left, v.top, v.right, bounds.top - GAP);
+  add(v.left, bounds.bottom + GAP, v.right, v.bottom);
+  add(v.left, bounds.top - GAP, bounds.left - GAP, bounds.bottom + GAP);
+  add(bounds.right + GAP, bounds.top - GAP, v.right, bounds.bottom + GAP);
+  if (slots.length < items.length) return null;
+  if (slots.some(r => r.left < v.left || r.top < v.top || r.right > v.right || r.bottom > v.bottom)) return null;
+  const order = [...items].sort((a, b) => distance(b.center, origin) - distance(a.center, origin) || a.id.localeCompare(b.id));
+  const make = (item, slot) => ({ ...candidate(item, (slot.left + slot.right - item.width) / 2,
+    (slot.top + slot.bottom - item.height) / 2, viewport), item: { ...item, central: true }, offscreen: false });
+  const pair = (p, b) => [
+    Number(segmentHits(p.item.center, p.anchor, b.rect, 1)) + Number(segmentHits(b.item.center, b.anchor, p.rect, 1)),
+    Number(segmentCrosses(p.item.center, p.anchor, b.item.center, b.anchor))
+  ];
+  const score = (p, placed) => {
+    let hits = 0, crossings = 0;
+    for (const b of placed) { const q = pair(p, b); hits += q[0]; crossings += q[1]; }
+    return [hits, crossings, distance(p.item.center, p.anchor)];
+  };
+  const placed = [], used = new Set();
+  for (const item of order) {
+    let best = null;
+    for (let i = 0; i < slots.length; i++) {
+      if (used.has(i)) continue;
+      const p = make(item, slots[i]), cost = score(p, placed);
+      if (better(cost, best?.cost)) best = { p, cost, i };
+    }
+    used.add(best.i); placed.push({ ...best.p, slot: best.i });
+  }
+  // One bounded swap pass; only accept a lexicographic improvement of the
+  // changed pairs. No global iterative relaxation.
+  const combined = (a, b, others) => {
+    const x = score(a, others), y = score(b, [...others, a]);
+    return x.map((n, i) => n + y[i]);
+  };
+  for (let i = 0; i < placed.length; i++) for (let j = i + 1; j < placed.length; j++) {
+    const a = placed[i], b = placed[j], others = placed.filter((_, k) => k !== i && k !== j);
+    const aa = { ...make(a.item, slots[b.slot]), slot: b.slot }, bb = { ...make(b.item, slots[a.slot]), slot: a.slot };
+    if (better(combined(aa, bb, others), combined(a, b, others))) { placed[i] = aa; placed[j] = bb; }
+  }
+  const metrics = compositionScore(placed, obstacles);
+  // Quality gate: fully separated, at most one problematic line/card hit
+  // or crossing per four cards. Bounded heuristic, not a global optimum.
+  if (metrics[0] || metrics[1] || metrics[2] > items.length / 4 || metrics[3] > items.length / 4) return null;
+  return placed.map(({ slot, ...p }) => p);
+}
+
 function components(nodes) {
   const remaining = new Set(nodes), groups = [];
   while (remaining.size) {
@@ -399,7 +468,8 @@ export function layoutInfoCards(entries, { viewport, multiple = false, obstacles
         const plan = componentPlan(nodes, viewport, obstacles, routes, rotation);
         if (plan && (!best || plan.score < best.score)) best = plan;
       }
-      return best?.result ?? layoutReadableFallback(members, { viewport, multiple: true, obstacles, routes });
+      return best?.result ?? denseGridPlan(nodes, viewport, obstacles, routes)
+        ?? layoutReadableFallback(members, { viewport, multiple: true, obstacles, routes });
     });
     const parent = groups.map((_, i) => i);
     const root = i => { while (parent[i] !== i) i = parent[i]; return i; };

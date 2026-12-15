@@ -70,7 +70,30 @@ function runPan(source, assert) {
   ok(current);ok(!JSON.stringify(api.snapshotInfoCardLayout(current,opts)).includes('private'));
   return {checks,initial,stable:prev,base,viewport};
 }
+function runDense(source, assert) {
+  const {layoutInfoCards,compositionScore,denseGridPlan}=new Function(source.replace(/^export /gm,"")+'\nreturn {layoutInfoCards,compositionScore,denseGridPlan};')();
+  const viewport={left:0,top:0,right:900,bottom:550};
+  const items=Array.from({length:24},(_,i)=>{const x=300+i%6*55,y=185+Math.floor(i/6)*55;return{id:String(i),center:{x,y},width:136,height:55,tokenRect:{left:x-22.5,right:x+22.5,top:y-22.5,bottom:y+22.5}};});
+  const obstacles=items.map(e=>({id:e.id,rect:e.tokenRect})),nodes=items.map(e=>({id:e.id,rect:e.tokenRect,item:e}));
+  const options={viewport,multiple:true,obstacles};
+  let checks=0;const eq=(a,b)=>{assert.equal(a,b);checks++;};
+  const result=layoutInfoCards(items,options),score=compositionScore(result,obstacles);
+  eq(result.length,24);eq(JSON.stringify(score),JSON.stringify([0,0,6,2]));
+  eq(new Set(result.map(p=>p.item.id)).size,24);
+  for(const p of result)eq(p.rect.left>=0&&p.rect.right<=900&&p.rect.top>=0&&p.rect.bottom<=550,true);
+  eq(denseGridPlan(nodes,viewport,obstacles,{segments:[{}]}),null);
+  eq(denseGridPlan(nodes,viewport,obstacles,{rects:[{}]}),null);
+  eq(denseGridPlan(nodes.slice(0,12),viewport,obstacles,{}),null);
+  eq(denseGridPlan(nodes,{...viewport,right:600,bottom:400},obstacles,{}),null);
+  const blocking={id:'extra',rect:{left:0,top:0,right:900,bottom:150}};
+  eq(denseGridPlan(nodes,viewport,[...obstacles,blocking],{}),null);
+  const reversed=layoutInfoCards([...items].reverse(),{...options,obstacles:[...obstacles].reverse()});
+  eq(JSON.stringify(reversed.map(p=>[p.item.id,p.rect])),JSON.stringify(result.map(p=>[p.item.id,p.rect])));
+  return checks;
+}
 const source=fs.readFileSync(path.join(__dirname,'../scripts/info-cards/layout.js'),'utf8');
 const result=run(source,assert), pan=runPan(source,assert);
 console.log('PASS Info Card composition: '+result.checks+' assertions; '+JSON.stringify(result.rows));
 console.log('PASS Info Card pan stability: '+pan.checks+' assertions');
+
+console.log('PASS Info Card dense grid: '+runDense(source,assert)+' assertions');
