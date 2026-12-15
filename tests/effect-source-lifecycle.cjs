@@ -245,6 +245,18 @@ function source(a, id) {
   assert.equal(await first,true);assert.equal(await second,false);
   assert.equal([...queueActor.effects.values()][0].duration.value,20);
   assert.equal(ctx.temporaryItemEffectTasks.size,0);
+  // A denied or superseded source-enable must not delete its runtime copy.
+  const guardedActor=actor('guarded-copy'), guarded=source(guardedActor,'item');
+  assert.equal(await ctx.writeNativeEffectDuration(guarded,20,'seconds'),true);
+  const guardedCopy=[...guardedActor.effects.values()][0];
+  assert.equal(await ctx.removeTemporaryItemCopy(guarded,()=>false),false);
+  assert.equal(guardedActor.effects.size,1);
+  guardedCopy.canUserModify=()=>false;
+  assert.equal(await ctx.removeTemporaryItemCopy(guarded,()=>true),false);
+  assert.equal(guardedActor.effects.size,1);
+  guardedCopy.canUserModify=()=>true;
+  assert.equal(await ctx.removeTemporaryItemCopy(guarded,()=>true),true);
+  assert.equal(guardedActor.effects.size,0);
   const staleActor=actor('stale'), stale=source(staleActor,'item');
   source(staleActor,'item');
   assert.equal(await ctx.writeNativeEffectDuration(stale,20,'seconds'),false);

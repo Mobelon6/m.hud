@@ -5480,17 +5480,20 @@ function protectExpiredItemEffectFromDeletion(effect, operation = {}) {
   return false;
 }
 
-async function removeTemporaryItemCopy(source) {
+async function removeTemporaryItemCopy(source, validate = null) {
   const uuid = source?.flags?.[MODULE_ID]?.temporaryHudCopy;
-  if (!uuid) return;
+  if (!uuid) return true;
+  const actor = effectActor(source);
   const copy = await globalThis.fromUuid?.(uuid);
-  if (effectIsCurrentDocument(source) && effectIsCurrentDocument(copy)
-    && source.flags?.[MODULE_ID]?.temporaryHudCopy === uuid
-    && copy.parent === effectActor(source)
-    && copy.flags?.[MODULE_ID]?.temporaryItemSource?.uuid === source.uuid
-    && copy.canUserModify?.(game.user, "delete") !== false) {
-    await copy.delete({ dioCombatHudTemporarySourceEnabled: true });
-  }
+  if (!effectIsCurrentDocument(source) || effectActor(source) !== actor ||
+      source.flags?.[MODULE_ID]?.temporaryHudCopy !== uuid ||
+      (validate ? !validate() : (!lifecycleAuthority(actor) || source.disabled))) return false;
+  if (!copy) return true;
+  if (!effectIsCurrentDocument(copy) || copy.parent !== actor ||
+      copy.flags?.[MODULE_ID]?.temporaryItemSource?.uuid !== source.uuid ||
+      copy.canUserModify?.(game.user, "delete") === false) return false;
+  await copy.delete({ dioCombatHudTemporarySourceEnabled: true });
+  return !effectIsCurrentDocument(copy);
 }
 
 async function finishTemporaryItemEffect(effect) {
@@ -5745,8 +5748,7 @@ async function togglePassiveEffectFromHud(effect) {
     };
     // Re-enabling a passive definition does not start a temporary timer.
     if (!disabled) {
-      await removeTemporaryItemCopy(effect);
-      if (!valid()) return false;
+      if (!await removeTemporaryItemCopy(effect, valid) || !valid()) return false;
       update["duration.expired"] = false;
       update.start = null;
     }

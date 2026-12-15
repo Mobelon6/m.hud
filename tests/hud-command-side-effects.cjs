@@ -24,7 +24,7 @@ async function run(main, hud, assert) {
     effectActor:()=>actor,effectIsCurrentDocument:effect=>effect===live,
     canHudEffectAction:(a,e,kind)=>a===actor&&e.isOwner&&allowed&&(kind==='apply'||kind==='remove'),
     effectHasAdjustableDuration:()=>false,effectMustBeDeletedWhenEnded:()=>false,
-    removeTemporaryItemCopy:async()=>beforeCopy?.(),
+    removeTemporaryItemCopy:async()=>{beforeCopy?.();return true;},
     refreshNativeEffectDuration:()=>{},scheduleRender:()=>{},
     customDnd5eSelectedStatusPropagationEnabled:()=>propagation,
     MODULE_ID:'m',CUSTOM_DND5E_ID:'custom',PASSIVE_HUD_DISABLED_FLAG:'passive',console:{warn(){}}

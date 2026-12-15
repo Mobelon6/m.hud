@@ -4,10 +4,13 @@ import argparse
 import hashlib
 import io
 import json
+import posixpath
+import re
 from pathlib import Path, PurePosixPath
 import subprocess
 import sys
 import zipfile
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 ZIP_SHA = 'fdf0d666a68ade4ae40201aee3691b4f51d3c9fe5eb16b51a27f22c7022e62d1'
@@ -159,15 +162,93 @@ process.stdout.write(tools.zip(tools.combinedReportFiles(s,collected), x => new 
     print('PASS: local and combined diagnostic ZIP independently decoded, five JSON files, UTF-8 and CRC', flush=True)
 
 
+def runtime_entries(root, manifest):
+    # Explicit file types, not a recursive copy of arbitrary local reports,
+    # caches, or editor files placed in a runtime directory.
+    suffixes = {'assets': {'.svg'}, 'scripts': {'.js'}, 'styles': {'.css'}, 'lang': {'.json'}}
+    locales = {item['path'] for item in manifest.get('languages', [])}
+    entries = {}
+    for name in BASELINE_FILES:
+        path = safe_path(root, name)
+        require(path.is_file() and not path.is_symlink(), f'Missing/nonregular runtime file: {name}')
+        entries[name] = path.read_bytes()
+    for folder in RUNTIME_DIRS:
+        directory = safe_path(root, folder)
+        require(directory.is_dir() and not directory.is_symlink(), f'Missing/nonregular runtime directory: {folder}')
+        for path in sorted(directory.rglob('*')):
+            require(not path.is_symlink(), f'Symlink in runtime: {path}')
+            if path.is_dir():
+                continue
+            name = path.relative_to(root).as_posix()
+            require(path.is_file() and path.suffix in suffixes[folder] and
+                    not any(part.startswith('.') for part in PurePosixPath(name).parts) and
+                    (folder != 'lang' or name in locales),
+                    f'Unexpected runtime file (review allowlist): {name}')
+            entries[name] = path.read_bytes()
+    require(len({name.casefold() for name in entries}) == len(entries), 'Case-colliding runtime paths')
+    for name in manifest.get('esmodules', []) + manifest.get('scripts', []) + manifest.get('styles', []) + list(locales):
+        require(name in entries, f'Manifest entry not packaged: {name}')
+    return entries
+
+
+def localization_keys(data, prefix=''):
+    keys = {}
+    require(isinstance(data, dict), f'Invalid localization object: {prefix}')
+    for key, value in data.items():
+        name = f'{prefix}.{key}' if prefix else key
+        if isinstance(value, dict):
+            children = localization_keys(value, name)
+            require(not (keys.keys() & children.keys()), f'Duplicate localization path: {name}')
+            keys.update(children)
+        else:
+            require(isinstance(value, str) and value.strip(), f'Invalid localization value: {name}')
+            require(name not in keys, f'Duplicate localization path: {name}')
+            keys[name] = value
+    return keys
+
+
+def check_runtime_references(entries, manifest):
+    # Check literal module-owned asset references and relative CSS URLs.
+    # User-selected paths and dynamic Foundry/provider resources are not
+    # package dependencies; runtime integration tests remain necessary.
+    prefix = 'modules/' + manifest['id'] + '/'
+    asset_pattern = re.compile(re.escape(prefix) + r'(assets/[A-Za-z0-9_./-]+\.[A-Za-z0-9]+)')
+    css_pattern = re.compile(r"""url\(\s*['"]?(\.\.?/[^'")\s]+)""", re.I)
+    refs = set()
+    for name, data in entries.items():
+        if name.endswith('.svg'):
+            try:
+                require(ET.fromstring(data).tag == '{http://www.w3.org/2000/svg}svg', f'Invalid SVG root: {name}')
+            except ET.ParseError as error:
+                raise ValueError(f'Invalid SVG: {name}: {error}') from error
+        if not name.endswith(('.js', '.css')):
+            continue
+        source = data.decode('utf-8')
+        for target in asset_pattern.findall(source):
+            refs.add((name, target))
+        if name.endswith('.css'):
+            for target in css_pattern.findall(source):
+                resolved = posixpath.normpath(posixpath.join(posixpath.dirname(name), target.split('?')[0].split('#')[0]))
+                refs.add((name, resolved))
+    for origin, target in sorted(refs):
+        require(target in entries, f'Missing runtime resource: {origin} -> {target}')
+    languages = {item['lang']: item['path'] for item in manifest.get('languages', [])}
+    require('en' in languages and 'ru' in languages, 'Required languages missing')
+    keys = {lang: localization_keys(json.loads(entries[name].decode('utf-8'))) for lang, name in languages.items()}
+    for lang, values in keys.items():
+        require(values.keys() == keys['en'].keys(),
+                f'Localization key mismatch ({lang}): missing {sorted(keys["en"].keys() - values.keys())}, extra {sorted(values.keys() - keys["en"].keys())}')
+    print(f'PASS: runtime inventory ({len(entries)} files), literal asset references ({len(refs)}), SVG and localization ({len(keys["en"])} keys)', flush=True)
+
+
 def check(root):
     manifest = json.loads((root / 'module.json').read_text(encoding='utf-8'))
     require(manifest.get('id') == 'dio-combat-hud', 'Unexpected module ID')
     require(manifest.get('socket') is True, 'Module socket must remain enabled')
     require(bool(manifest.get('version')), 'Missing module version')
-    for name in manifest.get('esmodules', []) + manifest.get('scripts', []) + manifest.get('styles', []) + [x['path'] for x in manifest.get('languages', [])]:
-        require(safe_path(root, name).is_file(), f'Manifest path missing: {name}')
-    for path in sorted((root / 'lang').glob('*.json')):
-        json.loads(path.read_text(encoding='utf-8'))
+    entries = runtime_entries(root, manifest)
+    check_runtime_references(entries, manifest)
+    subprocess.run([sys.executable, 'tests/package-integrity.py'], cwd=root, check=True)
     scripts = sorted((root / 'scripts').rglob('*.js'))
     require(bool(scripts), 'No JS source files')
     tests = sorted((root / 'tests').glob('*.cjs'))
@@ -188,14 +269,8 @@ def package(root, output):
     # (templates, packs, etc.) are introduced; do not ship diagnostics or dev files.
     check(root)
     manifest = json.loads((root / 'module.json').read_text(encoding='utf-8'))
-    entries = {name: (root / name).read_bytes() for name in BASELINE_FILES}
-    for folder in RUNTIME_DIRS:
-        for path in sorted((root / folder).rglob('*')):
-            require(not path.is_symlink(), f'Symlink in runtime: {path}')
-            if path.is_file():
-                entries[path.relative_to(root).as_posix()] = path.read_bytes()
-    for name in manifest.get('esmodules', []) + manifest.get('scripts', []) + manifest.get('styles', []) + [x['path'] for x in manifest.get('languages', [])]:
-        require(name in entries, f'Manifest entry not packaged: {name}')
+    entries = runtime_entries(root, manifest)
+    check_runtime_references(entries, manifest)
     output = output or (root / 'dist' / f"dio-combat-hud-{manifest['version']}.zip")
     output = output.resolve()
     require(not output.exists(), f'Output already exists: {output}')
@@ -209,7 +284,7 @@ def package(root, output):
             archive.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
     with zipfile.ZipFile(output) as archive:
         require(archive.testzip() is None, 'Packaged ZIP CRC failed')
-        require(set(archive.namelist()) == set(entries), 'Packaged paths differ')
+        require(len(archive.namelist()) == len(entries) and set(archive.namelist()) == set(entries), 'Packaged paths differ')
         require(all(archive.read(name) == data for name, data in entries.items()), 'Packaged bytes differ')
     print(f'PASS: package {output}, {len(entries)} runtime files, SHA-256 {digest(output.read_bytes())}')
 
