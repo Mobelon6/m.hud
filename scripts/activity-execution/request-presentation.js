@@ -13,7 +13,7 @@ export function activityRequestPresentation({actorName,activityName,approvals}={
 
 // A single nonmodal local panel. A dismissal is not a cancellation.
 // Only the inbox owns approval; this module has no query or mutation API.
-export function createActivityRequestPresentation({document,localize,inbox=null,onError=()=>{}}={}) {
+export function createActivityRequestPresentation({document,localize,inbox=null,showGMRow=()=>true,onError=()=>{}}={}) {
   if(!document?.body || typeof localize!=="function")throw new TypeError("Missing presentation adapters");
   const players=new Map(),gmCards=new Map(),busy=new Set();
   let root=null,disposed=false;
@@ -65,7 +65,7 @@ export function createActivityRequestPresentation({document,localize,inbox=null,
   }
   function refreshGM(){
     if(disposed || !inbox)return;
-    const rows=inbox.pendingRequests(),ids=new Set(rows.map(row=>row.id));
+    const rows=inbox.pendingRequests().filter(showGMRow),ids=new Set(rows.map(row=>row.id));
     for(const [id,entry] of gmCards)if(!ids.has(id)){entry.node.remove();gmCards.delete(id);}
     for(const row of rows){
       if(gmCards.has(row.id)||busy.has(row.id))continue;
@@ -75,7 +75,7 @@ export function createActivityRequestPresentation({document,localize,inbox=null,
       const choices=[...new Set((row.spendModes??[]).filter(mode=>spendModes.includes(mode)))];
       if(!choices.length)continue;
       const decide=async choice=>{
-        if(disposed||busy.has(row.id)||!gmCards.has(row.id))return;
+        if(disposed||busy.has(row.id)||gmCards.get(row.id)?.node!==node)return;
         busy.add(row.id);
         for(const control of actions.children)control.disabled=true;
         try{await inbox.decide(row.id,choice);}catch(e){report(e);}

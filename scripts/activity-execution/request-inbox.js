@@ -151,12 +151,17 @@ export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, 
       if (["validating","pending","rechecking"].includes(record.state) && !authorized(record)) terminal(record,"unavailable");
     }
   }
+  function cancelPending() {
+    for (const record of records.values()) {
+      if (["validating","pending","rechecking"].includes(record.state)) terminal(record,"cancelled");
+    }
+  }
   function pendingRequests() {
     if (!responsible()) return [];
     return [...records.values()].filter(r=>r.state==="pending" && authorized(r))
       .map(r=>Object.freeze({id:r.id, requesterId:r.sender.id, request:r.request, spendModes:r.review.spendModes,presentation:r.review.presentation}));
   }
-  return Object.freeze({submit,cancel,decide,reconcileAuthority,pendingRequests});
+  return Object.freeze({submit,cancel,decide,reconcileAuthority,cancelPending,pendingRequests});
 }
 
 export function createActivityRequestQueryHandler({inbox,lifecycle}) {

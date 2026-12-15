@@ -37,3 +37,5 @@
 4C: request-channel.js — изолированный адаптер публичного User.query с адресной role/authority проверкой и явной регистрацией; не подключён в main.js. Тестовая модель нескольких клиентов не заменяет проверку реального транспорта.
 
 4C: request-chat.js — изолированное приватное представление запросов GM; сохранённое сообщение не содержит grant/контекста операции, локальная привязка ChatMessage и текущий inbox определяют кнопки. Window/chat/both пока не зарегистрированы как настройки.
+
+4C: requests.js — явная композиция lifecycle, inbox, query channel, transport, presentation/chat, callback carousel hold. Форматы и fallback управляются одним владельцем, сетевой handler регистрируется явно; production inspect/continuation и main.js integration не подключены.
