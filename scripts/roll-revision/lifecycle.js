@@ -63,7 +63,7 @@ export function createRollRevisionLifecycle({candidates,revision,queueActor,read
     // Persist the roll first: a confirmed rejection cannot lose a charge.
     // The host writer owns its full source/receipt validation. A successful
     // roll write must return a receipt before any counter write is attempted.
-    const rollWrite=await write("roll",()=>writeRoll({handle,context:ctx,revision:next}));
+    const rollWrite=await write("roll",()=>writeRoll({handle,context:ctx,revision:next,spend}));
     if(rollWrite.state==="not-applied")return result("failed");
     if(rollWrite.state!=="applied"||!rollWrite.receipt)return uncertain(ctx,"roll");
     if(spend){

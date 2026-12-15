@@ -63,3 +63,5 @@
 5C: scripts/roll-revision/animation.js — isolated post-commit extra-die presentation, verified audience and no duplicate native update animation contract required; no roll creation or mutation. Late Midi reconciliation not implemented.
 
 5D: scripts/roll-revision/lifecycle.js — local orchestration uses injected existing exact Actor queue and candidate snapshot; roll-first verified receipt, one debit, conditional restore only proven not-applied, unknown blocks local actor/message revisions; no server transaction, production writers/UI remain unconnected.
+
+5D: native-writers.js uses native transient toMessage and ChatMessage.update(rolls,flavor), Custom D&D counter setFlag, local readback and opaque receipt; conditional restore only confirmed no-debit with exact current source. No server CAS or production registration.

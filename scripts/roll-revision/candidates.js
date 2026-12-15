@@ -76,7 +76,7 @@ export function createRollRevisionCandidates({currentUser,lookupMessage,listMess
     const r=inspect(lookupMessage(old.message.id),user,old.actor,old.ownOnly);
     if(!r||r.message!==old.message||r.version!==old.version||r.category!==old.category||
        r.context!==old.context||r.source!==old.source||r.model.snapshot!==old.model.snapshot)return null;
-    return Object.freeze({message:r.message,actor:r.actor,roll:r.roll,pool:r.model.pool});
+    return Object.freeze({message:r.message,actor:r.actor,roll:r.roll,pool:r.model.pool,user:r.user,providerContext:r.context});
   }
   return Object.freeze({select,latest,recheck});
 }
