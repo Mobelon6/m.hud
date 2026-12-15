@@ -89,6 +89,21 @@ export function createActivityRequestLifecycle({
     }
   }
 
+  // A local transport failure or explicit deadline cannot interrupt native
+  // execution that has already started.
+  function abort(operation, state) {
+    const record = operations.get(operation);
+    return Boolean(["unavailable","expired"].includes(state) && record &&
+      cancellable(record.state) && finish(record,state));
+  }
+
+  function terminate(id, scope, authenticatedUser) {
+    const record = pending.get(id);
+    return Boolean(record && record.state === "pending" &&
+      scope === record.handle.scope && authenticatedUser === record.gm &&
+      authorized(authenticatedUser) && finish(record,"stale"));
+  }
+
   function cancel(operation) {
     const record = operations.get(operation);
     return Boolean(record && cancellable(record.state) && finish(record, "cancelled"));
@@ -108,6 +123,6 @@ export function createActivityRequestLifecycle({
     }
   }
 
-  return Object.freeze({ open, decide, cancel, reconcileAuthority, cancelPending,
+  return Object.freeze({ open, decide, cancel, abort, terminate, reconcileAuthority, cancelPending,
     state: operation => operations.get(operation)?.state ?? null });
 }

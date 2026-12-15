@@ -60,6 +60,7 @@ const suites = [
   'native-consumption-facts.cjs',
   'activity-request-lifecycle.cjs',
   'activity-request-inbox.cjs',
+  'activity-request-transport.cjs',
   'hand-area-use-behavior.cjs',
   'versatile-hand-context.cjs',
   'attack-kind-behavior.cjs',

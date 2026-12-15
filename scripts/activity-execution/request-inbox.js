@@ -22,7 +22,7 @@ function requestData(raw) {
 }
 const rejected = () => ({status:"rejected"});
 
-export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, resolveUuid, inspect, sendDecision, onError = () => {} } = {}) {
+export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, resolveUuid, inspect, sendDecision, sendTerminal = null, onError = () => {} } = {}) {
   if ([currentUser,activeGM,lookupUser,resolveUuid,inspect,sendDecision].some(fn=>typeof fn !== "function")) throw new TypeError("Missing request authority adapters");
   const records = new Map();
   const validUser = user => Boolean(user?.id && user.active === true && lookupUser(user.id) === user);
@@ -91,7 +91,13 @@ export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, 
       const current=approve ? await review(record) : record.review;
       if (record.state !== "rechecking") return false;
       if (!authorized(record) || !current || (approve && !current.spendModes.includes(decision.spend))) {
-        terminal(record,"stale"); return false;
+        const scope=decision.scope;
+        terminal(record,"stale");
+        if (authorized(record) && typeof sendTerminal === "function") {
+          try { await sendTerminal(record.sender,{kind:"terminal",id,scope}); }
+          catch (e) { report(e); } // requester deadline is the fallback
+        }
+        return false;
       }
       record.state="sending";
       // Transport failures are ambiguous; never re-send an approval.
@@ -119,6 +125,10 @@ export function createActivityRequestQueryHandler({inbox,lifecycle}) {
     if (!sender || !data || typeof data!=="object") return rejected();
     if (keys(data,["kind","request"]) && data.kind==="submit") return inbox.submit(data.request,sender);
     if (keys(data,["kind","id"]) && data.kind==="cancel" && string(data.id,160)) return inbox.cancel(data.id,sender);
+    if (keys(data,["kind","id","scope"]) && data.kind==="terminal" &&
+        string(data.id,160) && string(data.scope,4096)) {
+      return {status:lifecycle.terminate(data.id,data.scope,sender) ? "accepted" : "rejected"};
+    }
     if (keys(data,["kind","id","decision"]) && data.kind==="decision" && string(data.id,160)) {
       const d=data.decision;
       if (!string(d?.scope,4096) ||
