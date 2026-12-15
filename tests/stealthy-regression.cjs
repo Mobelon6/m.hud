@@ -22,7 +22,7 @@ assert.match(js, /if \(!tokenHudStealthyBankingEnabled\(runtime, spec\)\)/);
 assert.match(js, /message\?\.system\?\.skill/);
 assert.match(js, /source\?\.system\?\.skill/);
 assert.match(js, /Failed to recover Stealthy .* bank from skill ChatMessage/);
-assert.match(js, /tokenHudStealthyRollPrivacy\(actor, spec\.kind\)\?\.messageId !== message\.id/);
+assert.match(js, /tokenHudStealthyRollPrivacy\(actor, spec\.kind, token\)\?\.messageId === message\.id/);
 assert.match(js, /const liveToken = tokenHudCanonicalToken\(token\)/);
 assert.match(js, /const existing = tokenHudStealthyActiveBankState\(runtime, liveToken, spec\);\s*if \(existing && Number\(existing\.value\) === expected\)/);
 assert.match(js, /const verifiedToken = tokenHudCanonicalToken\(liveToken\)/);

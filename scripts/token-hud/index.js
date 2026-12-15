@@ -355,17 +355,42 @@ export function createTokenHudSubsystem(deps) {
     };
   }
 
-  function tokenHudStealthyRollPrivacy(actor, kind) {
-    const stored = actor?.getFlag?.(MODULE_ID, TOKEN_HUD_STEALTHY_PRIVACY_FLAG) ?? {};
-    return stored?.[kind] ?? null;
+  function tokenHudStealthyPrivacyDocument(actor, kind, token = null, runtime = tokenHudStealthyRuntime()) {
+    if (!token || !runtime || !tokenHudSameActor(token.actor, actor)) return actor;
+    const spec = TOKEN_HUD_STEALTHY_FIELDS.find(entry => entry.kind === kind);
+    if (!spec) return actor;
+    // Stealthy v14.0.0 gives an existing Actor effect precedence over
+    // token flags, even when the configured destination is Token.
+    try {
+      const flag = runtime.engine?.[spec.flagMethod]?.(token);
+      if (flag?.effect) return actor;
+      if (flag && !flag.passive) return token.document;
+      const toActor = runtime.api?.[kind === "perception" ? "perceptionToActor" : "stealthToActor"];
+      if (toActor === false) return token.document;
+    } catch (_error) {}
+    return actor;
   }
 
-  function tokenHudStealthyValueMasked(actor, kind, passive = false) {
+  function tokenHudStealthyPrivacyOnDocument(doc, kind) {
+    return doc?.getFlag?.(MODULE_ID, TOKEN_HUD_STEALTHY_PRIVACY_FLAG)?.[kind] ?? null;
+  }
+
+  function tokenHudStealthyRollPrivacy(actor, kind, token = null) {
+    return tokenHudStealthyPrivacyOnDocument(tokenHudStealthyPrivacyDocument(actor, kind, token), kind);
+  }
+
+  function tokenHudStealthyValueMasked(actor, kind, passive = false, token = null) {
     if (game.user?.isGM || passive) return false;
-    const privacy = tokenHudStealthyRollPrivacy(actor, kind);
-    if (!privacy?.restricted) return false;
-    const visibleUserIds = Array.isArray(privacy.visibleUserIds) ? privacy.visibleUserIds.map(String) : [];
-    return !visibleUserIds.includes(String(game.user?.id ?? ""));
+    const doc = tokenHudStealthyPrivacyDocument(actor, kind, token);
+    const scoped = tokenHudStealthyPrivacyOnDocument(doc, kind);
+    const legacy = doc !== actor ? tokenHudStealthyPrivacyOnDocument(actor, kind) : null;
+    // Old Actor-scoped flags have no token identity. Keep their restrictions
+    // until an exact scoped marker exists; unresolved new restrictions are
+    // also conservative because their source token could not be established.
+    const markers = [scoped ?? legacy];
+    if (scoped && legacy?.unresolved) markers.push(legacy);
+    return markers.some(privacy => privacy?.restricted
+      && !(Array.isArray(privacy.visibleUserIds) && privacy.visibleUserIds.map(String).includes(String(game.user?.id ?? ""))));
   }
 
   function tokenHudMessageVisibilityMetadata(message) {
@@ -402,25 +427,31 @@ export function createTokenHudSubsystem(deps) {
     return { restricted: false, visibleUserIds: [] };
   }
 
-  async function setTokenHudStealthyRollPrivacy(actor, kind, privacy) {
-    if (!actor?.setFlag || !kind) return;
-    const current = clone(actor.getFlag?.(MODULE_ID, TOKEN_HUD_STEALTHY_PRIVACY_FLAG) ?? {});
-    current[kind] = {
+  async function setTokenHudStealthyRollPrivacy(actor, kind, privacy, token = null) {
+    const doc = tokenHudStealthyPrivacyDocument(actor, kind, token);
+    if (!doc?.update || !["perception", "stealth"].includes(kind)) return;
+    // Actor-only observations cannot identify a token-backed roll. They may
+    // restrict display, but must not overwrite exact metadata with public.
+    if (!token && !privacy?.restricted) return;
+    const current = tokenHudStealthyPrivacyOnDocument(doc, kind);
+    if (current?.restricted && !privacy?.restricted && !privacy?.messageId) return;
+    const marker = {
       restricted: Boolean(privacy?.restricted),
       visibleUserIds: Array.isArray(privacy?.visibleUserIds) ? [...new Set(privacy.visibleUserIds.map(String))] : [],
       messageId: privacy?.messageId ?? null,
+      unresolved: !token,
       updatedAt: Date.now()
     };
-    await actor.setFlag(MODULE_ID, TOKEN_HUD_STEALTHY_PRIVACY_FLAG, current);
+    await doc.update({ [`flags.${MODULE_ID}.${TOKEN_HUD_STEALTHY_PRIVACY_FLAG}.${kind}`]: marker });
   }
 
-  async function clearTokenHudStealthyRollPrivacy(actor, kind) {
-    if (!actor?.setFlag || !kind) return;
-    const current = clone(actor.getFlag?.(MODULE_ID, TOKEN_HUD_STEALTHY_PRIVACY_FLAG) ?? {});
-    if (!Object.prototype.hasOwnProperty.call(current, kind)) return;
-    delete current[kind];
-    if (Object.keys(current).length) await actor.setFlag(MODULE_ID, TOKEN_HUD_STEALTHY_PRIVACY_FLAG, current);
-    else await actor.unsetFlag?.(MODULE_ID, TOKEN_HUD_STEALTHY_PRIVACY_FLAG);
+  async function clearTokenHudStealthyRollPrivacy(actor, kind, token = null, captured = null) {
+    const doc = captured?.doc ?? tokenHudStealthyPrivacyDocument(actor, kind, token);
+    if (!doc?.update || !["perception", "stealth"].includes(kind)) return;
+    const current = tokenHudStealthyPrivacyOnDocument(doc, kind);
+    if (!current || (captured && JSON.stringify(current) !== JSON.stringify(captured.marker))) return;
+    // Delete only this kind, not the sibling marker or whole flags object.
+    await doc.update({ [`flags.${MODULE_ID}.${TOKEN_HUD_STEALTHY_PRIVACY_FLAG}.-=${kind}`]: null });
   }
 
   function tokenHudStealthyRollFromResult(rolls) {
@@ -519,7 +550,7 @@ export function createTokenHudSubsystem(deps) {
     return perception;
   }
 
-  async function bankTokenHudStealthyRoll(runtime, token, actor, spec, roll) {
+  async function bankTokenHudStealthyRoll(runtime, token, actor, spec, roll, stillCurrent = () => true) {
     if (!runtime || !token || !actor || !spec || !roll) return { banked: false, reason: "unavailable" };
     if (!tokenHudStealthyBankingEnabled(runtime, spec)) return { banked: false, reason: "disabled" };
 
@@ -546,7 +577,7 @@ export function createTokenHudSubsystem(deps) {
       : Number(roll.total);
     if (bankValue === null || bankValue === undefined) return { banked: false, reason: "invalid-bank-value" };
 
-    if (tokenHudCanonicalToken(liveToken) !== liveToken || !tokenHudSameActor(liveToken.actor, actor)) {
+    if (!stillCurrent() || tokenHudCanonicalToken(liveToken) !== liveToken || !tokenHudSameActor(liveToken.actor, actor)) {
       return { banked: false, reason: "stale-token" };
     }
     await bank.call(runtime.api, liveToken, bankValue);
@@ -582,7 +613,6 @@ export function createTokenHudSubsystem(deps) {
     if (!game.user?.isGM && !actor.isOwner) return false;
 
     if (!tokenHudStealthyBankingEnabled(runtime, spec)) {
-      await clearTokenHudStealthyRollPrivacy(actor, spec.kind);
       syncRenderedCoreTokenHudStealthyState();
       return false;
     }
@@ -598,7 +628,7 @@ export function createTokenHudSubsystem(deps) {
       // A failed/obsolete operation cannot justify exposing an existing bank.
       if (result.banked && tokenHudCanonicalToken(token) === token && tokenHudSameActor(token.actor, actor)
         && (game.user?.isGM || actor.isOwner)) {
-        await setTokenHudStealthyRollPrivacy(actor, spec.kind, tokenHudStealthyPrivacyForRoll(spec, roll));
+        await setTokenHudStealthyRollPrivacy(actor, spec.kind, tokenHudStealthyPrivacyForRoll(spec, roll), token);
       }
     } catch (error) {
       console.warn(`${MODULE_ID} | Failed to synchronize Stealthy ${spec.kind} roll visibility`, error);
@@ -614,15 +644,13 @@ export function createTokenHudSubsystem(deps) {
     const actor = context?.subject;
     const runtime = tokenHudStealthyRuntime();
     if (!spec || !actor || !runtime) return;
-    if (!tokenHudStealthyBankingEnabled(runtime, spec)) {
-      try { await clearTokenHudStealthyRollPrivacy(actor, spec.kind); }
-      catch (_error) {}
-      return;
-    }
+    if (!tokenHudStealthyBankingEnabled(runtime, spec)) return;
+    if (!game.user?.isGM && !actor.isOwner) return;
     const roll = tokenHudStealthyRollFromResult(rolls);
     if (!roll) return;
     const privacy = tokenHudStealthyPrivacyForRoll(spec, roll);
-    try { await setTokenHudStealthyRollPrivacy(actor, spec.kind, privacy); }
+    const token = tokenHudTokenFromMessage(roll.parent, actor);
+    try { await setTokenHudStealthyRollPrivacy(actor, spec.kind, privacy, token); }
     catch (error) { console.warn(`${MODULE_ID} | Failed to persist ${spec.kind} roll visibility`, error); }
     setTimeout(() => {
       try { syncRenderedCoreTokenHudStealthyState(); }
@@ -683,8 +711,6 @@ export function createTokenHudSubsystem(deps) {
     if (!spec || !actor || !runtime || !token || !roll) return;
 
     if (!tokenHudStealthyBankingEnabled(runtime, spec)) {
-      try { await clearTokenHudStealthyRollPrivacy(actor, spec.kind); }
-      catch (_error) {}
       syncRenderedCoreTokenHudStealthyState();
       return;
     }
@@ -693,7 +719,7 @@ export function createTokenHudSubsystem(deps) {
       ? tokenHudGmVisibilityMetadata()
       : tokenHudMessageVisibilityMetadata(message);
     privacy.messageId = message.id ?? null;
-    try { await setTokenHudStealthyRollPrivacy(actor, spec.kind, privacy); }
+    try { await setTokenHudStealthyRollPrivacy(actor, spec.kind, privacy, token); }
     catch (error) { console.warn(`${MODULE_ID} | Failed to persist ${spec.kind} ChatMessage visibility`, error); }
 
     // Midi-QOL v14 creates its final skill ChatMessage after core DnD5e has fired
@@ -706,9 +732,14 @@ export function createTokenHudSubsystem(deps) {
         || !tokenHudSameActor(token.actor, actor)) return;
       // Do not recover an earlier roll after a later message/reset replaced
       // its marker. This is a local freshness check, not a transaction.
-      if (!message.id || tokenHudStealthyRollPrivacy(actor, spec.kind)?.messageId !== message.id) return;
+      const stillCurrent = () => game.users?.activeGM?.id === game.user?.id
+        && tokenHudStealthyRollPrivacy(actor, spec.kind, token)?.messageId === message.id;
+      if (!message.id || !stillCurrent()) return;
+      // This delayed recovery is only for a missing bank. A different active
+      // value may be a newer native roll or a manual edit.
+      if (tokenHudStealthyActiveBankState(runtime, token, spec)) return;
       try {
-        await bankTokenHudStealthyRoll(runtime, token, actor, spec, roll);
+        await bankTokenHudStealthyRoll(runtime, token, actor, spec, roll, stillCurrent);
       } catch (error) {
         console.warn(`${MODULE_ID} | Failed to recover Stealthy ${spec.kind} bank from skill ChatMessage`, error);
       }
@@ -811,13 +842,15 @@ export function createTokenHudSubsystem(deps) {
       return state;
     }
     const input = data?.input ?? wrapper.querySelector?.(".dio-token-hud-stealthy-field-input");
-    const masked = tokenHudStealthyValueMasked(state.actor, spec.kind, state.passive);
+    const masked = tokenHudStealthyValueMasked(state.actor, spec.kind, state.passive, tokenHudCanonicalToken(app?.object));
     const sameTarget = !data || (tokenHudCanonicalToken(app?.object)?.document === data.tokenDocument
       && tokenHudSameActor(state.actor, data.boundActor));
-    const editable = sameTarget && !masked && !data?.originalDisabled && canEditTokenHudStealthy(app)
+    const editable = sameTarget && !masked && !(game.user?.isGM && data?.originalDisabled) && canEditTokenHudStealthy(app)
       && (game.user?.isGM || Boolean(state.flag && typeof state.runtime?.engine?.[spec.setterMethod] === "function"));
     if (input instanceof HTMLInputElement) {
-      input.disabled = Boolean(data?.originalDisabled);
+      // Stealthy v14.0.0 disables its native input for every non-GM.
+      // Dio's explicit world setting authorizes the compatibility setter.
+      input.disabled = Boolean(data?.originalDisabled && !editable);
       input.readOnly = !editable;
       if (!sameTarget) input.value = "";
       else if (masked) input.value = "?";
@@ -884,10 +917,16 @@ export function createTokenHudSubsystem(deps) {
     const actor = token?.actor ?? tokenHudSkillActor(app);
     if (!runtime || !token || !actor || !canResetTokenHudStealthy(app)) return false;
 
+    const privacyDoc = tokenHudStealthyPrivacyDocument(actor, spec.kind, token, runtime);
+    const captured = { doc: privacyDoc, marker: clone(tokenHudStealthyPrivacyOnDocument(privacyDoc, spec.kind)) };
     await clearTokenHudStealthyBank(runtime, token, actor, spec);
-    if (tokenHudCanonicalToken(token) !== token || !tokenHudSameActor(token.actor, actor)
-      || tokenHudStealthyActiveBankState(runtime, token, spec)) return false;
-    await clearTokenHudStealthyRollPrivacy(actor, spec.kind);
+    if (tokenHudCanonicalToken(token) !== token || !tokenHudSameActor(token.actor, actor)) return false;
+    // A provider read failure is not proof that the active bank disappeared.
+    let remaining;
+    try { remaining = runtime.engine[spec.flagMethod](token); }
+    catch (_error) { return false; }
+    if (remaining && !remaining.passive) return false;
+    await clearTokenHudStealthyRollPrivacy(actor, spec.kind, token, captured);
 
     // Never write the passive value into Stealthy state. Once the active bank is
     // removed, Stealthy's normal getter falls back to the DnD5e passive score.
@@ -952,10 +991,10 @@ export function createTokenHudSubsystem(deps) {
       || !tokenHudSameActor(token.actor, data.boundActor) || !canEditTokenHudStealthy(app)) return null;
     const state = tokenHudStealthyFieldState(app, spec);
     if (!state || !tokenHudSameActor(state.actor, token.actor)
-      || tokenHudStealthyValueMasked(state.actor, spec.kind, state.passive)) return null;
+      || tokenHudStealthyValueMasked(state.actor, spec.kind, state.passive, tokenHudCanonicalToken(app?.object))) return null;
     const setter = state.runtime?.engine?.[spec.setterMethod];
     const bank = state.runtime?.api?.[spec.bankMethod];
-    if (!data.synthetic && (data.originalDisabled || (!game.user?.isGM && (!state.flag || typeof setter !== "function")))) return null;
+    if (!data.synthetic && ((game.user?.isGM && data.originalDisabled) || (!game.user?.isGM && (!state.flag || typeof setter !== "function")))) return null;
     if (data.synthetic && !(state.flag && typeof setter === "function") && typeof bank !== "function") return null;
     return { token, actor: state.actor, state, setter, bank, data };
   }
@@ -1115,7 +1154,7 @@ export function createTokenHudSubsystem(deps) {
         if (document.activeElement !== data.input) data.input.value = state.value ?? "";
         const setterAvailable = typeof state.runtime?.engine?.[spec.setterMethod] === "function";
         const bankAvailable = typeof state.runtime?.api?.[spec.kind === "stealth" ? "bankStealth" : "bankPerception"] === "function";
-        const masked = tokenHudStealthyValueMasked(state.actor, spec.kind, state.passive);
+        const masked = tokenHudStealthyValueMasked(state.actor, spec.kind, state.passive, tokenHudCanonicalToken(app?.object));
         const editable = !masked && canEditTokenHudStealthy(app) && ((setterAvailable && Boolean(state.flag)) || bankAvailable);
         data.input.disabled = false;
         data.input.readOnly = !editable;
@@ -1152,7 +1191,7 @@ export function createTokenHudSubsystem(deps) {
     input.setAttribute("aria-label", title);
     const setterAvailable = typeof state.runtime?.engine?.[spec.setterMethod] === "function";
     const bankAvailable = typeof state.runtime?.api?.[spec.kind === "stealth" ? "bankStealth" : "bankPerception"] === "function";
-    const masked = tokenHudStealthyValueMasked(state.actor, spec.kind, state.passive);
+    const masked = tokenHudStealthyValueMasked(state.actor, spec.kind, state.passive, tokenHudCanonicalToken(app?.object));
     const editable = !masked && canEditTokenHudStealthy(app) && ((setterAvailable && Boolean(state.flag)) || bankAvailable);
     input.disabled = false;
     input.readOnly = !editable;

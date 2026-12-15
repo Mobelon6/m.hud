@@ -109,6 +109,7 @@ const suites = [
   'stealthy-regression.cjs',
   'stealthy-context-behavior.cjs',
   'stealthy-edit-behavior.cjs',
+  'stealthy-privacy-scope-behavior.cjs',
   'actor-picker-regression.cjs'
 ];
 

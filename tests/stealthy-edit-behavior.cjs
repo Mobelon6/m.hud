@@ -30,7 +30,7 @@ async function run(source){
   eq(calls.length,3);
   data.synthetic=false;state.flag=flag;game.user.isGM=true;
   eq(await f.applyTokenHudStealthyEdit(wrapper,app,spec,'15'),false);eq(calls.length,3);
-  game.user.isGM=false;data.originalDisabled=true;eq(f.tokenHudStealthyEditContext(wrapper,app,spec),null);data.originalDisabled=false;
+  game.user.isGM=false;data.originalDisabled=true;eq(Boolean(f.tokenHudStealthyEditContext(wrapper,app,spec)),true);allowed=false;eq(f.tokenHudStealthyEditContext(wrapper,app,spec),null);allowed=true;game.user.isGM=true;eq(f.tokenHudStealthyEditContext(wrapper,app,spec),null);game.user.isGM=false;data.originalDisabled=false;
   data.synthetic=true;runtime.engine.setStealth=async()=>{throw Error('failure');};
   eq(await f.applyTokenHudStealthyEdit(wrapper,app,spec,'16'),false);eq(warnings,1);eq(data.editPending,false);
   let release;runtime.engine.setStealth=()=>new Promise(r=>release=r);
