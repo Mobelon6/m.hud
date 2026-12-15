@@ -1,5 +1,37 @@
 {
   "DIOHUD": {
+    "ActivityRequests": {
+      "Title": "GM requests",
+      "Actor": "Actor",
+      "Activity": "Activity",
+      "Waiting": "Waiting for the GM",
+      "Close": "Close",
+      "Deny": "Decline",
+      "Reason": {
+        "actionEconomy": "Insufficient actions",
+        "spellSlots": "Insufficient spell slots",
+        "spellPoints": "Insufficient spell points",
+        "charges": "Insufficient charges",
+        "materials": "Insufficient consumable materials",
+        "preparation": "Spell not prepared",
+        "conditions": "Condition restriction",
+        "range": "Range restriction"
+      },
+      "Spend": {
+        "native": "Approve native consumption",
+        "skip-deficit": "Approve without deficient costs",
+        "remaining": "Approve spending remainder"
+      },
+      "State": {
+        "completed": "Activity completed",
+        "denied": "GM declined the request",
+        "stale": "Request no longer current",
+        "unavailable": "GM or connection unavailable",
+        "cancelled": "Request cancelled",
+        "expired": "Request expired",
+        "failed": "Activity not completed"
+      }
+    },
     "Diagnostics": {
       "Local": {
         "Name": "Diagnostics — errors and report",

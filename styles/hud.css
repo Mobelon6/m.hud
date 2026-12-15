@@ -6510,3 +6510,32 @@
   border-radius: 2px;
 }
 .dio-alt-token-group-member span { min-width: 0; overflow-wrap: anywhere; }
+
+/* Local nonmodal exception requests; no backdrop or map-wide input capture. */
+.dio-activity-request-notices {
+  position: fixed;
+  top: 16vh;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 145;
+  width: min(390px, 85vw);
+  max-height: 48vh;
+  overflow-y: auto;
+  display: grid;
+  gap: 6px;
+  pointer-events: auto;
+}
+.dio-activity-request-card {
+  padding: 10px 12px;
+  border: 1px solid rgba(185,154,98,.62);
+  border-radius: 6px;
+  background: rgba(15,17,19,.94);
+  color: #f3ead8;
+  font: 14px/1.35 var(--font-primary, sans-serif);
+  box-shadow: 0 2px 8px rgba(0,0,0,.5);
+  overflow-wrap: anywhere;
+}
+.dio-activity-request-card ul { margin: 5px 0; padding-inline-start: 20px; }
+.dio-activity-request-status { margin: 5px 0; }
+.dio-activity-request-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.dio-activity-request-card button { width: auto; min-height: 26px; padding: 2px 8px; }

@@ -22,7 +22,7 @@ function requestData(raw) {
 }
 const rejected = () => ({status:"rejected"});
 
-export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, resolveUuid, inspect, sendDecision, sendTerminal = null, beginHold = null, endHold = null, onError = () => {} } = {}) {
+export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, resolveUuid, inspect, sendDecision, sendTerminal = null, beginHold = null, endHold = null, onChange = () => {}, onError = () => {} } = {}) {
   if ([currentUser,activeGM,lookupUser,resolveUuid,inspect,sendDecision].some(fn=>typeof fn !== "function")) throw new TypeError("Missing request authority adapters");
   if ((beginHold != null || endHold != null) &&
       (typeof beginHold !== "function" || typeof endHold !== "function"))
@@ -32,6 +32,7 @@ export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, 
   const responsible = () => { const user=currentUser(); return validUser(user) && user.isGM === true && activeGM() === user; };
   const authorized = record => responsible() && currentUser() === record.gm && validUser(record.sender) && record.sender.isGM === false;
   const report = e => { try { onError(e); } catch {} };
+  const changed=()=>{try{onChange();}catch(e){report(e);}};
   function releaseHold(record) {
     if (record.hold == null) return;
     const hold=record.hold; record.hold=null;
@@ -42,6 +43,7 @@ export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, 
     record.state=state;
     // Keep only session-local replay identity and status, not game data.
     record.request=record.review=null;
+    changed();
   };
   async function review(record) {
     if (!authorized(record)) return null;
@@ -60,7 +62,17 @@ export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, 
     if (!authorized(record) || result?.scope !== request.scope ||
         !Array.isArray(result?.spendModes) || !result.spendModes.length ||
         result.spendModes.some(mode=>!modes.includes(mode))) return null;
-    return Object.freeze({scope:result.scope, spendModes:Object.freeze(unique(result.spendModes)), actor});
+    // Only the independently derived inspect result supplies local reasons.
+    // The presentation layer strips raw subjects and unknown categories.
+    const categories=["actionEconomy","spellSlots","spellPoints","charges","materials","preparation","conditions","range"];
+    const reasons=unique((Array.isArray(result.approvals)?result.approvals:[])
+      .filter(f=>f?.state==="violation" && categories.includes(f.category)).map(f=>f.category));
+    const presentation=Object.freeze({
+      actorName:typeof actor.name==="string"?actor.name.slice(0,200):"",
+      activityName:typeof activity.name==="string"?activity.name.slice(0,200):"",
+      reasons:Object.freeze(reasons)
+    });
+    return Object.freeze({scope:result.scope, spendModes:Object.freeze(unique(result.spendModes)), actor,presentation});
   }
   async function submit(raw,sender) {
     if (!responsible() || !validUser(sender) || sender.isGM !== false) return rejected();
@@ -80,6 +92,7 @@ export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, 
           else if (hold != null) endHold(hold);
         } catch(e) { report(e); }
       }
+      changed();
       return {status:"pending"};
     } catch (e) {
       if (record.state === "validating") terminal(record,"failed");
@@ -101,6 +114,7 @@ export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, 
     const decision=Object.freeze(deny ? {kind:"deny",scope:record.review.scope} :
       {kind:"approve",spend:choice.spend,scope:record.review.scope});
     record.state="rechecking";
+    changed();
     try {
       // A deny needs no resource evidence; an approval must still have the
       // same independently derived scope and supported mode.
@@ -131,7 +145,7 @@ export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, 
   function pendingRequests() {
     if (!responsible()) return [];
     return [...records.values()].filter(r=>r.state==="pending" && authorized(r))
-      .map(r=>Object.freeze({id:r.id, requesterId:r.sender.id, request:r.request, spendModes:r.review.spendModes}));
+      .map(r=>Object.freeze({id:r.id, requesterId:r.sender.id, request:r.request, spendModes:r.review.spendModes,presentation:r.review.presentation}));
   }
   return Object.freeze({submit,cancel,decide,reconcileAuthority,pendingRequests});
 }
