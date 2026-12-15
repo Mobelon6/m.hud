@@ -10,6 +10,7 @@ export function createAreaPreviewTargeting({ getContext = () => null, onTargetsC
   const wheelCleanups = new Set();
   const activeStates = new Set();
   let confirmed = null;
+  let sceneGeneration = 0;
 
   // Capture only the wheel over the canvas while a public placement call is
   // pending. AbilityTemplate assigns view.onwheel privately; no replacement of
@@ -88,7 +89,10 @@ export function createAreaPreviewTargeting({ getContext = () => null, onTargetsC
   const ids = () => new Set(Array.from(game.user?.targets ?? []).map(t => t.id).filter(Boolean));
   const equal = (a, b) => a.size === b.size && [...a].every(id => b.has(id));
   function replace(wanted) {
-    if (equal(ids(), wanted)) return;
+    // A snapshot can outlive a visibility change, token deletion or redraw.
+    // Revalidate at publication, including cancellation and Midi restoration.
+    wanted = new Set((canvas?.tokens?.placeables ?? []).filter(token => wanted.has(token.id) && visible(token)).map(token => token.id));
+    if (equal(ids(), wanted)) return wanted;
     if (typeof canvas?.tokens?.setTargets === "function") {
       canvas.tokens.setTargets(wanted, { mode: "replace" });
     } else {
@@ -97,14 +101,23 @@ export function createAreaPreviewTargeting({ getContext = () => null, onTargetsC
         if (Boolean(token.isTargeted) !== target) token.setTarget?.(target, { releaseOthers: false });
       }
     }
+    return wanted;
   }
   function visible(token) {
-    return token?.document && (game.user?.isGM || (!token.document.hidden && token.isVisible !== false));
+    const doc = token?.document;
+    const scene = canvas?.scene;
+    if (!scene || !doc?.id || doc.parent !== scene || token.destroyed
+      || scene.tokens?.get?.(doc.id) !== doc || doc.object !== token) return false;
+    if (game.user?.isGM) return true;
+    if (doc.hidden) return false;
+    try { return token.isVisible === true; }
+    catch (_error) { return false; }
   }
   function makeState(activity, valid = () => true) {
     const scene = canvas.scene;
-    const state = { activity, before: ids(), areas: new Map(), frame: null, closed: false, warnedTokens: new WeakSet(),
-      valid: () => !state.closed && canvas.scene === scene && valid() };
+    const generation = sceneGeneration;
+    const state = { activity, scene, before: ids(), areas: new Map(), frame: null, closed: false, warnedTokens: new WeakSet(),
+      valid: () => !state.closed && canvas.scene === scene && sceneGeneration === generation && valid() };
     return state;
   }
   function sync(state) {
@@ -137,10 +150,10 @@ export function createAreaPreviewTargeting({ getContext = () => null, onTargetsC
       area.targetIds = matching;
       for (const id of matching) wanted.add(id);
     }
-    replace(wanted);
-    if (!state.lastTargets || !equal(state.lastTargets, wanted)) {
-      state.lastTargets = new Set(wanted);
-      onTargetsChanged(wanted, state.activity);
+    const published = replace(wanted);
+    if (!state.lastTargets || !equal(state.lastTargets, published)) {
+      state.lastTargets = new Set(published);
+      onTargetsChanged(published, state.activity);
     }
   }
   function schedule(state) {
@@ -150,12 +163,12 @@ export function createAreaPreviewTargeting({ getContext = () => null, onTargetsC
   function close(state, cancelled) {
     if (state.frame != null) cancelAnimationFrame(state.frame);
     if (state.valid()) {
-      if (cancelled) { replace(state.before); onTargetsChanged(state.before, state.activity); }
+      if (cancelled) { onTargetsChanged(replace(state.before), state.activity); }
       else if (state.lastTargets) {
         // Region previews may already be torn down when placement resolves.
-        replace(state.lastTargets);
-        onTargetsChanged(state.lastTargets, state.activity);
-        confirmed = { context: getContext(), activity: state.activity, targets: new Set(state.lastTargets) };
+        const published = replace(state.lastTargets);
+        onTargetsChanged(published, state.activity);
+        confirmed = { scene: state.scene, context: getContext(), activity: state.activity, targets: new Set(published) };
       }
     }
     state.closed = true;
@@ -205,9 +218,9 @@ export function createAreaPreviewTargeting({ getContext = () => null, onTargetsC
         }
         callbacks.preConfirm = function (args) {
           const result = options.preConfirm?.call(this, args);
-          if (result !== false) {
+          if (result !== false && state.valid()) {
             update(args); sync(state);
-            onConfirmArea(current);
+            if (state.valid() && current) onConfirmArea(current);
           }
           return result;
         };
@@ -216,8 +229,13 @@ export function createAreaPreviewTargeting({ getContext = () => null, onTargetsC
           // Keep the last rendered previews: returned documents can lack their
           // placeables here. Recompute only while their geometry remains usable.
           const rendered = [...state.areas.values()].every(area => area.object && !area.object.destroyed);
-          if (rendered) sync(state);
-          if (state.lastTargets) replace(state.lastTargets);
+          if (state.valid()) {
+            if (rendered) sync(state);
+            if (state.valid() && state.lastTargets) {
+              state.lastTargets = replace(state.lastTargets);
+              onTargetsChanged(state.lastTargets, state.activity);
+            }
+          }
           return options.preCommit?.call(this, documents);
         };
         try {
@@ -258,6 +276,7 @@ export function createAreaPreviewTargeting({ getContext = () => null, onTargetsC
         return result;
       };
       template.drawPreview = async function (...args) {
+        if (!state.valid()) return draw.apply(this, args);
         previewing = true;
         confirmed = null;
         activeStates.add(state);
@@ -270,19 +289,19 @@ export function createAreaPreviewTargeting({ getContext = () => null, onTargetsC
           const result = await pending;
           if (!result || (Array.isArray(result) && !result.length)) {
             state.areas.delete(template);
-            if (state.valid()) { replace(before); onTargetsChanged(before, state.activity); }
+            if (state.valid()) { onTargetsChanged(replace(before), state.activity); }
           } else {
             // The last refresh contains the geometry used by legacy creation;
             // final targeting is completed before Activity receives its result.
             sync(state);
             if (state.valid() && state.lastTargets) confirmed = {
-              context, activity: state.activity, targets: new Set(state.lastTargets)
+              scene: state.scene, context, activity: state.activity, targets: new Set(state.lastTargets)
             };
           }
           return result;
         } catch (error) {
           state.areas.delete(template);
-          if (state.valid()) { replace(before); onTargetsChanged(before, state.activity); }
+          if (state.valid()) { onTargetsChanged(replace(before), state.activity); }
           throw error;
         } finally {
           previewing = false;
@@ -294,6 +313,7 @@ export function createAreaPreviewTargeting({ getContext = () => null, onTargetsC
     }
   }
   function onCanvasTearDown() {
+    sceneGeneration++;
     for (const cleanup of [...wheelCleanups]) cleanup(true);
     regionPlacement = null;
     activeStates.clear();
@@ -301,6 +321,7 @@ export function createAreaPreviewTargeting({ getContext = () => null, onTargetsC
     geometry.invalidate();
   }
   function onTokensChanged(document = null) {
+    if (document && document.parent !== canvas?.scene) return;
     geometry.invalidate(document);
     onVisibilityChanged();
   }
@@ -315,7 +336,7 @@ export function createAreaPreviewTargeting({ getContext = () => null, onTargetsC
       || (activity?.uuid && confirmed.activity?.uuid === activity.uuid));
     const current = getContext();
     const nativePlacementFinished = !current && confirmed?.context?.dioNativePlacement === true;
-    if (!confirmed || (!nativePlacementFinished && confirmed.context !== current) || !sameActivity) return false;
+    if (!confirmed || confirmed.scene !== canvas?.scene || (!nativePlacementFinished && confirmed.context !== current) || !sameActivity) return false;
     const snapshot = confirmed;
     confirmed = null;
     replace(snapshot.targets);

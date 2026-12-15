@@ -9,7 +9,7 @@ const source = require("./load-runtime-source.cjs").loadAreaCompatibilitySource(
 const frames = new Map(); let frameId = 0, writes = 0, pointCalls = 0, sizeCalls = 0, horizontalCalls = 0;
 const game = { user: { isGM: false, targets: new Set() } };
 const view = {}, wheelListeners = new Set();
-const canvas = { scene: { grid: { distance: 5, size: 100, units: 'ft' } }, grid: { distance: 5, size: 100 },
+const canvas = { scene: { tokens: new Map(), grid: { distance: 5, size: 100, units: 'ft' } }, grid: { distance: 5, size: 100 },
   dimensions: { distancePixels: 20 }, app: { view }, tokens: { placeables: [],
     setTargets(ids) { writes++; game.user.targets = new Set(this.placeables.filter(t => ids.has(t.id))); } } };
 const context = vm.createContext({ game, canvas, console, queueMicrotask,
@@ -23,7 +23,10 @@ function token(id, x, y, elevation, depth = 0, width = 0.1) {
     getSize() { sizeCalls++; return { width: this.width * 100, height: this.height * 100 }; },
     getContainmentTestPoints() { pointCalls++; return [{ x: this.x + this.width * 50, y: this.y + this.height * 50 }]; },
     getCenterPoint() { return { x: this.x + this.width * 50, y: this.y + this.height * 50 }; } };
-  return { id, document: doc };
+  const t = { id, document: doc, isVisible: true };
+  Object.assign(doc, { id, parent: canvas.scene, object: t });
+  canvas.scene.tokens.set(id, doc);
+  return t;
 }
 const activity = (type, extra = {}) => ({ uuid: `Activity.${type}`, target: { template: { type, size: 20, units: 'ft', ...extra } } });
 function circle(radius) { return { contains(x, y) { horizontalCalls++; return x * x + y * y <= (radius * 20) ** 2; },

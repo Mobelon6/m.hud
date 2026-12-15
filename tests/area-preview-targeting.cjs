@@ -26,7 +26,13 @@ for (const token of tokens) token.document = {
   testInsideRegion: region => region.contains(token.edge ?? token.center)
 };
 let place;
-const canvas = { scene: {}, tokens: { placeables: tokens,
+const scene = { tokens: new Map() };
+for (const token of tokens) {
+  Object.assign(token.document, { id: token.id, parent: scene, object: token });
+  token.isVisible ??= true;
+  scene.tokens.set(token.id, token.document);
+}
+const canvas = { scene, tokens: { placeables: tokens,
   setTargets(ids, options) {
     assert.equal(options.mode, 'replace'); writes++;
     game.user.targets = new Set(tokens.filter(t => ids.has(t.id)));

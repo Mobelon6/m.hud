@@ -40,6 +40,7 @@ const suites = [
   'dnd5e-area-compatibility.cjs',
   'area-preview-targeting.cjs',
   'area-document-lifecycle.cjs',
+  'area-preview-visibility-lifecycle.cjs',
   'area-volume-behavior.cjs',
   'area-cell-coverage.cjs',
   'overlay-performance-behavior.cjs',
