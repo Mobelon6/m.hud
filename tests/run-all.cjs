@@ -18,6 +18,7 @@ const suites = [
   'diagnostics-save-local-behavior.cjs',
   'compatibility-504-behavior.cjs',
   'effect-duration-facts.cjs',
+  'effect-duration-authority.cjs',
   'effect-source-lifecycle.cjs',
   'effect-lifecycle-races.cjs',
   'hud-opening-behavior.cjs',

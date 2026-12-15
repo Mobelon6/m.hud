@@ -15,6 +15,7 @@ async function run(source, assert) {
     game:{user:{isGM:true,isActiveGM:true}},MODULE_ID:'dio',EFFECT_EXPIRY_DISABLE_OPTION:'preserve',console:{error(){}},
     writeNativeEffectDuration:async(e,value,unit,opts)=>{writes.push({e,value,unit,opts});return result;},
     expireEffectFromHud:async()=>{removed++;return result;},scheduleRender:()=>{rendered++;},
+    effectActor:e=>e.actor,effectIsCurrentDocument:e=>Boolean(e),
     canHudEffectAction:(_a,_e,k)=>k!=='remove'||allowRemove};
   const api=new Function(...Object.keys(env),names.map(fn).join('\n')+'\nreturn {'+names.join(',')+'};')(...Object.values(env));
   const effect=(remaining,expiry=null,expired=false)=>({duration:{value:60,units:'seconds',remaining,expiry,expired},_source:{duration:{value:60,units:'seconds',expiry}},disabled:false,start:{time:100}});
@@ -40,7 +41,8 @@ async function run(source, assert) {
   eq(await api.adjustEffectDuration(live,-1),true);eq(writes.at(-1).value,2);eq(writes.at(-1).opts.expiry,'sourceStart');
   result=false;eq(await api.adjustEffectDuration(live,1),false);eq(rendered,1);
   allowRemove=false;eq(api.canHudEffectDurationChange({},live,-3),false);
-  result=true;eq(await api.adjustEffectDuration(live,-3),true);eq(removed,1);
+  result=true;eq(await api.adjustEffectDuration(live,-3),false);eq(removed,0);
+  allowRemove=true;eq(await api.adjustEffectDuration(live,-3),true);eq(removed,1);
   eq(await api.adjustEffectDuration(live,NaN),false);
   eq(await api.adjustEffectDuration(effect(0,null,true),1),false);
   let updates=0;

@@ -5511,16 +5511,18 @@ async function finishTemporaryItemEffect(effect) {
     { [EFFECT_EXPIRY_DISABLE_OPTION]: true });
 }
 
-async function temporaryItemEffect(source, amount, unit, { expiry = undefined } = {}) {
+async function temporaryItemEffect(source, amount, unit, { expiry = undefined, validate = null } = {}) {
   const actor = effectActor(source);
-  if (!actor?.isOwner || !effectIsCurrentDocument(source)) return null;
+  const valid = () => actor?.isOwner && effectIsCurrentDocument(source) && effectActor(source) === actor &&
+    source.canUserModify?.(game.user, "update") !== false && (!validate || validate());
+  if (!valid()) return null;
   const copyUuid = source.flags?.[MODULE_ID]?.temporaryHudCopy;
   const existing = copyUuid ? await globalThis.fromUuid?.(copyUuid, { strict: false }) : null;
-  if (!effectIsCurrentDocument(source) || effectActor(source) !== actor || !actor.isOwner) return null;
+  if (!valid()) return null;
   if (effectIsCurrentDocument(existing) && existing.parent === actor
     && existing.flags?.[MODULE_ID]?.temporaryItemSource?.uuid === source.uuid) {
     if (!source.disabled || source.flags?.[MODULE_ID]?.temporaryHudCopy !== copyUuid) return null;
-    return await writeNativeEffectDuration(existing, amount, unit, { expiry }) ? existing : null;
+    return await writeNativeEffectDuration(existing, amount, unit, { expiry, validate: valid }) ? existing : null;
   }
   const liveCopies = () => collectionContents(actor.effects).filter(e =>
     e?.flags?.[MODULE_ID]?.temporaryItemSource?.uuid === source.uuid);
@@ -5558,14 +5560,14 @@ async function temporaryItemEffect(source, amount, unit, { expiry = undefined } 
   try {
     await source.update({ disabled: true, "duration.expired": false, start: null, [`flags.${MODULE_ID}.${PASSIVE_HUD_DISABLED_FLAG}`]: true },
       { [EFFECT_EXPIRY_DISABLE_OPTION]: true });
-    if (!sourceSuppressed() || !actor.isOwner || source.flags?.[MODULE_ID]?.temporaryHudCopy !== previous.copyUuid
+    if (!sourceSuppressed() || !valid() || source.flags?.[MODULE_ID]?.temporaryHudCopy !== previous.copyUuid
       || liveCopies().length) throw new Error("Temporary Item source changed during activation");
     [copy] = await actor.createEmbeddedDocuments("ActiveEffect", [data]);
     if (!effectIsCurrentDocument(copy) || copy.parent !== actor
       || copy.flags?.[MODULE_ID]?.temporaryItemSource?.uuid !== source.uuid
       || copy.disabled || copy.duration?.value !== amount || copy.duration?.units !== unit
       || (expiry !== undefined && copy.duration?.expiry !== expiry)) throw new Error("Temporary Item effect was not created as requested");
-    if (!sourceSuppressed() || !actor.isOwner || source.flags?.[MODULE_ID]?.temporaryHudCopy !== previous.copyUuid
+    if (!sourceSuppressed() || !valid() || source.flags?.[MODULE_ID]?.temporaryHudCopy !== previous.copyUuid
       || liveCopies().length !== 1) throw new Error("Temporary Item source changed during creation");
     await source.setFlag(MODULE_ID, "temporaryHudCopy", copy.uuid);
     if (!sourceSuppressed() || source.flags?.[MODULE_ID]?.temporaryHudCopy !== copy.uuid
@@ -5601,7 +5603,8 @@ async function temporaryItemEffect(source, amount, unit, { expiry = undefined } 
 async function migrateItemSourceTimers() {
   if (!game.user?.isGM || !game.user?.isActiveGM) return;
   for (const source of loadedActiveEffectsForTimerRegistry()) {
-    if (!isPersistentItemEffect(source) || source.start?.time == null || !effectDurationSourceConfig(source)) continue;
+    if (!game.user?.isActiveGM || !effectIsCurrentDocument(source) || source.canUserModify?.(game.user, "update") === false ||
+        !isPersistentItemEffect(source) || source.start?.time == null || !effectDurationSourceConfig(source)) continue;
     try {
       const native = nativeEffectDurationInfo(source);
       if (!source.disabled && !source.isSuppressed && !source.duration?.expired
@@ -5611,7 +5614,9 @@ async function migrateItemSourceTimers() {
         continue;
       }
       if (!source.disabled && !source.isSuppressed && native?.remaining > 0 && !source.duration?.expired) {
-        await writeNativeEffectDuration(source, native.remaining, native.unit, { expiry: native.expiry });
+        await writeNativeEffectDuration(source, native.remaining, native.unit, {
+          expiry: native.expiry, validate: () => Boolean(game.user?.isGM && game.user?.isActiveGM)
+        });
       } else {
         await source.update({ "duration.expired": false, start: null },
           { [EFFECT_EXPIRY_DISABLE_OPTION]: true });
@@ -5651,15 +5656,18 @@ async function clearLegacyEffectTimerFlag(effect) {
   catch (error) { console.warn(`${MODULE_ID} | Failed to clear legacy v34 timer flag`, error); }
 }
 
-async function writeNativeEffectDuration(effect, value, unit, { expiry = undefined } = {}) {
+async function writeNativeEffectDuration(effect, value, unit, { expiry = undefined, validate = null } = {}) {
   const amount = Number(value);
-  if (!effect || isItemEnchantmentEffect(effect) || !Number.isFinite(amount) || amount <= 0) return false;
+  const valid = () => effectIsCurrentDocument(effect) &&
+    effect.canUserModify?.(game.user, "update") !== false && (!validate || validate());
+  if (!valid() || isItemEnchantmentEffect(effect) || !Number.isFinite(amount) || amount <= 0) return false;
   const normalizedUnit = normalizedEffectTimerUnit(unit);
   if (isPersistentItemEffect(effect)) {
-    const key = effect.uuid;
+    const key = effect;
     const previous = temporaryItemEffectTasks.get(key) ?? Promise.resolve();
     const pending = previous.catch(() => {}).then(async () => {
-      return Boolean(await temporaryItemEffect(effect, amount, normalizedUnit, { expiry }));
+      if (!valid()) return false;
+      return Boolean(await temporaryItemEffect(effect, amount, normalizedUnit, { expiry, validate }));
     });
     temporaryItemEffectTasks.set(key, pending);
     try { return await pending; }
@@ -5673,21 +5681,23 @@ async function writeNativeEffectDuration(effect, value, unit, { expiry = undefin
   };
   if (expiry !== undefined) update["duration.expiry"] = expiry;
   await effect.update(update);
+  if (!effectIsCurrentDocument(effect) || effect.canUserModify?.(game.user, "update") === false) return true;
   await clearLegacyEffectTimerFlag(effect);
+  if (!effectIsCurrentDocument(effect)) return true;
   refreshNativeEffectDuration(effect);
   syncEffectTimerRegistryMembership(effect);
   return true;
 }
 
-async function setEffectTimer(effect, value, unit) {
+async function setEffectTimer(effect, value, unit, validate = null) {
   // v35+ delegates countdown and expiry to Foundry v14 ActiveEffectRegistry.
   // A duration created from the HUD is duration-driven only, without an
   // additional expiry event requirement.
-  return writeNativeEffectDuration(effect, value, unit, { expiry: null });
+  return writeNativeEffectDuration(effect, value, unit, { expiry: null, validate });
 }
 
 async function expireEffectFromHud(effect) {
-  if (!effect) return false;
+  if (!effectIsCurrentDocument(effect) || effect.canUserModify?.(game.user, isPersistentItemEffect(effect) ? "update" : "delete") === false) return false;
   if (effectIsConcentrationLifecycle(effect)) {
     return endConcentrationFromHud(effect.parent, effect);
   }
@@ -5770,6 +5780,8 @@ async function togglePassiveEffectFromHud(effect) {
 }
 
 async function adjustEffectDuration(effect, delta) {
+  const actor = effectActor(effect);
+  if (!effectIsCurrentDocument(effect) || !canHudEffectDurationChange(actor, effect, delta)) return false;
   const native = nativeEffectDurationInfo(effect);
   if (!native || native.expired || !Number.isFinite(native.remaining) || !Number.isFinite(delta)) return false;
   const next = native.remaining + delta;
@@ -5781,7 +5793,8 @@ async function adjustEffectDuration(effect, delta) {
   // Re-anchor the effect at the current Foundry world/combat time and make the
   // new remaining value its new native duration. Preserve any existing expiry
   // event so system-defined semantics continue to work.
-  const updated = await writeNativeEffectDuration(effect, next, native.unit, { expiry: native.expiry });
+  const validate = () => effectActor(effect) === actor && canHudEffectAction(actor, effect, "duration");
+  const updated = await writeNativeEffectDuration(effect, next, native.unit, { expiry: native.expiry, validate });
   if (updated) scheduleRender();
   return updated;
 }
@@ -5833,16 +5846,17 @@ function refreshVisibleEffectDurationTooltip() {
 }
 
 async function migrateLegacyV34EffectTimer(effect) {
+  if (!game.user?.isGM || !game.user?.isActiveGM || !effectIsCurrentDocument(effect)) return false;
   const legacy = effect?.flags?.[MODULE_ID]?.[EFFECT_TIMER_FLAG];
   if (!legacy || typeof legacy !== "object") return false;
   const unit = normalizedEffectTimerUnit(legacy.unit);
   const remaining = Math.max(0, Number(legacy.baseRemaining) || 0);
   if (remaining <= 0) {
-    await expireEffectFromHud(effect);
-    return true;
+    return expireEffectFromHud(effect);
   }
-  await writeNativeEffectDuration(effect, remaining, unit, { expiry: null });
-  return true;
+  return writeNativeEffectDuration(effect, remaining, unit, {
+    expiry: null, validate: () => Boolean(game.user?.isGM && game.user?.isActiveGM)
+  });
 }
 
 async function migrateLegacyV34EffectTimers() {
@@ -6389,7 +6403,9 @@ async function setSelectedStatusWithDuration(actor, statusId, value, unit) {
     if (!hudTargetCanExecute(target) || !hudEffectPermission("duration") ||
         !effect?.isOwner || effect.disabled || effect.isConcealed ||
         actorConfiguredStatusEffect(target.actor, statusId) !== effect || !effectIsCurrentDocument(effect)) continue;
-    await setEffectTimer(effect, amount, normalizedUnit);
+    const validate = () => hudTargetCanExecute(target) && hudEffectPermission("duration") &&
+      effect.isOwner && !effect.isConcealed && effectActor(effect) === target.actor;
+    await setEffectTimer(effect, amount, normalizedUnit, validate);
   }
   uiState.statusDurationValue = String(amount);
   uiState.statusDurationUnit = normalizedUnit;
@@ -10441,7 +10457,8 @@ function activityRequiresConcentration(activity) {
 }
 
 async function endConcentrationFromHud(actor, effect) {
-  if (!actor || !effect || !effectIsConcentrationLifecycle(effect)) return false;
+  if (!actor || !effectIsCurrentDocument(effect) || effect.parent !== actor ||
+      effect.canUserModify?.(game.user, "delete") === false || !effectIsConcentrationLifecycle(effect)) return false;
   if (typeof actor.endConcentration === "function") {
     const ended = await actor.endConcentration(effect);
     return Array.isArray(ended) ? ended.length > 0 : Boolean(ended);

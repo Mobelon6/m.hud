@@ -229,6 +229,22 @@ function source(a, id) {
   assert.deepEqual(await Promise.all([ctx.writeNativeEffectDuration(parallel,20,'seconds'),ctx.writeNativeEffectDuration(parallel,40,'seconds')]),[true,true]);
   assert.equal(parallelActor.effects.size,1);
   assert.equal([...parallelActor.effects.values()][0].duration.value,40);
+  // A command queued behind a native write must not run after permission loss.
+  const queueActor=actor('queue-auth'), queuedSource=source(queueActor,'item');
+  const nativeUpdate=queuedSource.update.bind(queuedSource);
+  let release, entered, permitted=true;
+  const barrier=new Promise(resolve=>{entered=resolve;});
+  queuedSource.update=async delta=>{
+    if (!release) {await new Promise(resolve=>{release=resolve;entered();});}
+    return nativeUpdate(delta);
+  };
+  const first=ctx.writeNativeEffectDuration(queuedSource,20,'seconds');
+  await barrier;
+  const second=ctx.writeNativeEffectDuration(queuedSource,40,'seconds',{validate:()=>permitted});
+  permitted=false;release();
+  assert.equal(await first,true);assert.equal(await second,false);
+  assert.equal([...queueActor.effects.values()][0].duration.value,20);
+  assert.equal(ctx.temporaryItemEffectTasks.size,0);
   const staleActor=actor('stale'), stale=source(staleActor,'item');
   source(staleActor,'item');
   assert.equal(await ctx.writeNativeEffectDuration(stale,20,'seconds'),false);
