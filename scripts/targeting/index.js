@@ -159,9 +159,7 @@ function limitedTargetSet(ids, phase, preferredIds = []) {
 }
 
 function sameSceneDocument(document) {
-  const parentId = stringId(document?.parent?.id ?? document?.parent?.uuid);
-  const sceneId = stringId(canvas?.scene?.id ?? canvas?.scene?.uuid);
-  return !parentId || !sceneId || parentId === sceneId || parentId.endsWith(`.${sceneId}`);
+  return Boolean(canvas?.scene && document?.parent === canvas.scene);
 }
 
 function tokenInsideMeasuredTemplate(token, document) {
@@ -234,7 +232,7 @@ export function createTargetingSubsystem({
     indicatorTexturePromise: null,
     trackedAreaDocuments: new Map(),
     areaTargetIds: new Map(),
-    areaSyncQueued: new Set()
+    areaSyncQueued: new Map()
   };
 
   function active() { return Boolean(state.phase); }
@@ -280,6 +278,7 @@ export function createTargetingSubsystem({
       id: nextId,
       source: stringId(source) || "hud-use",
       activity,
+      scene: canvas?.scene ?? null,
       activityUuid: stringId(activity?.uuid),
       itemUuid: stringId(activity?.item?.uuid),
       targetType,
@@ -878,17 +877,28 @@ export function createTargetingSubsystem({
   }
 
   function areaDocumentKey(_kind, document) { return stringId(document?.id ?? document?.uuid); }
+  function phaseSceneCurrent() {
+    return Boolean(state.phase?.scene && state.phase.scene === canvas?.scene);
+  }
+  function currentAreaDocument(document) {
+    if (!phaseSceneCurrent() || !sameSceneDocument(document)) return false;
+    const collection = document.documentName === "Region" || document.shapes
+      ? canvas.scene.regions : canvas.scene.templates;
+    return collectionContents(collection).includes(document);
+  }
   function phaseMatchesAreaDocument(kind, document, userId, { creating = false } = {}) {
     const phase = state.phase;
     if (!phase || phase.targetType.mode !== "area" || !phase.selectionMethods.has(kind)) return false;
-    if (!document || !sameSceneDocument(document)) return false;
+    if (!currentAreaDocument(document)) return false;
     const key = areaDocumentKey(kind, document);
-    if (state.trackedAreaDocuments.has(key)) return true;
+    if (!key) return false;
+    const tracked = state.trackedAreaDocuments.get(key);
+    if (tracked) return tracked.document === document;
     const originMatches = areaActivityMatches(document, phase);
     const createdByCurrentUser = creating && (!userId || stringId(userId) === stringId(game.user?.id));
     const moduleFlag = document?.getFlag?.(moduleId, "targeting") ?? document?.flags?.[moduleId]?.targeting;
     if (!originMatches && !createdByCurrentUser && !moduleFlag) return false;
-    state.trackedAreaDocuments.set(key, { kind, id: stringId(document.id), uuid: stringId(document.uuid) });
+    state.trackedAreaDocuments.set(key, { kind, document });
     return true;
   }
 
@@ -922,7 +932,7 @@ export function createTargetingSubsystem({
   }
 
   function scanExistingAreaDocuments() {
-    if (!active() || !state.phase.autoAcquireAreas || state.phase?.targetType?.mode !== "area") return;
+    if (!phaseSceneCurrent() || !state.phase.autoAcquireAreas || state.phase?.targetType?.mode !== "area") return;
     // Foundry V14 uses RegionDocuments. DnD5e 6 records activity/item UUIDs;
     // legacy AbilityTemplate conversion carries them through origin instead.
     // Generic/module Regions retain the region selection method.
@@ -935,14 +945,17 @@ export function createTargetingSubsystem({
   }
 
   function scheduleAreaTargetSync(kind, document) {
-    if (!state.phase?.autoAcquireAreas) return;
+    if (!state.phase?.autoAcquireAreas || !currentAreaDocument(document)) return;
     const phase = state.phase;
     const key = areaDocumentKey(kind, document);
     if (state.areaSyncQueued.has(key)) return;
-    state.areaSyncQueued.add(key);
+    const job = { document };
+    state.areaSyncQueued.set(key, job);
     requestAnimationFrame(() => {
-      if (state.phase !== phase || !phase.autoAcquireAreas) return;
+      if (state.phase !== phase || state.areaSyncQueued.get(key) !== job) return;
       state.areaSyncQueued.delete(key);
+      if (!phase.autoAcquireAreas || !currentAreaDocument(document)
+        || state.trackedAreaDocuments.get(key)?.document !== document) return;
       targetTokensInsideArea(kind, document);
     });
   }
@@ -959,10 +972,11 @@ export function createTargetingSubsystem({
   }
 
   function onUpdateRegion(region) {
-    if (!state.phase?.autoAcquireAreas) return;
+    if (!state.phase?.autoAcquireAreas || !currentAreaDocument(region)) return;
     const key = areaDocumentKey("region", region);
     const tracked = state.trackedAreaDocuments.get(key);
     if (tracked) {
+      if (tracked.document !== region) return;
       scheduleAreaTargetSync(tracked.kind || areaMethodForRegion(region), region);
       return;
     }
@@ -971,9 +985,9 @@ export function createTargetingSubsystem({
   }
 
   function onDeleteRegion(region) {
-    if (!active() || !state.phase.autoAcquireAreas || !region) return;
+    if (!phaseSceneCurrent() || !state.phase.autoAcquireAreas || !sameSceneDocument(region)) return;
     const key = areaDocumentKey("region", region);
-    if (!state.trackedAreaDocuments.has(key) && !state.areaTargetIds.has(key)) return;
+    if (state.trackedAreaDocuments.get(key)?.document !== region) return;
     const previousAreaTargets = allAreaTargetIds();
     const currentTargets = snapshotTargetIds();
     const preservedManualTargets = new Set(Array.from(currentTargets).filter(id => !previousAreaTargets.has(id)));
@@ -987,7 +1001,8 @@ export function createTargetingSubsystem({
   }
 
   function onUpdateToken(document, changes = {}) {
-    const token = document?.object ?? canvas?.tokens?.get?.(document?.id) ?? null;
+    if (!sameSceneDocument(document)) return;
+    const token = document?.object ?? null;
     if (token) void refreshTargetIndicator(token);
     if (!active() || !state.phase.autoAcquireAreas || state.phase?.targetType?.mode !== "area" || !state.trackedAreaDocuments.size) return;
     const containmentChanged = ["x", "y", "elevation", "width", "height", "depth", "rotation", "shape", "hidden"]
@@ -1001,6 +1016,7 @@ export function createTargetingSubsystem({
   }
 
   function onDeleteToken(document) {
+    if (!sameSceneDocument(document)) return;
     const id = stringId(document?.id);
     if (id) destroyTargetIndicator(id, { restoreNative: false });
     if (!active()) return;
@@ -1008,7 +1024,9 @@ export function createTargetingSubsystem({
     let changed = false;
     for (const ids of state.areaTargetIds.values()) changed = ids.delete(id) || changed;
     if (state.phase?.retainedTargetIds?.has?.(id)) {
-      noteExplicitTargetState(id, false);
+      const retained = snapshotTargetIds();
+      retained.delete(id);
+      rememberTargets(retained);
       changed = true;
     }
     if (changed) notifyTargetsSettled("token-delete", { document });
@@ -1016,23 +1034,23 @@ export function createTargetingSubsystem({
 
   function adoptAreaPreviewTargets(ids, activity) {
     const phase = state.phase;
-    if (!phase || !phase.autoAcquireAreas || phase.targetType.mode !== "area" || !nativeTargetsAttached()) return false;
+    if (!phaseSceneCurrent() || !phase.autoAcquireAreas || phase.targetType.mode !== "area" || !nativeTargetsAttached()) return false;
     if (stringId(activity?.uuid) !== phase.activityUuid) return false;
     rememberTargets(ids);
     notifyTargetsSettled("area-preview");
     return true;
   }
 
-  function targetRegion(region) {
-    if (!active() || !region) return false;
-    state.trackedAreaDocuments.set(areaDocumentKey("region", region), { kind: "region", id: stringId(region.id), uuid: stringId(region.uuid) });
-    return targetTokensInsideArea("region", region);
+  function targetExplicitArea(kind, document) {
+    if (!currentAreaDocument(document) || state.phase.targetType.mode !== "area"
+      || !state.phase.selectionMethods.has(kind)) return false;
+    const key = areaDocumentKey(kind, document);
+    if (!key || (state.trackedAreaDocuments.has(key) && state.trackedAreaDocuments.get(key).document !== document)) return false;
+    state.trackedAreaDocuments.set(key, { kind, document });
+    return targetTokensInsideArea(kind, document);
   }
-  function targetMeasuredTemplate(document) {
-    if (!active() || !document) return false;
-    state.trackedAreaDocuments.set(areaDocumentKey("template", document), { kind: "template", id: stringId(document.id), uuid: stringId(document.uuid) });
-    return targetTokensInsideArea("template", document);
-  }
+  function targetRegion(region) { return targetExplicitArea("region", region); }
+  function targetMeasuredTemplate(document) { return targetExplicitArea("template", document); }
 
   function onUpdateCombat(combat) {
     const phase = state.phase;
