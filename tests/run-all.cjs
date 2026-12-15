@@ -56,6 +56,7 @@ const suites = [
   'panels-regression.cjs',
   'container-progressive-slots.cjs',
   'activity-candidates-behavior.cjs',
+  'activity-policy-behavior.cjs',
   'hand-area-use-behavior.cjs',
   'versatile-hand-context.cjs',
   'attack-kind-behavior.cjs',
