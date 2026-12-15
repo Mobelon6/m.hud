@@ -11274,7 +11274,7 @@ for (const hookName of ["sightRefresh", "visibilityRefresh"]) {
 }
 Hooks.on("deleteCombat", combat => {
   targetingSubsystem.onDeleteCombat(combat);
-  combatCarousel.remove();
+  combatCarousel.onDeleteCombat(combat);
   turnIndicatorSubsystem.clear();
   movementRulerSubsystem.onDeleteCombat(combat);
   calendarSync.resetAnchor();

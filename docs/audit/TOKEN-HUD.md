@@ -31,3 +31,6 @@
 
 ### Additional live acceptance (NOT RUN)
 - Both storage modes per skill, existing actor effect with token mode, two linked tokens and synthetic tokens, old Actor-only flags, public/GM/blind rolls, role/setting changes, reset and manual edits including failed writes and competing clients. Confirm exact scope, no secret displayed, owner edit only with setting, original native controls restored, no incorrect bank repair. Verify hidden data boundary separately; replicated provider flags are not confidential storage.
+
+
+6B.3c full CI on f2a100d: 106/106 PASS; live/provider acceptance remains open. Proceeded to independent stage 7A.

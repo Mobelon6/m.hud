@@ -6539,3 +6539,8 @@
 .dio-activity-request-status { margin: 5px 0; }
 .dio-activity-request-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .dio-activity-request-card button { width: auto; min-height: 26px; padding: 2px 8px; }
+
+/* Cross-scene combat: only the portrait is dimmed; resources, initiative and timer remain legible. */
+#dio-combat-carousel-root .dio-combat-carousel-card.is-remote-scene .dio-combat-carousel-portrait img {
+  opacity: .48;
+}

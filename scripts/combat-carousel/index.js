@@ -105,13 +105,28 @@ function combatantActor(combatant) {
 function combatantTokenDocument(combatant, combat) {
   if (combatant?.token?.documentName === "Token") return combatant.token;
   const tokenId = combatant?.tokenId ?? null;
-  const rawScene = combat?.scene ?? combat?.sceneId ?? null;
+  const rawScene = combatant?.sceneId ?? combat?.scene ?? combat?.sceneId ?? null;
   const scene = rawScene?.tokens ? rawScene : (rawScene ? game.scenes?.get?.(String(rawScene)) ?? null : null);
   return tokenId ? scene?.tokens?.get?.(tokenId) ?? null : null;
 }
 
+function combatantSceneId(combatant, combat) {
+  const doc = combatantTokenDocument(combatant, combat);
+  if (!doc && !combatant?.tokenId) return null;
+  return doc?.parent?.id ?? combatant?.sceneId ?? combat?.scene?.id
+    ?? (typeof combat?.scene === "string" ? combat.scene : null) ?? combat?.sceneId ?? null;
+}
+
+function combatantOnOtherScene(combatant, combat) {
+  const sceneId = combatantSceneId(combatant, combat);
+  return Boolean(sceneId && canvas?.scene?.id && String(sceneId) !== String(canvas.scene.id));
+}
+
 function combatantTokenObject(combatant, combat) {
-  return combatantTokenDocument(combatant, combat)?.object ?? null;
+  const doc = combatantTokenDocument(combatant, combat);
+  if (!canvas?.ready || !doc || doc.parent !== canvas.scene) return null;
+  const token = doc.object;
+  return token && !token.destroyed && token.document === doc ? token : null;
 }
 
 function combatantHasReachedInitiative(combatant, combat, turns) {
@@ -128,8 +143,9 @@ function combatantHasReachedInitiative(combatant, combat, turns) {
 
 function combatantSeenByPlayer(combatant, combat) {
   if (!combatantVisibleToUser(combatant)) return false;
+  if (combatantOnOtherScene(combatant, combat)) return false;
   const token = combatantTokenObject(combatant, combat);
-  if (!token) return true;
+  if (!token) return !combatant?.tokenId;
   try { return token.isVisible !== false; }
   catch (_error) { return true; }
 }
@@ -220,13 +236,19 @@ function resourceDamageColor(ratio) {
   return `rgba(244, 26, 26, ${alpha.toFixed(3)})`;
 }
 
+let carouselCombatId = "";
+
 function currentCombatForCanvas() {
-  const combat = game.combat ?? null;
-  if (!combat) return null;
-  const canvasSceneId = canvas?.scene?.id ?? null;
-  const combatSceneId = combat.scene?.id ?? (typeof combat.scene === "string" ? combat.scene : null) ?? combat.sceneId ?? null;
-  if (canvasSceneId && combatSceneId && String(canvasSceneId) !== String(combatSceneId)) return null;
-  return combat;
+  // V14 game.combat is the viewed tracker encounter, not a global active
+  // encounter. Keep the chosen running combat while merely viewing scenes.
+  const combats = collectionContents(game.combats);
+  const running = combats.filter(combat => combat?.active === true && combat?.started);
+  const retained = running.find(combat => String(combat.id) === carouselCombatId);
+  const viewed = game.combat ?? null;
+  const chosen = retained ?? (running.length === 1 ? running[0] : running.find(combat => combat === viewed))
+    ?? (!running.length ? viewed : null);
+  if (chosen) carouselCombatId = String(chosen.id ?? "");
+  return chosen;
 }
 
 function combatTurnOrder(combat) {
@@ -269,6 +291,7 @@ export function createCombatCarouselSubsystem({
   let scrollLeft = 0;
   let lastTurnKey = "";
   let lastCameraTurnKey = "";
+  let centerPending = false;
   let actionPending = false;
   let suppressTurnCamera = false;
   let autoSkipPending = false;
@@ -542,6 +565,9 @@ export function createCombatCarouselSubsystem({
   }
 
   function onUpdateCombat(combat, changes = {}) {
+    // An explicit Core activation can select a different encounter. Scene
+    // browsing alone cannot overwrite the retained running combat.
+    if (changes.active === true && combat?.active === true) carouselCombatId = String(combat.id ?? "");
     const turnChanged = ["round", "turn", "active", "scene", "started"]
       .some(key => Object.prototype.hasOwnProperty.call(changes ?? {}, key));
     if (!turnChanged || !game.user?.isActiveGM || !combat?.started || !combat?.combatant) return false;
@@ -1332,6 +1358,7 @@ export function createCombatCarouselSubsystem({
     nextNoticeTimer = null;
     stopTimerTicker();
     lastRenderSignature = "";
+    centerPending = true;
     restoreUiZone();
     if (clearHistory) {
       resetRoundHistory();
@@ -1342,9 +1369,20 @@ export function createCombatCarouselSubsystem({
     }
   }
 
+  function onDeleteCombat(combat) {
+    if (String(combat?.id ?? "") === carouselCombatId) {
+      carouselCombatId = "";
+      remove({ clearHistory: true });
+    }
+    scheduleRender();
+  }
+
   function scheduleRender({ resetScroll = false } = {}) {
     if (!ready) return;
-    if (resetScroll) scrollLeft = 0;
+    if (resetScroll) {
+      scrollLeft = 0;
+      centerPending = true;
+    }
     if (renderQueued) return;
     renderQueued = true;
     requestAnimationFrame(() => {
@@ -1427,14 +1465,14 @@ export function createCombatCarouselSubsystem({
     if (!combatant || game.user?.isGM) return false;
     if (!combatantVisibleToUser(combatant)) return true;
     const token = combatantTokenObject(combatant, combat);
-    if (!token) return false;
+    if (!token) return true;
     try { return token.isVisible === false; }
     catch (_error) { return false; }
   }
 
   function followCurrentTurnCamera(combat, settings) {
     const combatant = combat?.combatant ?? null;
-    if (!combatant || !combat?.started) return;
+    if (!combatant || !combat?.started || !combatantTokenObject(combatant, combat)) return;
     const cameraTurnKey = `${combat.id}:${combat.round ?? 0}:${combat.turn ?? -1}:${combatant.id ?? ""}`;
     if (cameraTurnKey === lastCameraTurnKey) return;
     if (game.user?.isGM) {
@@ -1631,7 +1669,8 @@ export function createCombatCarouselSubsystem({
       name: String(combatant?.name ?? actor?.name ?? ""),
       portrait: actor?.img ?? combatant?.img ?? token?.texture?.src ?? "icons/svg/mystery-man.svg",
       token: token?.texture?.src ?? combatant?.img ?? actor?.prototypeToken?.texture?.src ?? actor?.img ?? "icons/svg/mystery-man.svg",
-      initiative: Number.isFinite(Number(combatant?.initiative)) ? Number(combatant.initiative) : null
+      sceneId: combatantSceneId(combatant, combat),
+      initiative: combatant?.initiative != null && Number.isFinite(Number(combatant.initiative)) ? Number(combatant.initiative) : null
     };
   }
 
@@ -1656,7 +1695,9 @@ export function createCombatCarouselSubsystem({
     const initiativeText = initiativeVisible && snapshot.initiative !== null ? ` · ${localize("DIOHUD.CombatCarousel.InitiativeShort")}: ${snapshot.initiative}` : "";
     const selected = Boolean(combatantTokenObject(liveCombatant, combat)?.controlled);
     const defeated = liveCombatant ? combatantDefeatedByHp(liveCombatant) : false;
-    return `<article class="dio-combat-carousel-card is-history${selected ? " is-scene-selected" : ""}${defeated ? " is-defeated" : ""}" data-combatant-id="${escapeHTML(snapshot.id)}" title="${escapeHTML(`${snapshot.name}${initiativeText}`)}">
+    const remote = liveCombatant ? combatantOnOtherScene(liveCombatant, combat)
+      : Boolean(snapshot.sceneId && canvas?.scene?.id && String(snapshot.sceneId) !== String(canvas.scene.id));
+    return `<article class="dio-combat-carousel-card is-history${selected ? " is-scene-selected" : ""}${defeated ? " is-defeated" : ""}${remote ? " is-remote-scene" : ""}" data-combatant-id="${escapeHTML(snapshot.id)}" title="${escapeHTML(`${snapshot.name}${initiativeText}`)}">
       <span class="dio-combat-carousel-portrait-stage">${liveCombatant ? actionEconomyMarkup(liveCombatant, combat) : ""}${liveCombatant ? legendaryResourcesMarkup(liveCombatant) : ""}<span class="dio-combat-carousel-portrait"><img src="${escapeHTML(img)}" alt="${escapeHTML(snapshot.name)}"></span>${liveCombatant ? resourceOverlayMarkup(liveCombatant, settings) : ""}${liveCombatant ? defeatedMarkMarkup(liveCombatant) : ""}</span>
       ${liveCombatant ? initiativeValueMarkup(liveCombatant, settings, { historical: true, initiativeOverride: snapshot.initiative }) : `<span class="dio-combat-carousel-initiative-value-slot" aria-hidden="true"></span>`}
     </article>`;
@@ -1667,7 +1708,12 @@ export function createCombatCarouselSubsystem({
     const entries = [];
     for (const round of pastRounds) {
       entries.push({ type: "round", round });
-      for (const snapshot of roundHistory.get(round) ?? []) entries.push({ type: "snapshot", snapshot });
+      for (const snapshot of roundHistory.get(round) ?? []) {
+        const live = combatantById(combat, snapshot.id);
+        // A stored portrait is not an entitlement to display a currently hidden
+        // or no-longer-verifiable combatant to players.
+        if (game.user?.isGM || (live && combatantVisibleToUser(live))) entries.push({ type: "snapshot", snapshot });
+      }
     }
     return entries;
   }
@@ -1696,7 +1742,8 @@ export function createCombatCarouselSubsystem({
       : "";
 
     const defeated = combatantDefeatedByHp(combatant);
-    return `<article class="dio-combat-carousel-card${current ? " is-current" : ""}${future ? " is-future" : ""}${selected ? " is-scene-selected" : ""}${defeated ? " is-defeated" : ""}" data-combatant-id="${escapeHTML(combatant.id)}" title="${escapeHTML(title)}">
+    const remote = combatantOnOtherScene(combatant, combat);
+    return `<article class="dio-combat-carousel-card${current ? " is-current" : ""}${future ? " is-future" : ""}${selected ? " is-scene-selected" : ""}${defeated ? " is-defeated" : ""}${remote ? " is-remote-scene" : ""}" data-combatant-id="${escapeHTML(combatant.id)}" title="${escapeHTML(title)}">
       <span class="dio-combat-carousel-portrait-stage">${actionEconomyMarkup(combatant, combat)}${legendaryResourcesMarkup(combatant)}${endTurnButtonMarkup(combat, current)}<span class="dio-combat-carousel-portrait"><img src="${escapeHTML(img)}" alt="${escapeHTML(name)}"></span>${resourceOverlayMarkup(combatant, settings)}${initiativeButton}${defeatedMarkMarkup(combatant)}</span>
       ${initiativeValueMarkup(combatant, settings)}
       ${turnTimerMarkup(combat, settings, current)}
@@ -1750,6 +1797,7 @@ export function createCombatCarouselSubsystem({
     const turnChanged = Boolean(turnKey) && turnKey !== previousTurnKey;
     if (turnChanged) {
       lastTurnKey = turnKey;
+      centerPending = true;
       closeTurnTimerEditor();
     }
     if (!suppressTurnCamera && turnChanged && combat?.started && settings.skipDefeated
@@ -1769,11 +1817,11 @@ export function createCombatCarouselSubsystem({
 
     const visibleTurns = turns.filter(combatant => combatantVisibleInCarousel(combatant, combat, turns, settings));
     if (!settings.enabled || !combat || !visibleTurns.length) {
-      remove({ clearHistory: !combat });
+      remove({ clearHistory: !combat && !carouselCombatId });
       return;
     }
 
-    if (!combat.started && historyCombatId === String(combat.id ?? "")) resetRoundHistory();
+    if (!combat.started && historyCombatId) resetRoundHistory();
 
     const uiScale = clampNumber(coreUIScale?.() ?? 1, 0.5, 2.5, 1);
     const baseWidth = 72 * (settings.portraitSize / 100) * uiScale;
@@ -1847,10 +1895,9 @@ export function createCombatCarouselSubsystem({
       turnTimerFontSize: settings.turnTimerFontSize, uiScale
     });
     const existingRoot = document.getElementById(ROOT_ID);
+    if (!existingRoot) centerPending = true;
     if (existingRoot && lastRenderSignature === renderSignature) {
       const viewport = existingRoot.querySelector(".dio-combat-carousel-viewport");
-      const previousCurrent = viewport?.querySelector(".dio-combat-carousel-card.is-current:not(.is-history)") ?? null;
-
       // Keep the strip/root stable. Resource or initiative updates replace only
       // the contents of their fixed-width card slots, so turn-start Actor/
       // ActiveEffect updates cannot rebuild the whole carousel after a turn move.
@@ -1866,9 +1913,21 @@ export function createCombatCarouselSubsystem({
         card.title = replacement.title;
         card.replaceChildren(...Array.from(replacement.childNodes));
       }
+      const snapshots = entries.filter(entry => entry.type === "snapshot");
+      const historyCards = existingRoot.querySelectorAll(".dio-combat-carousel-card.is-history");
+      historyCards.forEach((card, index) => {
+        if (!snapshots[index]) return;
+        const host = document.createElement("div");
+        host.innerHTML = snapshotMarkup(snapshots[index].snapshot, settings, combat).trim();
+        const replacement = host.firstElementChild;
+        if (!replacement) return;
+        card.className = replacement.className;
+        card.title = replacement.title;
+        card.replaceChildren(...Array.from(replacement.childNodes));
+      });
       syncSceneSelection(existingRoot, combat);
 
-      if (turnChanged && combat.started && viewport) {
+      if (centerPending && combat.started && viewport) {
         const currentCard = viewport.querySelector(".dio-combat-carousel-card.is-current:not(.is-history)");
         if (currentCard) {
           const maxScrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
@@ -1879,6 +1938,7 @@ export function createCombatCarouselSubsystem({
           // without a smooth interpolation or a second full-strip render.
           viewport.scrollLeft = target;
           scrollLeft = target;
+          centerPending = false;
         }
       }
       patchTimerDom(combat, settings);
@@ -1952,18 +2012,20 @@ export function createCombatCarouselSubsystem({
 
     activateRootListeners(root, combat);
     requestAnimationFrame(() => {
+      if (document.getElementById(ROOT_ID) !== root || lastTurnKey !== turnKey) return;
       const viewport = root.querySelector(".dio-combat-carousel-viewport");
       if (viewport) {
         const maxScrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
         const preserved = Math.min(scrollLeft, maxScrollLeft);
         viewport.scrollLeft = preserved;
-        if (turnChanged && combat.started) {
+        if (centerPending && combat.started) {
           const currentCard = viewport.querySelector(".dio-combat-carousel-card.is-current");
           if (currentCard) {
             const centered = currentCard.offsetLeft - Math.max(0, (viewport.clientWidth - currentCard.offsetWidth) / 2);
             const target = Math.min(maxScrollLeft, Math.max(0, centered));
             viewport.scrollLeft = target;
             scrollLeft = target;
+            centerPending = false;
           }
         }
       }
@@ -2318,6 +2380,7 @@ export function createCombatCarouselSubsystem({
     }, { passive: false });
 
     viewport?.addEventListener("scroll", () => {
+      if (document.getElementById(ROOT_ID) !== root) return;
       scrollLeft = Math.max(0, Number(viewport.scrollLeft) || 0);
       syncScrollbar(root);
     }, { passive: true });
@@ -2342,6 +2405,7 @@ export function createCombatCarouselSubsystem({
       const dragStartX = event.clientX;
       const dragStartScrollLeft = viewport.scrollLeft;
       const onPointerMove = moveEvent => {
+        if (document.getElementById(ROOT_ID) !== root) return;
         const delta = moveEvent.clientX - dragStartX;
         const next = Math.min(maxScrollLeft, Math.max(0, dragStartScrollLeft + (delta / maxThumbTravel) * maxScrollLeft));
         viewport.scrollLeft = next;
@@ -2352,6 +2416,7 @@ export function createCombatCarouselSubsystem({
         window.removeEventListener("pointermove", onPointerMove);
         window.removeEventListener("pointerup", onPointerUp);
         window.removeEventListener("pointercancel", onPointerUp);
+        if (document.getElementById(ROOT_ID) !== root) return;
         const targets = cardScrollTargets(viewport);
         if (targets.length) {
           const nearest = targets.reduce((best, value) => Math.abs(value - viewport.scrollLeft) < Math.abs(best - viewport.scrollLeft) ? value : best, targets[0]);
@@ -2416,6 +2481,7 @@ export function createCombatCarouselSubsystem({
     syncSelection: syncSceneSelection,
     onActivityUsed,
     onUpdateCombat,
+    onDeleteCombat,
     remove
   };
 }

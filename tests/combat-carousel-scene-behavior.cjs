@@ -1,0 +1,34 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const src=fs.readFileSync(path.join(__dirname,'../scripts/combat-carousel/index.js'),'utf8');
+function run(source){
+  const scene={id:'a',tokens:new Map()}, other={id:'b',tokens:new Map()};
+  const game={combat:null,combats:new Map(),scenes:new Map([['a',scene],['b',other]]),user:{isGM:false}};
+  const canvas={ready:true,scene};
+  const f=new Function('game','canvas','let carouselCombatId="";\n'+source+'\nreturn {currentCombatForCanvas,combatantTokenDocument,combatantTokenObject,combatantSceneId,combatantOnOtherScene,combatantSeenByPlayer};')(game,canvas);
+  let n=0;const eq=(a,b)=>{assert.deepEqual(a,b);n++;};
+  const combat={id:'c',active:true,started:true,scene}, prep={id:'p',active:true,started:false,scene:other}, second={id:'d',active:true,started:true,scene:other};
+  game.combats.set('c',combat);game.combats.set('p',prep);game.combat=combat;eq(f.currentCombatForCanvas(),combat);
+  canvas.scene=other;game.combat=null;eq(f.currentCombatForCanvas(),combat);
+  game.combat=prep;eq(f.currentCombatForCanvas(),combat);
+  game.combats.set('d',second);game.combat=second;eq(f.currentCombatForCanvas(),combat);
+  combat.active=false;eq(f.currentCombatForCanvas(),second);
+  second.active=false;game.combat=prep;eq(f.currentCombatForCanvas(),prep);
+  const a={id:'same',documentName:'Token',parent:scene},b={id:'same',documentName:'Token',parent:other};
+  a.object={document:a,isVisible:true};b.object={document:b,isVisible:true};scene.tokens.set('same',a);other.tokens.set('same',b);
+  const ca={id:'ca',token:a,tokenId:'same',sceneId:'a'},cb={id:'cb',tokenId:'same',sceneId:'b'}, ct={id:'ct'};
+  eq(f.combatantTokenDocument(cb,combat)===b,true);
+  eq(f.combatantOnOtherScene(ca,combat),true);eq(f.combatantOnOtherScene(cb,combat),false);
+  eq(f.combatantTokenObject(ca,combat),null);eq(f.combatantTokenObject(cb,combat)===b.object,true);
+  eq(f.combatantSeenByPlayer(ca,combat),false);eq(f.combatantSeenByPlayer(cb,combat),true);
+  b.object.isVisible=false;eq(f.combatantSeenByPlayer(cb,combat),false);
+  b.object.destroyed=true;eq(f.combatantTokenObject(cb,combat),null);
+  eq(f.combatantSeenByPlayer(ct,combat),true);eq(f.combatantOnOtherScene(ct,combat),false);
+  canvas.ready=false;eq(f.combatantTokenObject(cb,combat),null);
+  return n;
+}
+const names=['collectionContents','combatantVisibleToUser','combatantTokenDocument','combatantSceneId','combatantOnOtherScene','combatantTokenObject','combatantSeenByPlayer','currentCombatForCanvas'];
+const source=names.map(name=>{const start=src.indexOf('function '+name+'(');assert.ok(start>=0,name);return src.slice(start,src.indexOf('\n}',start)+2);}).join('\n');
+console.log('PASS carousel scene model: '+run(source)+' assertions');
