@@ -298,6 +298,7 @@ export function createCombatCarouselSubsystem({
   let historyCombatId = "";
   let lastRenderSignature = "";
   const roundHistory = new Map();
+  const deathSaveReminders = new Map();
   const obscuredUi = new Map();
   let timerTicker = null;
   let timerSocketRegistered = false;
@@ -1348,6 +1349,30 @@ export function createCombatCarouselSubsystem({
     input.select();
   }
 
+  function combatantNeedsDeathSave(combatant) {
+    const actor = combatantActor(combatant);
+    const death = actor?.system?.attributes?.death;
+    const hp = actor?.system?.attributes?.hp?.value;
+    if (!death || hp == null || !Number.isFinite(Number(hp)) || Number(hp) > 0) return false;
+    if (typeof actor.rollDeathSave !== "function" || actor.statuses?.has?.("dead") || actor.statuses?.has?.("stable")) return false;
+    return Number(death.success ?? 0) < 3 && Number(death.failure ?? 0) < 3;
+  }
+
+  function remindSkippedDeathSave(combat, combatant, round) {
+    if (!game.user?.isActiveGM || !combatantNeedsDeathSave(combatant)) return false;
+    const combatId = String(combat?.id ?? ""), combatantId = String(combatant?.id ?? "");
+    if (!combatId || !combatantId) return false;
+    let reminders = deathSaveReminders.get(combatId);
+    if (!reminders) deathSaveReminders.set(combatId, reminders = new Map());
+    const key = `${round}:${combatantId}`;
+    if (reminders.has(key)) return false;
+    reminders.set(key, round);
+    for (const [oldKey, oldRound] of reminders) if (oldRound < round - 1) reminders.delete(oldKey);
+    const name = combatant.name ?? combatantActor(combatant)?.name ?? "";
+    ui.notifications?.warn(format("DIOHUD.CombatCarousel.SkippedDeathSave", { name, round }));
+    return true;
+  }
+
   function resetRoundHistory() {
     historyCombatId = "";
     roundHistory.clear();
@@ -1441,6 +1466,7 @@ export function createCombatCarouselSubsystem({
   }
 
   function onDeleteCombat(combat) {
+    deathSaveReminders.delete(String(combat?.id ?? ""));
     if (String(combat?.id ?? "") === carouselCombatId) {
       carouselCombatId = "";
       remove({ clearHistory: true });
@@ -1871,12 +1897,19 @@ export function createCombatCarouselSubsystem({
       centerPending = true;
       closeTurnTimerEditor();
     }
-    if (!suppressTurnCamera && turnChanged && combat?.started && settings.skipDefeated
+    if (!suppressTurnCamera && turnChanged && combat?.started && settings.enabled && settings.skipDefeated
       && game.user?.isActiveGM && combatantDefeatedByHp(combat.combatant)
       && turns.some(combatant => !combatantDefeatedByHp(combatant)) && !autoSkipPending) {
       autoSkipPending = true;
       suppressTurnCamera = true;
-      void ensureNonDefeatedTurn(combat, 1, settings).finally(() => {
+      const skipKey = combatTurnKey(combat);
+      void queueTimerMutation(async () => {
+        if (carouselCombatIsLive(combat) && currentCombatForCanvas() === combat
+          && combatTurnKey(combat) === skipKey && game.user?.isActiveGM) {
+          const latest = carouselSettings();
+          if (latest.enabled) await ensureNonDefeatedTurn(combat, 1, latest);
+        }
+      }).catch(() => {}).finally(() => {
         autoSkipPending = false;
         suppressTurnCamera = false;
         followCurrentTurnCamera(combat, settings);
@@ -2277,8 +2310,14 @@ export function createCombatCarouselSubsystem({
     if (!turns.some(combatant => !combatantDefeatedByHp(combatant))) return;
     const step = direction < 0 ? () => combat.previousTurn() : () => combat.nextTurn();
     for (let i = 0; i < turns.length; i++) {
-      if (!combatantDefeatedByHp(combat.combatant)) return;
+      if (!carouselCombatIsLive(combat) || !game.user?.isGM || !combat.started) return;
+      const skipped = combat.combatant;
+      if (!combatantDefeatedByHp(skipped)) return;
+      const key = combatTurnKey(combat);
+      const round = Number(combat.round) || 1;
       await step();
+      if (!carouselCombatIsLive(combat) || !combat.started || combatTurnKey(combat) === key) return;
+      if (direction > 0) remindSkippedDeathSave(combat, skipped, round);
     }
   }
 

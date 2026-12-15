@@ -54,7 +54,7 @@ assert.match(carousel, /function restoreUiZone\(\)/);
 assert.match(carousel, /element\.style\.visibility = "hidden"/);
 assert.match(carousel, /function carouselCollisionRect\(root\)/);
 assert.match(carousel, /function uiCollisionTargets\(\)/);
-assert.match(carousel, /function remove\(\{ clearHistory = false \} = \{\}\)[\s\S]*?restoreUiZone\(\)/);
+assert.match(carousel, /function remove\(\{ clearHistory = false, keepTimer = false \} = \{\}\)[\s\S]*?restoreUiZone\(\)/);
 
 // The requested number of recent rounds is retained as runtime carousel history, including snapshots of prior rounds.
 assert.match(carousel, /savedRounds: Math\.round\(clampNumber\(setting\(SAVED_ROUNDS_SETTING/);
@@ -253,7 +253,7 @@ assert.strictEqual(ru.DIOHUD.Settings.CombatCarousel.SkipDefeated.Name, 'Про�
 // Turn notifications are player-local: assigned profile characters always qualify, otherwise the configured Actor ownership threshold applies; GMs do not qualify by ownership.
 assert.match(carousel, /turnTimerEnabled: Boolean\(setting\(TURN_TIMER_ENABLED_SETTING/);
 assert.match(carousel, /function combatantMatchesAssignedCharacter\(combatant, user = game\.user\)/);
-assert.match(carousel, /user\?\.character\?\.id/);
+assert.match(carousel, /sameCarouselActor\(user\?\.character, combatantActor\(combatant\)\)/);
 assert.match(carousel, /function userMayReceiveTurnNotification\(combatant, settings, user = game\.user\)/);
 assert.match(carousel, /if \(!combatant \|\| !user\) return false/);
 assert.match(carousel, /combatantMatchesAssignedCharacter\(combatant, user\)\) return true/);
@@ -269,7 +269,7 @@ assert.strictEqual(ru.DIOHUD.Settings.CombatCarousel.TurnNotificationPermissionL
 assert.match(carousel, /const TURN_TIMER_FLAG = "combatCarouselTurnTimer"/);
 assert.match(carousel, /function turnTimerEnabled\(settings\)/);
 assert.match(carousel, /if \(!current \|\| !combat\?\.started \|\| !turnTimerEnabled\(settings\)\) return ""/);
-assert.match(carousel, /if \(!combat\?\.started \|\| !settings\.enabled \|\| !turnTimerEnabled\(settings\)\) return/);
+assert.match(carousel, /if \(!combat\?\.started \|\| !settings\.enabled \|\| !turnTimerEnabled\(settings\)\) \{\s*stopTimerTicker\(\);\s*return;/);
 assert.match(carousel, /function expireTurnTimer\(combat, settings, state\)[\s\S]*?const latest = carouselSettings\(\)[\s\S]*?!latest\.enabled \|\| !turnTimerEnabled\(latest\)/);
 assert.match(carousel, /function timerRemainingMs\(state/);
 assert.match(carousel, /game\.time\?\.serverTime/);

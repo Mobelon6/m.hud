@@ -1071,6 +1071,7 @@
       "StartTurnTimer": "Start turn timer",
       "TurnTimer": "Turn timer",
       "EndTurn": "End turn",
+      "SkippedDeathSave": "Round {round}: {name}’s turn was skipped. A death saving throw is due; it can be rolled from the Main HUD outside the turn.",
       "ActionEconomy": {
         "Action": "Action",
         "Bonus": "Bonus action",
