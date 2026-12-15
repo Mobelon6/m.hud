@@ -13,7 +13,7 @@ const context = vm.createContext({
   CONFIG: { DND5E: { weightUnits: { lb: { conversion: 1 }, kg: { conversion: 2.5 } } } },
   Hooks: { once() {}, on() {} }, window: { addEventListener() {} },
   ui: { notifications: { warn() {} } },
-  game: { i18n: { lang: 'en', localize: key => key }, settings: { get() {} }, user: { id: 'player' } }
+  game: { actors: new Map(), i18n: { lang: 'en', localize: key => key }, settings: { get() {} }, user: { id: 'player' } }
 });
 vm.runInContext(`${loadRuntimeSource(root)}
   const originalArrayFrom = Array.from;
@@ -42,6 +42,7 @@ const actor = {
     writes++; saved = structuredClone(value);
   }
 };
+context.game.actors.set(actor.id, actor);
 const settings = { itemsOffsetX: 71, itemsOffsetY: -241, itemsSize: 100 };
 const keys = () => Array.from(hud.resolvedContainerItemSlots(actor, hud.actorLayout(actor), bag), entry => entry?.key ?? null);
 function check(expected) {

@@ -4323,8 +4323,8 @@ function movementDocument(token = uiState.token) {
 }
 
 function movementDocumentKey(tokenDocument) {
-  if (!tokenDocument) return "";
-  return String(tokenDocument.uuid ?? `${tokenDocument.parent?.id ?? "scene"}.${tokenDocument.id ?? "token"}`);
+  // Local state/queues belong to the exact TokenDocument, not a reusable UUID.
+  return tokenDocument ?? null;
 }
 
 function activeMovementTurn(tokenDocument) {
@@ -4412,10 +4412,13 @@ function queueMovementTurnStateWrite(tokenDocument, state) {
   const key = movementDocumentKey(tokenDocument);
   if (!key) return Promise.resolve(false);
   const payload = serializeMovementTurnState(state);
-  if (!payload) return Promise.resolve(false);
+  const capturedTurn = activeMovementTurn(tokenDocument);
+  if (!payload || capturedTurn?.key !== payload.turnKey) return Promise.resolve(false);
   const previous = movementTurnStateWrites.get(key) ?? Promise.resolve();
   const write = previous.catch(() => {}).then(async () => {
-    if (activeMovementTurn(tokenDocument)?.key !== payload.turnKey || tokenDocument.isOwner === false) return false;
+    const liveTurn = activeMovementTurn(tokenDocument);
+    if (liveTurn?.key !== payload.turnKey || liveTurn.combat !== capturedTurn.combat
+      || liveTurn.combatant !== capturedTurn.combatant || tokenDocument.isOwner === false) return false;
     await tokenDocument.setFlag(MODULE_ID, MOVEMENT_TURN_STATE_FLAG, payload);
     return true;
   }).catch(error => {
@@ -4428,7 +4431,7 @@ function queueMovementTurnStateWrite(tokenDocument, state) {
   return write;
 }
 
-function refreshMovementTurnStateFromFlag(tokenDocument) {
+function refreshMovementTurnStateFromFlag(tokenDocument, userId) {
   const turn = activeMovementTurn(tokenDocument);
   const key = movementDocumentKey(tokenDocument);
   if (!key) return;
@@ -4436,6 +4439,10 @@ function refreshMovementTurnStateFromFlag(tokenDocument) {
     movementTurnStates.delete(key);
     return;
   }
+  // An earlier flag write can be acknowledged after another move was already
+  // added locally. Do not replace that newer optimistic history with our echo.
+  if (userId && userId === game.user?.id && movementTurnStateWrites.has(key)
+    && movementTurnStates.get(key)?.turnKey === turn.key) return;
   const synced = movementTurnFlagState(tokenDocument, turn.key);
   if (synced) movementTurnStates.set(key, synced);
 }
@@ -11393,6 +11400,9 @@ Hooks.on("refreshToken", token => turnIndicatorSubsystem.onTokenDrawOrRefresh(to
 Hooks.on("drawToken", () => scheduleCustomAltTokenHudRefresh({ refreshContent: true }));
 Hooks.on("refreshToken", () => scheduleCustomAltTokenHudRefresh({ refreshContent: false }));
 Hooks.on("deleteToken", token => {
+  movementTurnStates.delete(token);
+  movementTurnStateWrites.delete(token);
+  movementUndoSuppression.delete(token);
   // A deleted displayed Token must not remain as a stale HUD address.
   if (token?.parent?.id === canvas?.scene?.id) scheduleRender();
   areaPreviewTargeting.onTokensChanged(token);
@@ -11456,7 +11466,7 @@ Hooks.on("updateActor", (actor, changes) => {
     if (String(hudActorId ?? "") === String(actor.id ?? "")) rerenderCoreTokenHud();
   }
 });
-Hooks.on("updateToken", (token, changes, operation = {}) => {
+Hooks.on("updateToken", (token, changes, operation = {}, userId) => {
   if (["x", "y", "elevation", "width", "height", "depth", "rotation", "shape", "hidden"]
     .some(key => Object.prototype.hasOwnProperty.call(changes ?? {}, key))) areaPreviewTargeting.onTokensChanged(token);
   targetingSubsystem.onUpdateToken(token, changes, operation);
@@ -11484,7 +11494,7 @@ Hooks.on("updateToken", (token, changes, operation = {}) => {
   customAltTokenHudRefreshOutline(token);
   const movementFlagChanged = Object.prototype.hasOwnProperty.call(changes?.flags?.[MODULE_ID] ?? {}, MOVEMENT_TURN_STATE_FLAG);
   if (movementFlagChanged) {
-    refreshMovementTurnStateFromFlag(token);
+    refreshMovementTurnStateFromFlag(token, userId);
     if (token?.parent === canvas?.scene && movementRangeSelectedTokenId() === token.id) scheduleMovementRangeOverlayRefresh();
     if (isHudSelectionActorId(token.actorId)) scheduleRender();
   } else if (isHudSelectionActorId(token.actorId)) scheduleRender();

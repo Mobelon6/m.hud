@@ -11,7 +11,7 @@ const context=vm.createContext({console,game,canvas,moduleSetting:(key,fallback)
  canEditHudResourceValues:()=>canEdit,canUseStatAdjuster:()=>canEdit,
  selectedTokenTargets:()=>selection,activeHudGroupEntries:()=>group,uiState:{token:null},MODULE_ID:'dio-combat-hud'});
 vm.runInContext(loadSpellPointsSource()+'\nglobalThis.spellPointsResource=createSpellPointsResourceAdapter({localize});',context);
-for(const name of ['collectionContents','hudActorCanRead','hudTokenCanRead','hudTargetCanExecute','magicResource','playerResourceKindAllowed','statAdjustmentSpec','resourceActorCanWrite','resourceSpecCanWrite','queueActorLayoutOperation','setHudResourceValue','adjustActorStat','uniqueStatTargets','runTargetSequence','adjustSelectedActorStats'])vm.runInContext(method(name),context);
+for(const name of ['collectionContents','hudActorCanRead','hudTokenCanRead','hudTargetCanExecute','magicResource','playerResourceKindAllowed','statAdjustmentSpec','resourceActorCanWrite','resourceSpecCanWrite','actorLayoutCanWrite','queueActorLayoutOperation','setHudResourceValue','adjustActorStat','uniqueStatTargets','runTargetSequence','adjustSelectedActorStats'])vm.runInContext(method(name),context);
 const makeActor=(id,type='character')=>{
  const actor={id,uuid:'Actor.'+id,type,isOwner:true,items:new Map(),flags:{},writes:[],
  getFlag(scope,key){

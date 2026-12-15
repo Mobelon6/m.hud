@@ -116,6 +116,7 @@ const suites = [
   'movement-ruler-context-behavior.cjs',
   'movement-ruler-undo-behavior.cjs',
   'movement-range-lifecycle-behavior.cjs',
+  'movement-state-write-behavior.cjs',
   'movement-budget-units-behavior.cjs',
   'token-distance-context-behavior.cjs',
   'movement-ruler-visual-regression.cjs',

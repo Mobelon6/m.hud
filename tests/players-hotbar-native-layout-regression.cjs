@@ -35,7 +35,7 @@ assert.match(dock, /set\(child, "display", "none"\)/);
 assert.match(dock, /nextLeft = hotbarRect\.right \+ controlsGap/);
 assert.match(dock, /positionAt\(state\.players, nextLeft, bottom\)/);
 assert.match(dock, /restoreVisibility\(state\.hotbar\)/);
-assert.match(dock, /new ResizeObserver\(queue\)/);
+assert.match(dock, /new ResizeObserver\(\(\) => \{\s*if \(state\.observer === observer\) queue\(\);/);
 assert.match(dock, /for \(const element of \[\.\.\.state\.styles\.keys\(\)\]\) restore\(element\)/);
 assert.doesNotMatch(css, /dio-hud-native-hotbar-dock/);
 

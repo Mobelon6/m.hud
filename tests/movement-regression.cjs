@@ -65,7 +65,7 @@ assert.match(main, /token\.control\?\.\(\{ releaseOthers: false, pan: false, ren
 assert.match(main, /for \(const hookName of \["sightRefresh", "visibilityRefresh"\]\) \{\s*Hooks\.on\(hookName, \(\) => \{\s*movementRangeSubsystem\.onVisibilityRefresh\(\)/);
 assert.match(main, /for \(const hookName of \["createWall", "updateWall", "deleteWall"[\s\S]*?movementRangeInvalidate/);
 
-const updateTokenBlock = main.match(/Hooks\.on\("updateToken", \(token, changes, operation = \{\}\) => \{[\s\S]*?\n\}\);/);
+const updateTokenBlock = main.match(/Hooks\.on\("updateToken", \(token, changes, operation = \{\}, userId\) => \{[\s\S]*?\n\}\);/);
 assert.ok(updateTokenBlock, "updateToken hook should be present");
 assert.match(updateTokenBlock[0], /positionChanged/);
 assert.match(updateTokenBlock[0], /movementActionChanged/);
@@ -125,7 +125,7 @@ assert.match(js, /function onTokenMoved\(tokenDocument, movement, operation, use
 assert.match(js, /if \(operation\?\.dioCombatHudUndo\)/);
 assert.match(js, /if \(user\?\.isSelf \|\| String\(user\?\.id/);
 assert.match(js, /await queueMovementTurnStateWrite\(tokenDocument, current\)/);
-assert.match(js, /Hooks\.on\("updateToken", \(token, changes, operation = \{\}\) =>/);
+assert.match(js, /Hooks\.on\("updateToken", \(token, changes, operation = \{\}, userId\) =>/);
 assert.match(js, /refreshMovementTurnStateFromFlag\(token\)/);
 }
 
@@ -153,7 +153,7 @@ assert.match(css, /\.dio-hud-movement-primary/);
 assert.match(css, /\.dio-hud-movement-trigger\.has-elevation/);
 assert.match(css, /\.dio-hud-movement-elevation[\s\S]*font-size:\s*11px/);
 
-const updateTokenBlock = main.match(/Hooks\.on\("updateToken", \(token, changes, operation = \{\}\) => \{[\s\S]*?\n\}\);/);
+const updateTokenBlock = main.match(/Hooks\.on\("updateToken", \(token, changes, operation = \{\}, userId\) => \{[\s\S]*?\n\}\);/);
 assert.ok(updateTokenBlock, "updateToken hook should be present");
 assert.match(updateTokenBlock[0], /movementActionChanged/);
 assert.match(updateTokenBlock[0], /scheduleMovementRangeOverlayRefresh\(\)/);
