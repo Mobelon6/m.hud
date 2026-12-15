@@ -44,9 +44,9 @@ export function createNativeInvocationTracker({environment,verifyNative,verifyMi
     uses.set(config,{...c,initial,kind,message,workflow:config.workflow??null,claimed:false});
     return true;
   }
-  function match(activity,config,message){
+  function match(activity,config,message,claim=null){
     const record=uses.get(config),c=context(activity);
-    if(!record||record.claimed||!c||record.message!==message||
+    if(!record||(claim?record.claim!==claim:record.claimed)||!c||record.message!==message||
       record.actor!==c.actor||record.item!==c.item||record.live!==c.live||
       record.id!==c.id||record.uuid!==c.uuid||record.workflow!==(config.workflow??null)||
       path(activity,config,message)!==record.kind)return null;
@@ -56,13 +56,15 @@ export function createNativeInvocationTracker({environment,verifyNative,verifyMi
     const record=match(activity,config,message);
     if(!record)return null;
     record.claimed=true;
-    return Object.freeze({initialConsume:record.initial,path:record.kind,workflow:record.workflow});
+    record.claim=Object.freeze({initialConsume:record.initial,path:record.kind,workflow:record.workflow});
+    return record.claim;
   }
   function peek(activity,config,message){
     const r=match(activity,config,message);
     return r?Object.freeze({initialConsume:r.initial,path:r.kind}):null;
   }
-  return Object.freeze({observe,peek,claim});
+  return Object.freeze({observe,peek,claim,has:config=>uses.has(config),
+    isCurrent:(activity,config,message,token)=>Boolean(token&&match(activity,config,message,token))});
 }
 
 // Native dialog context projection only: use a verified existing invocation

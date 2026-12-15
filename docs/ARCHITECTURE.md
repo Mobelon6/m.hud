@@ -49,3 +49,5 @@
 4D: native-remaining.js — экспериментальный opt-in adapter для фиксированных делимых расходов, temporary clone DataModel.updateSource и штатный consume; отключён до live проверки source isolation и deltas. Не вводит manual document updates.
 
 4D: native-invocation.js — изолированный tracker exact working config/message/clone/workflow, snapshot initial selection; pure base-level depleted native slot option projection. Никакой регистрации, native/Midi path verification остаётся внешним контрактом.
+
+4D: execution.js объединяет tracker, policy, binding, request service; возвращает native consume result или false, не вызывает use повторно. Explicit registration/adapters; production entry не подключён.
