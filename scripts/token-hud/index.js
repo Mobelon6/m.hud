@@ -801,15 +801,26 @@ export function createTokenHudSubsystem(deps) {
   }
 
   function syncTokenHudStealthyControlState(wrapper, app, spec, state = tokenHudStealthyFieldState(app, spec)) {
-    if (!(wrapper instanceof HTMLElement) || !state) return state;
+    if (!(wrapper instanceof HTMLElement)) return state;
     const data = wrapper._dioTokenHudStealthyData;
+    if (!state) {
+      if (data?.input instanceof HTMLInputElement) {
+        data.input.readOnly = true;
+        data.input.value = "";
+      }
+      return state;
+    }
     const input = data?.input ?? wrapper.querySelector?.(".dio-token-hud-stealthy-field-input");
     const masked = tokenHudStealthyValueMasked(state.actor, spec.kind, state.passive);
-    const editable = !masked && canEditTokenHudStealthy(app);
+    const sameTarget = !data || (tokenHudCanonicalToken(app?.object)?.document === data.tokenDocument
+      && tokenHudSameActor(state.actor, data.boundActor));
+    const editable = sameTarget && !masked && !data?.originalDisabled && canEditTokenHudStealthy(app)
+      && (game.user?.isGM || Boolean(state.flag && typeof state.runtime?.engine?.[spec.setterMethod] === "function"));
     if (input instanceof HTMLInputElement) {
-      input.disabled = false;
+      input.disabled = Boolean(data?.originalDisabled);
       input.readOnly = !editable;
-      if (masked) input.value = "?";
+      if (!sameTarget) input.value = "";
+      else if (masked) input.value = "?";
       else if (document.activeElement !== input) input.value = state.value ?? "";
     }
     updateTokenHudStealthyVisualState(wrapper, state.passive, { masked, editable });
@@ -837,7 +848,10 @@ export function createTokenHudSubsystem(deps) {
 
     const effect = flag?.effect ?? null;
     const effectId = effect?.id ?? effect?._id ?? null;
-    if (effectId && typeof liveActor.deleteEmbeddedDocuments === "function") {
+    if (effectId) {
+      const ownedEffect = liveActor.effects?.get?.(effectId);
+      if (!ownedEffect || (ownedEffect !== effect && (!ownedEffect.uuid || ownedEffect.uuid !== effect.uuid))
+        || typeof liveActor.deleteEmbeddedDocuments !== "function") return false;
       await liveActor.deleteEmbeddedDocuments("ActiveEffect", [effectId]);
       return true;
     }
@@ -931,6 +945,58 @@ export function createTokenHudSubsystem(deps) {
     return { button, onPointerdown, onClick, onContextMenu };
   }
 
+  function tokenHudStealthyEditContext(wrapper, app, spec) {
+    const data = wrapper?._dioTokenHudStealthyData;
+    const token = tokenHudCanonicalToken(app?.object);
+    if (!wrapper?.isConnected || !data || !token || token.document !== data.tokenDocument
+      || !tokenHudSameActor(token.actor, data.boundActor) || !canEditTokenHudStealthy(app)) return null;
+    const state = tokenHudStealthyFieldState(app, spec);
+    if (!state || !tokenHudSameActor(state.actor, token.actor)
+      || tokenHudStealthyValueMasked(state.actor, spec.kind, state.passive)) return null;
+    const setter = state.runtime?.engine?.[spec.setterMethod];
+    const bank = state.runtime?.api?.[spec.bankMethod];
+    if (!data.synthetic && (data.originalDisabled || (!game.user?.isGM && (!state.flag || typeof setter !== "function")))) return null;
+    if (data.synthetic && !(state.flag && typeof setter === "function") && typeof bank !== "function") return null;
+    return { token, actor: state.actor, state, setter, bank, data };
+  }
+
+  function guardTokenHudStealthyEdit(event, wrapper, app, spec) {
+    const target = wrapper?._dioTokenHudStealthyData?.input;
+    if (event.target !== target) return;
+    const raw = String(target.value ?? "").trim();
+    if (raw && Number.isFinite(Number(raw)) && tokenHudStealthyEditContext(wrapper, app, spec)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    syncTokenHudStealthyControlState(wrapper, app, spec);
+  }
+
+  async function applyTokenHudStealthyEdit(wrapper, app, spec, raw) {
+    const context = tokenHudStealthyEditContext(wrapper, app, spec);
+    const next = Number(String(raw ?? "").trim());
+    if (!context || !String(raw ?? "").trim() || !Number.isFinite(next)) return false;
+    const { token, actor, state, setter, bank, data } = context;
+    // The native GM listener is authoritative. Its async completion is not
+    // exposed by the DOM event; never infer a successful write from that event.
+    if (!data.synthetic && game.user?.isGM) return false;
+    if (data.editPending) return false;
+    data.editPending = true;
+    try {
+      if (state.flag && typeof setter === "function") await setter.call(state.runtime.engine, state.flag, next);
+      else await bank.call(state.runtime.api, token, next);
+      if (tokenHudCanonicalToken(token) !== token || !tokenHudSameActor(token.actor, actor)) return false;
+      const verified = tokenHudStealthyActiveBankState(state.runtime, token, spec);
+      // A manual edit does not declassify a private roll. Keep its audience.
+      // No privacy mutation on failure or on an unverified provider result.
+      return Boolean(verified && Number(verified.value) === next);
+    } catch (error) {
+      console.warn(`${MODULE_ID} | Failed to edit Stealthy ${spec.kind} value`, error);
+      return false;
+    } finally {
+      data.editPending = false;
+      syncRenderedCoreTokenHudStealthyState();
+    }
+  }
+
   function createTokenHudStealthyField(root, app, spec) {
     const input = root.querySelector(spec.inputSelector);
     if (!(input instanceof HTMLInputElement)) return null;
@@ -986,24 +1052,16 @@ export function createTokenHudSubsystem(deps) {
     valueMask.textContent = "?";
     valueMask.hidden = true;
     valueMask.setAttribute("aria-hidden", "true");
+    const guardChange = event => guardTokenHudStealthyEdit(event, wrapper, app, spec);
     const onNativeChange = async event => {
-      if (!canEditTokenHudStealthy(app)) return syncTokenHudStealthyControlState(wrapper, app, spec);
-      const raw = String(event.currentTarget?.value ?? "").trim();
-      const next = Number(raw);
-      if (!raw.length || !Number.isFinite(next)) return syncTokenHudStealthyControlState(wrapper, app, spec);
-      // Stealthy already owns a GM change listener on its native input. Players do
-      // not, so perform the same authoritative setter ourselves for them.
-      if (!game.user?.isGM) {
-        const state = tokenHudStealthyFieldState(app, spec);
-        const setter = state?.runtime?.engine?.[spec.setterMethod];
-        if (state?.flag && typeof setter === "function") {
-          try { await setter.call(state.runtime.engine, state.flag, next); }
-          catch (error) { console.warn(`${MODULE_ID} | Failed to edit Stealthy ${spec.kind} value`, error); }
-        }
+      if (game.user?.isGM) {
+        // Preserve the provider's original listener, without a second write.
+        setTimeout(() => syncRenderedCoreTokenHudStealthyState(), 0);
+        return;
       }
-      await clearTokenHudStealthyRollPrivacy(tokenHudSkillActor(app), spec.kind);
-      setTimeout(() => syncRenderedCoreTokenHudStealthyState(), 0);
+      await applyTokenHudStealthyEdit(wrapper, app, spec, event.currentTarget?.value);
     };
+    wrapper.addEventListener("change", guardChange, true);
     input.addEventListener("change", onNativeChange);
     wrapper.append(roll.button, input, valueMask);
 
@@ -1026,6 +1084,9 @@ export function createTokenHudSubsystem(deps) {
       originalDisabled,
       valueMask,
       onNativeChange,
+      guardChange,
+      tokenDocument: tokenHudCanonicalToken(app?.object)?.document,
+      boundActor: tokenHudCanonicalToken(app?.object)?.actor,
       anchor,
       spec,
       app
@@ -1045,6 +1106,11 @@ export function createTokenHudSubsystem(deps) {
         if (!state) {
           restoreTokenHudStealthyField(existing);
           return null;
+        }
+        if (tokenHudCanonicalToken(app?.object)?.document !== data.tokenDocument
+          || !tokenHudSameActor(state.actor, data.boundActor)) {
+          restoreTokenHudStealthyField(existing);
+          return createTokenHudStealthyFallback(root, app, spec);
         }
         if (document.activeElement !== data.input) data.input.value = state.value ?? "";
         const setterAvailable = typeof state.runtime?.engine?.[spec.setterMethod] === "function";
@@ -1098,31 +1164,11 @@ export function createTokenHudSubsystem(deps) {
     valueMask.setAttribute("aria-hidden", "true");
     updateTokenHudStealthyVisualState(wrapper, state.passive, { masked, editable });
 
+    const guardChange = event => guardTokenHudStealthyEdit(event, wrapper, app, spec);
     const onChange = async event => {
-      const data = wrapper._dioTokenHudStealthyData;
-      const currentRuntime = data?.runtime ?? tokenHudStealthyRuntime();
-      const currentFlag = data?.flag;
-      const currentSpec = data?.spec ?? spec;
-      const setter = currentRuntime?.engine?.[currentSpec.setterMethod];
-      if (!currentRuntime || wrapper.classList.contains("is-masked") || !canEditTokenHudStealthy(app)) return;
-      const raw = String(event.currentTarget?.value ?? "").trim();
-      const next = Number(raw);
-      if (!raw.length || !Number.isFinite(next)) return syncTokenHudStealthyControlState(wrapper, app, spec);
-      try {
-        if (currentFlag && typeof setter === "function") await setter.call(currentRuntime.engine, currentFlag, next);
-        else {
-          const token = tokenHudCanonicalToken(app?.object);
-          const bank = currentRuntime.api?.[currentSpec.kind === "stealth" ? "bankStealth" : "bankPerception"];
-          if (!token || typeof bank !== "function") return;
-          await bank.call(currentRuntime.api, token, next);
-        }
-        await clearTokenHudStealthyRollPrivacy(state.actor, spec.kind);
-        setTimeout(() => syncRenderedCoreTokenHudStealthyState(), 0);
-      } catch (_error) {
-        // Stealthy remains authoritative. A failed compatibility edit must not
-        // create parallel state inside Dio Combat HUD.
-      }
+      await applyTokenHudStealthyEdit(wrapper, app, spec, event.currentTarget?.value);
     };
+    wrapper.addEventListener("change", guardChange, true);
     input.addEventListener("change", onChange);
 
     wrapper.append(roll.button, input, valueMask);
@@ -1146,6 +1192,9 @@ export function createTokenHudSubsystem(deps) {
       actor: state.actor,
       spec,
       app,
+      tokenDocument: tokenHudCanonicalToken(app?.object)?.document,
+      boundActor: state.actor,
+      guardChange,
       onChange
     };
     return wrapper;
@@ -1154,7 +1203,10 @@ export function createTokenHudSubsystem(deps) {
   function ensureTokenHudStealthyCompatibility(root, app = null) {
     if (!(root instanceof HTMLElement)) return [];
     const runtime = tokenHudStealthyRuntime();
-    if (!runtime) return [];
+    if (!runtime) {
+      restoreTokenHudStealthyCompatibility(root);
+      return [];
+    }
 
     const controls = [];
     for (const spec of TOKEN_HUD_STEALTHY_FIELDS) {
@@ -1178,8 +1230,9 @@ export function createTokenHudSubsystem(deps) {
     const {
       input, icon, rollButton, rollPointerdown, rollClick, rollContextMenu,
       generatedIcon, sourceIcon, addedAriaLabel, originalReadOnly, originalDisabled, valueMask,
-      onNativeChange, anchor, onChange
+      onNativeChange, anchor, onChange, guardChange
     } = data;
+    if (guardChange) wrapper.removeEventListener("change", guardChange, true);
     if (onChange && input instanceof HTMLInputElement) input.removeEventListener("change", onChange);
     if (onNativeChange && input instanceof HTMLInputElement) input.removeEventListener("change", onNativeChange);
     if (rollButton instanceof HTMLElement) {
