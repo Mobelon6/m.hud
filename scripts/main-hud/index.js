@@ -63,11 +63,10 @@ export function createMainHudSubsystem(deps) {
     const showTempHp = hpTemp > 0;
     const ac = Number(actor.system?.attributes?.ac?.value ?? actor.system?.attributes?.ac ?? 0);
     const magic = magicResource(actor);
-    const canAdjustStats = canUseStatAdjuster(actor);
-    const spAdjustable = canAdjustStats && (fullMultiMode || Boolean(magic.editablePath));
-    const canDirectEditResources = !fullMultiMode && canEditHudResourceValues(actor);
-    const canDirectEditHp = canDirectEditResources;
-    const canDirectEditSp = canDirectEditResources && Boolean(magic.editablePath);
+    const canAdjustStats = canUseStatAdjuster(actor, "hp");
+    const spAdjustable = canUseStatAdjuster(actor, "sp") && (fullMultiMode || Boolean(magic.editablePath));
+    const canDirectEditHp = !fullMultiMode && canEditHudResourceValues(actor, "hp");
+    const canDirectEditSp = !fullMultiMode && canEditHudResourceValues(actor, "sp") && Boolean(magic.editablePath);
     const hpPct = hpMax > 0 ? Math.max(0, Math.min(100, (hpValue / hpMax) * 100)) : 0;
     const hpTempPct = hpMax > 0 ? Math.max(0, Math.min(100, (hpTemp / hpMax) * 100)) : 0;
     const spPct = magic.max > 0 ? Math.max(0, Math.min(100, (magic.value / magic.max) * 100)) : 0;
@@ -2201,7 +2200,7 @@ export function createMainHudSubsystem(deps) {
       }
   
       const statControl = event.target.closest?.("[data-stat-control]");
-      if (statControl && canUseStatAdjuster(actor)) {
+      if (statControl && canUseStatAdjuster(actor, statControl.dataset.statControl)) {
         event.preventDefault();
         event.stopPropagation();
         const kind = statControl.dataset.statControl;
@@ -2215,7 +2214,7 @@ export function createMainHudSubsystem(deps) {
       }
   
       const statAction = event.target.closest?.("[data-stat-action]");
-      if (statAction && canUseStatAdjuster(actor)) {
+      if (statAction && canUseStatAdjuster(actor, statAction.closest("[data-stat-adjuster]")?.dataset.statAdjuster)) {
         event.preventDefault();
         event.stopPropagation();
         const editor = statAction.closest("[data-stat-adjuster]");
@@ -2558,7 +2557,7 @@ export function createMainHudSubsystem(deps) {
         return;
       }
       const input = event.target.closest?.(".dio-hud-stat-adjuster input[type=\"number\"]");
-      if (!input || !canUseStatAdjuster(uiState.actor)) return;
+      if (!input || !canUseStatAdjuster(uiState.actor, input.closest("[data-stat-adjuster]")?.dataset.statAdjuster)) return;
       uiState.statAdjustValue = String(input.value ?? "1");
     });
   

@@ -2,13 +2,13 @@
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
 const main=fs.readFileSync(path.join(__dirname,'../scripts/main.js'),'utf8');
 const method=name=>main.match(new RegExp('(?:async )?function '+name+'\\([^]*?\\n\\}'))[0];
-let panel=true,direct=true,targets=[];
+let panel=true,direct=true,hpAllowed=true,spAllowed=true,targets=[];
 const game={user:{isGM:false},actors:new Map(),scenes:new Map()};
 const context=vm.createContext({console,game,canvas:{tokens:{placeables:[]}},handEquipmentReconcileQueues:new Map(),
- moduleSetting:key=>key==='allowPlayerResourcePanel'?panel:direct,
+ moduleSetting:key=>({allowPlayerResourcePanel:panel,allowPlayerHpSpEdit:direct,allowPlayerHpResourceEdit:hpAllowed,allowPlayerSpResourceEdit:spAllowed})[key],
  selectedTokenTargets:()=>targets,selectedUniqueActors:()=>targets.map(t=>t.actor),
  activeHudGroupEntries:()=>targets,magicResource:()=>({editablePath:null}),MODULE_ID:'dio-combat-hud'});
-for(const name of ['collectionContents','hudActorCanRead','hudTokenCanRead','hudTargetCanExecute','canUseStatAdjuster','canEditHudResourceValues','statAdjustmentSpec','resourceActorCanWrite','resourceSpecCanWrite','queueActorLayoutOperation','setHudResourceValue','adjustActorStat','uniqueStatTargets','runTargetSequence','adjustSelectedActorStats'])vm.runInContext(method(name),context);
+for(const name of ['collectionContents','hudActorCanRead','hudTokenCanRead','hudTargetCanExecute','playerResourceKindAllowed','canUseStatAdjuster','canEditHudResourceValues','statAdjustmentSpec','resourceActorCanWrite','resourceSpecCanWrite','queueActorLayoutOperation','setHudResourceValue','adjustActorStat','uniqueStatTargets','runTargetSequence','adjustSelectedActorStats'])vm.runInContext(method(name),context);
 function make(id,hp={value:20,max:30,effectiveMax:25,temp:6,tempmax:-5}){
  const actor={id,uuid:'Actor.'+id,isOwner:true,system:{attributes:{hp}},writes:[],async update(changes){
  this.writes.push(JSON.parse(JSON.stringify(changes)));
@@ -41,6 +41,14 @@ function make(id,hp={value:20,max:30,effectiveMax:25,temp:6,tempmax:-5}){
  panel=true;direct=false;assert.equal(await context.setHudResourceValue(a,'hp',10),false);
  await context.adjustSelectedActorStats(a,'hp','down',2);assert.equal(hp.value,18);
  direct=true;
+ hpAllowed=false;
+ assert.equal(await context.setHudResourceValue(a,'hp',8),false);
+ await context.adjustSelectedActorStats(a,'hp','down',2);assert.equal(hp.value,18);
+ assert.equal(context.canUseStatAdjuster(a,'sp'),true);
+ hpAllowed=true;spAllowed=false;
+ assert.equal(context.canUseStatAdjuster(a,'sp'),false);
+ assert.equal(context.canEditHudResourceValues(a,'hp'),true);
+ spAllowed=true;
  const b=make('b',{value:20,max:30,temp:0});targets=[{actor:a},{actor:a},{actor:b}];
  await context.adjustSelectedActorStats(a,'hp','down',3);assert.equal(hp.value,15);assert.equal(b.system.attributes.hp.value,17);
  targets=[{actor:a}];

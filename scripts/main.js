@@ -432,16 +432,23 @@ function relayoutRenderedCoreTokenHud() { return tokenHudSubsystem.relayout(); }
 function rerenderCoreTokenHud() { return tokenHudSubsystem.rerender(); }
 function teardownCoreTokenHudRadial(root) { return tokenHudSubsystem.teardown(root); }
 
-function canUseStatAdjuster(actor) {
-  if (game.user?.isGM) return true;
-  const actors = selectedUniqueActors(actor);
-  return Boolean(moduleSetting("allowPlayerResourcePanel", false) && actors.length && actors.every(candidate => candidate?.isOwner));
+function playerResourceKindAllowed(kind) {
+  if (kind === "hp") return moduleSetting("allowPlayerHpResourceEdit", true) !== false;
+  if (kind === "sp") return moduleSetting("allowPlayerSpResourceEdit", true) !== false;
+  return false;
 }
 
-function canEditHudResourceValues(actor) {
-  if (!actor) return false;
+function canUseStatAdjuster(actor, kind = "hp") {
+  if (!["hp", "sp"].includes(kind)) return false;
   if (game.user?.isGM) return true;
-  return Boolean(moduleSetting("allowPlayerHpSpEdit", false) && actor.isOwner);
+  const actors = selectedUniqueActors(actor);
+  return Boolean(playerResourceKindAllowed(kind) && moduleSetting("allowPlayerResourcePanel", false) && actors.length && actors.every(candidate => candidate?.isOwner));
+}
+
+function canEditHudResourceValues(actor, kind = "hp") {
+  if (!actor || !["hp", "sp"].includes(kind)) return false;
+  if (game.user?.isGM) return true;
+  return Boolean(playerResourceKindAllowed(kind) && moduleSetting("allowPlayerHpSpEdit", false) && actor.isOwner);
 }
 
 function normalizeHexColor(value, fallback = "#000000") {
@@ -608,7 +615,6 @@ function customDnd5eActorCounterDefinitions(actor) {
   for (const [key, definition] of Object.entries(worldCounters)) {
     if (!definition || typeof definition !== "object" || definition.type !== "number") continue;
     if (Array.isArray(definition.actorTypes) && definition.actorTypes.length && !definition.actorTypes.includes(actor.type)) continue;
-    if (Number(game.user?.role ?? 0) < Number(definition.viewRole ?? 1)) continue;
     definitions.set(String(key), { key: String(key), definition, source: "world" });
   }
 
@@ -617,14 +623,13 @@ function customDnd5eActorCounterDefinitions(actor) {
     // Values of world counters also live below flags.custom-dnd5e.counters, but
     // only actor-local counter definitions contain their own type metadata.
     if (!definition || typeof definition !== "object" || definition.type !== "number") continue;
-    if (Number(game.user?.role ?? 0) < Number(definition.viewRole ?? 1)) continue;
     definitions.set(String(key), { key: String(key), definition, source: "actor" });
   }
   return [...definitions.values()];
 }
 
 function customDnd5eInspirationCounter(actor) {
-  if (!actor || !customDnd5eIsActive()) return null;
+  if (!hudActorCanRead(actor) || !customDnd5eIsActive()) return null;
   const aliases = new Set(["inspiration", "вдохновение"]);
   const candidates = customDnd5eActorCounterDefinitions(actor)
     .map(candidate => {
@@ -640,53 +645,62 @@ function customDnd5eInspirationCounter(actor) {
 
   let match = candidates[0] ?? null;
   if (!match) {
-    // Also support a manually-created counter whose key is literally
-    // "inspiration" even if its definition is unavailable to this client.
+    // A known but inapplicable definition must not turn into a permissive
+    // legacy counter simply because it was not selected.
+    const worldDefinition = customDnd5eWorldActorCounters()[INSPIRATION_COUNTER_KEY];
+    const actorDefinition = actor.getFlag?.(CUSTOM_DND5E_ID, "counters")?.[INSPIRATION_COUNTER_KEY];
+    if (worldDefinition || actorDefinition?.type || !actor.isOwner) return null;
     const directValue = actor.getFlag?.(CUSTOM_DND5E_ID, `counters.${INSPIRATION_COUNTER_KEY}.value`);
     if (typeof directValue === "undefined") return null;
     match = { key: INSPIRATION_COUNTER_KEY, definition: {}, source: "direct", score: 100 };
   }
 
+  const role = Number(game.user?.role ?? 0);
+  if (role < Number(match.definition?.viewRole ?? 1)) return null;
   const property = `counters.${match.key}.value`;
   const rawValue = actor.getFlag?.(CUSTOM_DND5E_ID, property) ?? 0;
   const numericValue = Number(rawValue);
   const value = Number.isFinite(numericValue) ? numericValue : 0;
   const editRole = Number(match.definition?.editRole ?? 1);
-  const canEdit = Boolean(actor.isOwner && Number(game.user?.role ?? 0) >= editRole);
+  const canSpend = Boolean(actor.isOwner && role >= editRole);
+  const canEdit = canSpend && (game.user?.isGM || moduleSetting("allowPlayerInspirationEdit", true) !== false);
   return {
     key: match.key,
     property,
     value,
+    canSpend,
     canEdit,
     label: String(match.definition?.label ?? "Inspiration")
   };
 }
 
-async function setCustomDnd5eInspirationValue(actor, counter, nextValue) {
-  if (!actor || !counter?.property || !counter.canEdit) return false;
-  const value = Math.max(0, Math.min(INSPIRATION_COUNTER_MAX, Math.trunc(Number(nextValue) || 0)));
-  await actor.setFlag(CUSTOM_DND5E_ID, counter.property, value);
-  return true;
+async function changeCustomDnd5eInspiration(actor, delta, spend = false) {
+  const captured = customDnd5eInspirationCounter(actor);
+  if (!resourceActorCanWrite(actor) || !(spend ? captured?.canSpend : captured?.canEdit)) return false;
+  return queueActorLayoutOperation(actor, async () => {
+    if (!resourceActorCanWrite(actor)) return false;
+    const counter = customDnd5eInspirationCounter(actor);
+    if (counter?.property !== captured.property || !(spend ? counter?.canSpend : counter?.canEdit)) return false;
+    const current = Math.max(0, Math.trunc(Number(counter.value) || 0));
+    if (spend && current <= 0) {
+      ui.notifications?.info(localize("DIOHUD.InspirationCounter.Empty"));
+      return false;
+    }
+    const next = Math.max(0, Math.min(INSPIRATION_COUNTER_MAX, current + Math.sign(delta)));
+    if (next === current) return false;
+    await actor.setFlag(CUSTOM_DND5E_ID, counter.property, next);
+    return true;
+  });
 }
 
 async function adjustCustomDnd5eInspiration(actor, delta) {
-  const counter = customDnd5eInspirationCounter(actor);
-  if (!counter?.canEdit) return false;
-  const current = Math.max(0, Math.trunc(Number(counter.value) || 0));
-  const next = Math.max(0, Math.min(INSPIRATION_COUNTER_MAX, current + Math.sign(Number(delta) || 0)));
-  if (next === current) return false;
-  return await setCustomDnd5eInspirationValue(actor, counter, next);
+  const numeric = Number(delta);
+  if (!Number.isFinite(numeric) || !numeric) return false;
+  return changeCustomDnd5eInspiration(actor, numeric);
 }
 
 async function useCustomDnd5eInspiration(actor) {
-  const counter = customDnd5eInspirationCounter(actor);
-  if (!counter?.canEdit) return false;
-  const current = Math.max(0, Math.trunc(Number(counter.value) || 0));
-  if (current <= 0) {
-    ui.notifications?.info(localize("DIOHUD.InspirationCounter.Empty"));
-    return false;
-  }
-  return await setCustomDnd5eInspirationValue(actor, counter, current - 1);
+  return changeCustomDnd5eInspiration(actor, -1, true);
 }
 
 function renderCustomDnd5eInspiration(actor) {
@@ -696,11 +710,12 @@ function renderCustomDnd5eInspiration(actor) {
   const open = uiState.inspirationControlsActorId === actor.id;
   const busy = uiState.inspirationBusyActorId === actor.id;
   const editable = counter.canEdit && !busy;
+  const spendable = counter.canSpend && !busy;
   const tooltip = game.i18n.format("DIOHUD.InspirationCounter.Tooltip", { value });
   const hoverLabel = localize("DIOHUD.InspirationCounter.Label");
   return `<div class="dio-hud-inspiration${open ? " is-adjusting" : ""}${editable ? "" : " is-readonly"}" data-inspiration-counter data-counter-key="${escapeHTML(counter.key)}">
     <button class="dio-hud-inspiration-adjust dio-hud-inspiration-minus" type="button" data-command="adjust-inspiration" data-delta="-1" aria-label="${escapeHTML(localize("DIOHUD.InspirationCounter.Decrease"))}"${editable && value > 0 ? "" : " disabled"}>−</button>
-    <button class="dio-hud-inspiration-value dio-hud-control-tooltip" type="button" data-command="use-inspiration" data-hover-label="${escapeHTML(hoverLabel)}" aria-label="${escapeHTML(tooltip)}"${editable ? "" : " disabled"}><i class="dio-hud-inspiration-d20 fa-solid fa-dice-d20" aria-hidden="true"></i><span>${escapeHTML(value)}</span></button>
+    <button class="dio-hud-inspiration-value dio-hud-control-tooltip" type="button" data-command="use-inspiration" data-hover-label="${escapeHTML(hoverLabel)}" aria-label="${escapeHTML(tooltip)}"${spendable ? "" : " disabled"}><i class="dio-hud-inspiration-d20 fa-solid fa-dice-d20" aria-hidden="true"></i><span>${escapeHTML(value)}</span></button>
     <button class="dio-hud-inspiration-adjust dio-hud-inspiration-plus" type="button" data-command="adjust-inspiration" data-delta="1" aria-label="${escapeHTML(localize("DIOHUD.InspirationCounter.Increase"))}"${editable && value < INSPIRATION_COUNTER_MAX ? "" : " disabled"}>+</button>
   </div>`;
 }
@@ -4690,18 +4705,24 @@ function exhaustionDescription(level) {
 const EXHAUSTION_ARC_LEVELS = Object.freeze([1, 2, 3, 4, 5, 6]);
 
 function canEditExhaustion(actor) {
-  if (!actor) return false;
-  if (game.user?.isGM) return true;
-  return Boolean(actor.isOwner);
+  if (actor?.system?.attributes?.exhaustion == null || !resourceActorCanWrite(actor)) return false;
+  return Boolean(game.user?.isGM || moduleSetting("allowPlayerExhaustionEdit", true) !== false);
 }
 
 async function setActorExhaustionLevel(actor, level) {
-  if (!canEditExhaustion(actor)) return;
-  const safeLevel = Math.max(0, Math.min(99, Math.floor(Number(level) || 0)));
-  await actor.update({ "system.attributes.exhaustion": safeLevel });
+  if (!canEditExhaustion(actor) || level == null || String(level).trim() === "" || !Number.isFinite(Number(level))) return false;
+  return queueActorLayoutOperation(actor, async () => {
+    if (!canEditExhaustion(actor)) return false;
+    const configured = Number(CONFIG.DND5E?.conditionTypes?.exhaustion?.levels ?? 6);
+    const max = Number.isInteger(configured) && configured > 0 ? Math.min(6, configured) : 6;
+    const safeLevel = Math.max(0, Math.min(max, Math.floor(Number(level))));
+    if (safeLevel !== exhaustionLevel(actor)) await actor.update({ "system.attributes.exhaustion": safeLevel });
+    return true;
+  });
 }
 
 function renderExhaustionArc(actor, level) {
+  if (actor?.system?.attributes?.exhaustion == null) return "";
   const currentLevel = Math.max(0, Number(level) || 0);
   const hoverLevel = Math.max(0, Number(uiState.exhaustionHoverLevel) || 0);
   const centerX = 220;
@@ -7449,7 +7470,7 @@ function renderSymmetricCornerConeFronts(mainItem = null, offItem = null, offBlo
 }
 
 function statAdjusterMarkup(actor, kind) {
-  if (!kind || !canUseStatAdjuster(actor) || uiState.statEditor !== kind) return "";
+  if (!kind || !canUseStatAdjuster(actor, kind) || uiState.statEditor !== kind) return "";
   const isHp = kind === "hp";
   const label = isHp ? localize("DIOHUD.HP") : localize("DIOHUD.SP");
   const value = escapeHTML(uiState.statAdjustValue || "1");
@@ -7499,7 +7520,7 @@ function resourceSpecCanWrite(actor, spec) {
 }
 
 async function setHudResourceValue(actor, kind, rawValue, target = null) {
-  const valid = () => canEditHudResourceValues(actor) && resourceActorCanWrite(actor) &&
+  const valid = () => canEditHudResourceValues(actor, kind) && resourceActorCanWrite(actor) &&
     (!target || (target.actor === actor && hudTargetCanExecute(target)));
   if (!valid()) return false;
   const captured = statAdjustmentSpec(actor, kind);
@@ -7522,7 +7543,7 @@ async function setHudResourceValue(actor, kind, rawValue, target = null) {
 async function adjustActorStat(actor, kind, action, amount = 0) {
   // The caller fixes the group at launch. Never re-evaluate the live HUD selection
   // when executing the next member's adjustment.
-  if (!resourceActorCanWrite(actor) || (!game.user?.isGM && !moduleSetting("allowPlayerResourcePanel", false))) return false;
+  if (!resourceActorCanWrite(actor) || (!game.user?.isGM && (!playerResourceKindAllowed(kind) || !moduleSetting("allowPlayerResourcePanel", false)))) return false;
   const numeric = Number(amount);
   if (!Number.isFinite(numeric) || numeric < 0) return false;
   const delta = Math.trunc(numeric);
@@ -7606,7 +7627,7 @@ async function runTargetSequence(targets, callback, errorLabel = "Multi-token ac
 }
 
 async function adjustSelectedActorStats(actor, kind, action, amount = 0) {
-  if (!canUseStatAdjuster(actor)) return;
+  if (!canUseStatAdjuster(actor, kind)) return;
   const targets = uniqueStatTargets(actor);
   if (!targets.length) return false;
   const captured = targets.map(target => ({ ...target, spec: statAdjustmentSpec(target.actor, kind) }));
@@ -9377,6 +9398,10 @@ function getMainHudSettingsConfigClass() {
       if (game.user?.isGM) {
         await game.settings.set(MODULE_ID, "allowPlayerResourcePanel", Boolean(form?.querySelector?.('[name="allowPlayerResourcePanel"]')?.checked));
         await game.settings.set(MODULE_ID, "allowPlayerHpSpEdit", Boolean(form?.querySelector?.('[name="allowPlayerHpSpEdit"]')?.checked));
+        await game.settings.set(MODULE_ID, "allowPlayerHpResourceEdit", Boolean(form?.querySelector?.('[name="allowPlayerHpResourceEdit"]')?.checked));
+        await game.settings.set(MODULE_ID, "allowPlayerSpResourceEdit", Boolean(form?.querySelector?.('[name="allowPlayerSpResourceEdit"]')?.checked));
+        await game.settings.set(MODULE_ID, "allowPlayerInspirationEdit", Boolean(form?.querySelector?.('[name="allowPlayerInspirationEdit"]')?.checked));
+        await game.settings.set(MODULE_ID, "allowPlayerExhaustionEdit", Boolean(form?.querySelector?.('[name="allowPlayerExhaustionEdit"]')?.checked));
         const raw = String(form?.querySelector?.('[name="actorPickerBlacklist"]')?.value ?? "");
         const names = [...new Set(raw.split(/\r?\n/).map(value => value.trim()).filter(Boolean))];
         await game.settings.set(MODULE_ID, "actorPickerBlacklist", names);
@@ -9404,6 +9429,10 @@ function getMainHudSettingsConfigClass() {
         <fieldset class="dio-subsystem-settings-group"><legend>${escapeHTML(localize("DIOHUD.Settings.MainHudMenu.WorldGroup"))}</legend>
           ${subsystemSettingsCheckboxMarkup("allowPlayerResourcePanel", "DIOHUD.Settings.AllowPlayerResourcePanel.Name", "DIOHUD.Settings.AllowPlayerResourcePanel.Hint", Boolean(moduleSetting("allowPlayerResourcePanel", false)), !gm)}
           ${subsystemSettingsCheckboxMarkup("allowPlayerHpSpEdit", "DIOHUD.Settings.AllowPlayerHpSpEdit.Name", "DIOHUD.Settings.AllowPlayerHpSpEdit.Hint", Boolean(moduleSetting("allowPlayerHpSpEdit", false)), !gm)}
+          ${subsystemSettingsCheckboxMarkup("allowPlayerHpResourceEdit", "DIOHUD.Settings.AllowPlayerHpResourceEdit.Name", "DIOHUD.Settings.AllowPlayerHpResourceEdit.Hint", moduleSetting("allowPlayerHpResourceEdit", true) !== false, !gm)}
+          ${subsystemSettingsCheckboxMarkup("allowPlayerSpResourceEdit", "DIOHUD.Settings.AllowPlayerSpResourceEdit.Name", "DIOHUD.Settings.AllowPlayerSpResourceEdit.Hint", moduleSetting("allowPlayerSpResourceEdit", true) !== false, !gm)}
+          ${subsystemSettingsCheckboxMarkup("allowPlayerInspirationEdit", "DIOHUD.Settings.AllowPlayerInspirationEdit.Name", "DIOHUD.Settings.AllowPlayerInspirationEdit.Hint", moduleSetting("allowPlayerInspirationEdit", true) !== false, !gm)}
+          ${subsystemSettingsCheckboxMarkup("allowPlayerExhaustionEdit", "DIOHUD.Settings.AllowPlayerExhaustionEdit.Name", "DIOHUD.Settings.AllowPlayerExhaustionEdit.Hint", moduleSetting("allowPlayerExhaustionEdit", true) !== false, !gm)}
           <label class="dio-subsystem-settings-textarea${gm ? "" : " is-disabled"}"><span><strong>${escapeHTML(localize("DIOHUD.Settings.ActorPickerBlacklist.Name"))}</strong><small>${escapeHTML(localize("DIOHUD.Settings.ActorPickerBlacklist.WindowHint"))}</small></span><textarea name="actorPickerBlacklist" rows="6" spellcheck="false"${gm ? "" : " disabled"}>${escapeHTML(actorPickerBlacklistNames().join("\n"))}</textarea></label>
         </fieldset>
         ${subsystemSettingsFooterMarkup()}`;
@@ -10037,6 +10066,22 @@ function registerSettings() {
     type: Boolean,
     default: false,
     onChange: rerender
+  });
+  game.settings.register(MODULE_ID, "allowPlayerHpResourceEdit", {
+    name: "DIOHUD.Settings.AllowPlayerHpResourceEdit.Name", hint: "DIOHUD.Settings.AllowPlayerHpResourceEdit.Hint",
+    scope: "world", config: false, type: Boolean, default: true, onChange: rerender
+  });
+  game.settings.register(MODULE_ID, "allowPlayerSpResourceEdit", {
+    name: "DIOHUD.Settings.AllowPlayerSpResourceEdit.Name", hint: "DIOHUD.Settings.AllowPlayerSpResourceEdit.Hint",
+    scope: "world", config: false, type: Boolean, default: true, onChange: rerender
+  });
+  game.settings.register(MODULE_ID, "allowPlayerInspirationEdit", {
+    name: "DIOHUD.Settings.AllowPlayerInspirationEdit.Name", hint: "DIOHUD.Settings.AllowPlayerInspirationEdit.Hint",
+    scope: "world", config: false, type: Boolean, default: true, onChange: rerender
+  });
+  game.settings.register(MODULE_ID, "allowPlayerExhaustionEdit", {
+    name: "DIOHUD.Settings.AllowPlayerExhaustionEdit.Name", hint: "DIOHUD.Settings.AllowPlayerExhaustionEdit.Hint",
+    scope: "world", config: false, type: Boolean, default: true, onChange: rerender
   });
   tokenHudSubsystem.registerSettings();
   infoCardsSubsystem.registerSettings();

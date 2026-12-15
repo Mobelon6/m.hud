@@ -504,6 +504,22 @@
         "Save": "Save",
         "Saved": "Token menu settings saved."
       },
+      "AllowPlayerHpResourceEdit": {
+        "Name": "Allow HP changes",
+        "Hint": "Additional HP permission for both existing adjustment gestures."
+      },
+      "AllowPlayerSpResourceEdit": {
+        "Name": "Allow SP changes",
+        "Hint": "Additional Spell Points permission for both existing adjustment gestures."
+      },
+      "AllowPlayerInspirationEdit": {
+        "Name": "Allow manual Inspiration changes",
+        "Hint": "Allows adding/removing Inspiration manually; spending still follows Custom D&D5e permissions."
+      },
+      "AllowPlayerExhaustionEdit": {
+        "Name": "Allow exhaustion changes",
+        "Hint": "Allows owners to change exhaustion using the HUD arc."
+      },
       "AllowPlayerHpSpEdit": {
         "Name": "Allow players to edit HP and SP",
         "Hint": "Allows players to directly edit current HP and SP values in the solo HUD for actors they own."

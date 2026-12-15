@@ -25,6 +25,7 @@ const suites = [
   'target-selection-lifecycle.cjs',
   'spell-points-resource.cjs',
   'hp-resource-context.cjs',
+  'inspiration-exhaustion-context.cjs',
   'dnd5e-area-compatibility.cjs',
   'area-preview-targeting.cjs',
   'area-volume-behavior.cjs',
