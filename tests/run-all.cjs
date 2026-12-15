@@ -39,6 +39,7 @@ const suites = [
   'charge-edit-context.cjs',
   'effect-hud-permissions.cjs',
   'status-target-context.cjs',
+  'focused-status-authority.cjs',
   'dnd5e-area-compatibility.cjs',
   'area-preview-targeting.cjs',
   'area-document-lifecycle.cjs',

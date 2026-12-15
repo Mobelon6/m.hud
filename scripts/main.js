@@ -6184,14 +6184,15 @@ function customDnd5eSelectedStatusPropagationEnabled() {
   }
 }
 
-async function createFocusedConfiguredStatus(actor, statusId) {
+async function createFocusedConfiguredStatus(actor, statusId, target = { actor }) {
   const ActiveEffect = getDocumentClass("ActiveEffect");
   if (!ActiveEffect?.fromStatusEffect || typeof ActiveEffect.create !== "function") {
     throw new Error("Foundry ActiveEffect status API is unavailable.");
   }
 
   const effect = await ActiveEffect.fromStatusEffect(String(statusId));
-  if (!resourceActorCanWrite(actor) || !hudEffectPermission("apply") || !effect) return false;
+  if (!resourceActorCanWrite(actor) || !hudTargetCanExecute(target) || target.actor !== actor ||
+      !hudEffectPermission("apply") || !effect || actorConfiguredStatusEffect(actor, statusId)) return false;
   const bypassSelectedPropagation = customDnd5eSelectedStatusPropagationEnabled();
   const hadIgnoreFlag = Boolean(effect.getFlag?.(CUSTOM_DND5E_ID, "ignore"));
   if (bypassSelectedPropagation) {
@@ -6210,52 +6211,44 @@ async function createFocusedConfiguredStatus(actor, statusId) {
   // The flag is only a one-operation compatibility guard. Remove it afterwards
   // so a later status operation in normal full-multi mode retains Custom D&D's
   // configured selected-token behavior.
-  if (bypassSelectedPropagation && created && !hadIgnoreFlag) {
+  if (bypassSelectedPropagation && created && !hadIgnoreFlag &&
+      effectIsCurrentDocument(created) && created.parent === actor && created.isOwner) {
     try { await created.unsetFlag(CUSTOM_DND5E_ID, "ignore"); }
     catch (error) { console.warn(`${MODULE_ID} | Failed to clear temporary Custom D&D status guard`, error); }
   }
   return created;
 }
 
-async function deleteFocusedConfiguredStatus(actor, statusId) {
+async function deleteFocusedConfiguredStatus(actor, statusId, target = { actor }) {
   const effect = actorConfiguredStatusEffect(actor, statusId);
-  // deleteEmbeddedDocuments addresses Actor-owned effects only; a transferred
-  // Item effect with the same local id must not delete an unrelated effect.
-  if (!effect?.isOwner || effect.isConcealed ||
-      !collectionContents(actor.effects).includes(effect) ||
-      !resourceActorCanWrite(actor) || !hudEffectPermission("remove")) return false;
-
+  // Only the captured Actor-owned effect may be deleted by embedded id.
+  const valid = () => effect?.isOwner && !effect.isConcealed &&
+    collectionContents(actor.effects).includes(effect) &&
+    actorConfiguredStatusEffect(actor, statusId) === effect &&
+    resourceActorCanWrite(actor) && target.actor === actor && hudTargetCanExecute(target) &&
+    hudEffectPermission("remove");
+  if (!valid()) return false;
   const bypassSelectedPropagation = customDnd5eSelectedStatusPropagationEnabled();
   const hadIgnoreFlag = Boolean(effect.getFlag?.(CUSTOM_DND5E_ID, "ignore"));
-  if (bypassSelectedPropagation && !hadIgnoreFlag) {
-    // Custom D&D's deleteActiveEffect hook checks the same flag before it
-    // mirrors deletion to the other controlled tokens.
-    await effect.setFlag(CUSTOM_DND5E_ID, "ignore", true);
-  }
-
+  const addedGuard = bypassSelectedPropagation && !hadIgnoreFlag;
   try {
-    if (!resourceActorCanWrite(actor) || !hudEffectPermission("remove") ||
-        !collectionContents(actor.effects).includes(effect)) {
-      if (bypassSelectedPropagation && !hadIgnoreFlag && effect.isOwner &&
-          collectionContents(actor.effects).includes(effect)) await effect.unsetFlag(CUSTOM_DND5E_ID, "ignore");
-      return false;
-    }
+    if (addedGuard) await effect.setFlag(CUSTOM_DND5E_ID, "ignore", true);
+    if (!valid()) return false;
     await actor.deleteEmbeddedDocuments("ActiveEffect", [effect.id], { animate: false });
     return true;
-  } catch (error) {
-    // If deletion itself failed, restore the pre-operation flag state because
-    // the effect still exists on the actor.
-    if (bypassSelectedPropagation && !hadIgnoreFlag && actor.effects?.get?.(effect.id)) {
+  } finally {
+    if (addedGuard && effectIsCurrentDocument(effect) && effect.isOwner &&
+        effect.getFlag?.(CUSTOM_DND5E_ID, "ignore")) {
       try { await effect.unsetFlag(CUSTOM_DND5E_ID, "ignore"); }
       catch (restoreError) { console.warn(`${MODULE_ID} | Failed to restore Custom D&D status guard`, restoreError); }
     }
-    throw error;
   }
 }
 
 async function runManualActorGroupStatusAction(actor, statusId, active, targets = uniqueStatusTargets(actor)) {
-  return runTargetSequence(targets, async ({ actor: targetActor }) => {
-    if (!hudEffectPermission(active ? "apply" : "remove")) return false;
+  return runTargetSequence(targets, async target => {
+    const targetActor = target.actor;
+    if (!hudTargetCanExecute(target) || !hudEffectPermission(active ? "apply" : "remove")) return false;
     const currentlyActive = actorHasConfiguredStatus(targetActor, statusId);
     const shouldBeActive = Boolean(active);
     if (currentlyActive === shouldBeActive) return false;
@@ -6266,9 +6259,9 @@ async function runManualActorGroupStatusAction(actor, statusId, active, targets 
         await existing.update({ disabled: false });
         return true;
       }
-      return Boolean(await createFocusedConfiguredStatus(targetActor, statusId));
+      return Boolean(await createFocusedConfiguredStatus(targetActor, statusId, target));
     }
-    return await deleteFocusedConfiguredStatus(targetActor, statusId);
+    return await deleteFocusedConfiguredStatus(targetActor, statusId, target);
   }, "Manual actor-group status action failed");
 }
 
@@ -6314,7 +6307,7 @@ async function runStandardTokenHudStatusAction(actor, statusId, active, targets 
     // handler from dio-combat-hud.
     await hud.bind(anchor.token);
     if (!hudEffectPermission(active ? "apply" : "remove")) return false;
-    if (!nativeStatusSelectionMatches(targets) ||
+    if (hud.object !== anchor.token || !nativeStatusSelectionMatches(targets) ||
         !targets.every(target => statusTargetNeedsChange(target, statusId, active))) {
       return await runManualActorGroupStatusAction(actor, statusId, active, targets);
     }
@@ -6343,12 +6336,12 @@ async function runStandardTokenHudStatusAction(actor, statusId, active, targets 
     return await waitForStandardStatusOutcome(targets, statusId, active);
   } finally {
     try {
-      if (priorRendered && priorObject) {
+      if (hud.object === anchor.token && priorRendered && priorObject) {
         await hud.bind(priorObject);
         if (priorPalette && hud.activePalette !== priorPalette && typeof hud.togglePalette === "function") {
           hud.togglePalette(priorPalette, true);
         }
-      } else if (hud.rendered && typeof hud.close === "function") {
+      } else if (hud.object === anchor.token && hud.rendered && typeof hud.close === "function") {
         await hud.close();
       }
     } catch (restoreError) {
@@ -6389,10 +6382,13 @@ async function setSelectedStatusWithDuration(actor, statusId, value, unit) {
   const normalizedUnit = normalizedEffectTimerUnit(unit);
   const targets = uniqueStatusTargets(actor);
   await runConfiguredStatusAction(actor, String(statusId), true, targets);
-  for (const target of targets) {
-    if (!hudTargetCanExecute(target) || !hudEffectPermission("duration")) continue;
-    const effect = actorConfiguredStatusEffect(target.actor, statusId);
-    if (!effect?.isOwner || effect.disabled || effect.isConcealed) continue;
+  // Capture the resulting effects before any per-Actor timer write awaits.
+  // Never apply a later timer to a replacement effect with the same status/id.
+  const effects = targets.map(target => ({ target, effect: actorConfiguredStatusEffect(target.actor, statusId) }));
+  for (const { target, effect } of effects) {
+    if (!hudTargetCanExecute(target) || !hudEffectPermission("duration") ||
+        !effect?.isOwner || effect.disabled || effect.isConcealed ||
+        actorConfiguredStatusEffect(target.actor, statusId) !== effect || !effectIsCurrentDocument(effect)) continue;
     await setEffectTimer(effect, amount, normalizedUnit);
   }
   uiState.statusDurationValue = String(amount);
