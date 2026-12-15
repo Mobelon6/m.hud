@@ -8,7 +8,7 @@ const context=vm.createContext({console,game,canvas:{tokens:{placeables:[]}},han
  moduleSetting:key=>({allowPlayerResourcePanel:panel,allowPlayerHpSpEdit:direct,allowPlayerHpResourceEdit:hpAllowed,allowPlayerSpResourceEdit:spAllowed})[key],
  selectedTokenTargets:()=>targets,selectedUniqueActors:()=>targets.map(t=>t.actor),
  activeHudGroupEntries:()=>targets,magicResource:()=>({editablePath:null}),MODULE_ID:'dio-combat-hud'});
-for(const name of ['collectionContents','hudActorCanRead','hudTokenCanRead','hudTargetCanExecute','playerResourceKindAllowed','canUseStatAdjuster','canEditHudResourceValues','statAdjustmentSpec','resourceActorCanWrite','resourceSpecCanWrite','queueActorLayoutOperation','setHudResourceValue','adjustActorStat','uniqueStatTargets','runTargetSequence','adjustSelectedActorStats'])vm.runInContext(method(name),context);
+for(const name of ['collectionContents','hudActorCanRead','hudTokenCanRead','hudTargetCanExecute','playerResourceKindAllowed','canUseStatAdjuster','canEditHudResourceValues','statAdjustmentSpec','resourceActorCanWrite','resourceSpecCanWrite','actorLayoutCanWrite','queueActorLayoutOperation','setHudResourceValue','adjustActorStat','uniqueStatTargets','runTargetSequence','adjustSelectedActorStats'])vm.runInContext(method(name),context);
 function make(id,hp={value:20,max:30,effectiveMax:25,temp:6,tempmax:-5}){
  const actor={id,uuid:'Actor.'+id,isOwner:true,system:{attributes:{hp}},writes:[],async update(changes){
  this.writes.push(JSON.parse(JSON.stringify(changes)));

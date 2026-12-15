@@ -146,7 +146,7 @@ assert.match(main, /!operation\?\.\[HAND_EQUIPMENT_SYNC_OPTION\]/);
 assert.match(main, /function itemEquippedChangeValue\(changes\)/);
 assert.match(main, /hasOwnProperty\.call\(changes, "system\.equipped"\)/);
 assert.match(main, /hasOwnProperty\.call\(changes\.system, "equipped"\)/);
-assert.match(main, /queueActorHandEquipmentReconcile\(actor, \{ itemId: item\.id, equipped \}\)/);
+assert.match(main, /queueActorHandEquipmentReconcile\(actor, \{ itemId: item\.id, itemDocument: item, equipped \}\)/);
 
 // Shield -> off hand and shield/two-handed mutual exclusion.
 const reconcile = main.match(/async function reconcileActorHandsFromItemEquipmentChange\(actor, itemId, equipped\) \{[\s\S]*?\n\}/);
@@ -185,7 +185,7 @@ const context = {
   game: {
     i18n: { lang: "en", localize: key => lookup(en, key) || lookup(ru, key) || key },
     settings: { get() { return undefined; } },
-    user: { id: "u1" }
+    user: { id: "u1" }, actors: new Map()
   }
 };
 vm.createContext(context);
@@ -214,7 +214,7 @@ function mockItem(id, type, { equipped = true, shield = false, twoHanded = false
 function mockActor(items, hands = { main: null, off: null }) {
   const map = new Map(items.map(item => [item.id, item]));
   let layout = { version: 4, actions: { action: [], bonus: [], reaction: [], special: [] }, actionExcluded: { action: [], bonus: [], reaction: [], special: [] }, items: [], resources: [], hands: { ...hands } };
-  return {
+  const actor = {
     id: `actor-${Math.random()}`,
     name: "Test Actor",
     isOwner: true,
@@ -223,6 +223,8 @@ function mockActor(items, hands = { main: null, off: null }) {
     async setFlag(_module, key, value) { if (key === "layout") layout = structuredClone(value); },
     readHands() { return structuredClone(layout.hands); }
   };
+  context.game.actors.set(actor.id, actor);
+  return actor;
 }
 
 (async () => {

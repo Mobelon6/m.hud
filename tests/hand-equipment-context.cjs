@@ -3,11 +3,15 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),asse
 const {loadRuntimeSource}=require('./load-runtime-source.cjs');
 const source=loadRuntimeSource(path.resolve(__dirname,'..'));
 const context=vm.createContext({console,structuredClone,Hooks:{once(){},on(){}},window:{addEventListener(){}},
- ui:{notifications:{warn(){}}},game:{i18n:{lang:'en',localize:k=>k},settings:{get(){}},user:{id:'u'}}});
+ ui:{notifications:{warn(){}}},game:{actors:new Map(),scenes:new Map(),i18n:{lang:'en',localize:k=>k},settings:{get(){}},user:{id:'u'}}});
 vm.runInContext(source+'\n;globalThis.api={actorLayout,updateActorLayout,assignHandItem,handCandidates,ensureActorHandEquipmentBootstrap,queueActorHandEquipmentReconcile,queueActorLayoutOperation,reconcileActorHandsFromCurrentEquipment};',context);
 function model(uuid, hands={main:null,off:null}) {
  let layout={version:4,hands,items:['old'],resources:['item:mana']};
  const actor={id:'shared',uuid,name:uuid,isOwner:true,items:new Map(),getFlag(_m,k){return k==='layout'?structuredClone(layout):undefined;},async setFlag(_m,k,v){if(k==='layout')layout=structuredClone(v);}};
+ if(uuid.startsWith('Scene.')) {
+  const scene={id:uuid,tokens:new Map()}, token={id:'token',parent:scene,actor};
+  actor.isToken=true;actor.token=token;scene.tokens.set(token.id,token);context.game.scenes.set(scene.id,scene);
+ } else context.game.actors.set(actor.id,actor);
  function add(id,{equipped=false,two=false,type='weapon',shield=false}={}){
   const item={id,name:id,type,isOwner:true,system:{equipped,properties:new Set(two?['two']:[]),type:{value:shield?'shield':''}},
     writes:0,getFlag(){},async update(changes){this.writes++;this.system.equipped=changes['system.equipped'];}};

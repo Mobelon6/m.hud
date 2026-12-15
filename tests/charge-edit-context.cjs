@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
 const main=fs.readFileSync(path.join(__dirname,'../scripts/main.js'),'utf8');
 const method=name=>main.match(new RegExp('(?:async )?function '+name+'\\([^]*?\\n\\}'))[0];
-function load(env){const ctx=vm.createContext(env);for(const name of ["collectionContents","hudTargetCanExecute","resourceActorCanWrite","queueActorLayoutOperation","actorItemById","getActivityCollection","getActivities","getActivity","limitedUses","featureUses","chargeEditSpec","setResourceCharges","useResourceItem"])vm.runInContext(method(name),ctx);return ctx;}
+function load(env){const ctx=vm.createContext(env);for(const name of ["collectionContents","hudTargetCanExecute","resourceActorCanWrite","actorLayoutCanWrite","queueActorLayoutOperation","actorItemById","getActivityCollection","getActivities","getActivity","limitedUses","featureUses","chargeEditSpec","setResourceCharges","useResourceItem"])vm.runInContext(method(name),ctx);return ctx;}
 let allowed=true,sp=null,used=0;
 const game={user:{isGM:false},actors:new Map()};
 const env={game,handEquipmentReconcileQueues:new Map(),moduleSetting:()=>allowed,magicResource:()=>({document:sp}),runHudUse:(_kind,fn)=>fn()};

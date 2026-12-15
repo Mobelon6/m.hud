@@ -75,6 +75,7 @@ const suites = [
   'initiative-dialog-context.cjs',
   'inventory-equipment-regression.cjs',
   'hand-equipment-context.cjs',
+  'actor-layout-authority.cjs',
   'wallet-container-regression.cjs',
   'wallet-unarmed-context.cjs',
   'panels-regression.cjs',

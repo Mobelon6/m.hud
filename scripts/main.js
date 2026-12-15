@@ -1503,7 +1503,7 @@ async function updateActorLayout(actor, mutate) {
 
 // Called inside the Actor's queue, including by sheet reconciliation.
 async function writeActorLayout(actor, mutate) {
-  if (!actor?.isOwner) return false;
+  if (!actorLayoutCanWrite(actor)) return false;
   const layout = actorLayout(actor);
   const previousHands = { ...layout.hands };
   mutate(layout);
@@ -1519,7 +1519,7 @@ async function writeActorLayout(actor, mutate) {
       throw error;
     }
   }
-  if (!actor.isOwner) return false;
+  if (!actorLayoutCanWrite(actor)) return false;
   await actor.setFlag(MODULE_ID, "layout", layout);
   return true;
 }
@@ -1883,14 +1883,19 @@ function equipmentItemCanAttune(item) {
 
 async function toggleEquipmentItemState(actor, itemId, state) {
   const item = actor?.items?.get?.(itemId);
-  if (!actor?.isOwner || !item || !item.isOwner) return;
-  if (state === "equipped" && item.system && ("equipped" in item.system)) {
-    await item.update({ "system.equipped": !item.system.equipped });
-    return;
-  }
-  if (state === "attuned" && equipmentItemCanAttune(item)) {
-    await item.update({ "system.attuned": !item.system.attuned });
-  }
+  if (!actorLayoutCanWrite(actor) || !item?.isOwner) return false;
+  return queueActorLayoutOperation(actor, async () => {
+    if (actor.items?.get?.(itemId) !== item || !item.isOwner) return false;
+    if (state === "equipped" && item.system && ("equipped" in item.system)) {
+      await item.update({ "system.equipped": !item.system.equipped });
+      return true;
+    }
+    if (state === "attuned" && equipmentItemCanAttune(item)) {
+      await item.update({ "system.attuned": !item.system.attuned });
+      return true;
+    }
+    return false;
+  });
 }
 
 function limitedUses(document) {
@@ -2031,10 +2036,16 @@ async function setHandItemEquipped(item, equipped) {
 }
 
 async function syncHandEquipmentStates(actor, previousHands, nextHands) {
-  if (!actor?.isOwner) return;
+  if (!actorLayoutCanWrite(actor)) throw new Error("Actor unavailable during hand update");
   const before = handItemIdSet(previousHands);
   const after = handItemIdSet(nextHands);
   const removed = [...before].filter(id => !after.has(id));
+  const captured = new Map([...new Set([...before, ...after])].map(id => [id, actor.items?.get?.(id)]));
+  const valid = () => actorLayoutCanWrite(actor) && [...after].every(id => {
+    const item = captured.get(id);
+    return item && item.isOwner && actor.items?.get?.(id) === item
+      && Object.entries(nextHands).every(([hand, key]) => key !== id || handItemAllowed(item, hand));
+  });
   // Validate the requested equipment before removing anything.
   for (const [hand, id] of Object.entries(nextHands)) {
     if (!id) continue;
@@ -2045,19 +2056,23 @@ async function syncHandEquipmentStates(actor, previousHands, nextHands) {
   }
 
   for (const id of removed) {
-    const item = actor.items?.get?.(id);
+    if (!valid()) throw new Error("Hand item changed during update");
+    const item = captured.get(id);
+    if (actor.items?.get?.(id) !== item) continue;
     const handEquippable = item?.type === "weapon" || isShieldEquipment(item);
     if (!handEquippable) continue;
-    if (!actor.isOwner) throw new Error("Actor ownership changed during hand update");
+    if (!item.isOwner) throw new Error("Item ownership changed during hand update");
     await setHandItemEquipped(item, false);
   }
   // Only an explicit hand change can reassert equipment.
   for (const id of after) {
-    const item = actor.items?.get?.(id);
+    if (!valid()) throw new Error("Hand item changed during update");
+    const item = captured.get(id);
     const handEquippable = item?.type === "weapon" || isShieldEquipment(item);
-    if (!actor.isOwner || !handEquippable || !item.isOwner) throw new Error("Hand item changed during update");
+    if (!handEquippable) throw new Error("Hand item changed during update");
     await setHandItemEquipped(item, true);
   }
+  if (!valid()) throw new Error("Hand item changed during update");
 }
 
 function isTwoHanded(item) {
@@ -2102,7 +2117,7 @@ function handsEqual(a, b) {
 }
 
 async function persistHandLayoutOnly(actor, nextHands) {
-  if (!actor?.isOwner) return false;
+  if (!actorLayoutCanWrite(actor)) return false;
   const layout = actorLayout(actor);
   if (handsEqual(layout.hands, nextHands)) return false;
   layout.hands = { main: nextHands?.main ?? null, off: nextHands?.off ?? null };
@@ -2112,7 +2127,7 @@ async function persistHandLayoutOnly(actor, nextHands) {
 }
 
 async function reconcileActorHandsFromCurrentEquipment(actor) {
-  if (!actor?.isOwner) return false;
+  if (!actorLayoutCanWrite(actor)) return false;
   const layout = actorLayout(actor);
   const next = { ...layout.hands };
 
@@ -2161,7 +2176,7 @@ function otherEquippedOneHandedWeapon(actor, excludedIds = []) {
 }
 
 async function reconcileActorHandsFromItemEquipmentChange(actor, itemId, equipped) {
-  if (!actor?.isOwner) return false;
+  if (!actorLayoutCanWrite(actor)) return false;
   const item = actor.items?.get?.(itemId) ?? null;
   const layout = actorLayout(actor);
   const next = { ...layout.hands };
@@ -2217,23 +2232,30 @@ async function reconcileActorHandsFromItemEquipmentChange(actor, itemId, equippe
 
   let changed = false;
   if (!handsEqual(layout.hands, next)) {
-    await writeActorLayout(actor, handLayout => {
+    changed = await writeActorLayout(actor, handLayout => {
       handLayout.hands.main = next.main;
       handLayout.hands.off = next.off;
     });
-    changed = true;
+    if (!changed) return false;
   }
 
-  // Resolve sheet-level conflicts which may exist even when the conflicting
-  // item was not previously stored in a HUD hand slot.
+  // Resolve sheet-level conflicts only while the original sheet event remains
+  // valid. Native updates may have yielded to a different Item or Actor.
+  const sourceCurrent = () => actorLayoutCanWrite(actor) && item.isOwner
+    && actor.items?.get?.(item.id) === item && Boolean(item.system?.equipped);
+  if (!sourceCurrent()) return changed;
   if (isShieldEquipment(item)) {
     for (const candidate of currentEquippedHandItems(actor)) {
+      if (!sourceCurrent()) break;
+      if (actor.items?.get?.(candidate.id) !== candidate) continue;
       if (candidate.type === "weapon" && isTwoHanded(candidate) && String(candidate.id) !== String(item.id)) {
         changed = (await setHandItemEquipped(candidate, false)) || changed;
       }
     }
   } else if (item.type === "weapon" && isTwoHanded(item)) {
     for (const candidate of currentEquippedHandItems(actor)) {
+      if (!sourceCurrent()) break;
+      if (actor.items?.get?.(candidate.id) !== candidate) continue;
       if (isShieldEquipment(candidate)) changed = (await setHandItemEquipped(candidate, false)) || changed;
     }
   }
@@ -2241,12 +2263,23 @@ async function reconcileActorHandsFromItemEquipmentChange(actor, itemId, equippe
   return changed;
 }
 
+// Actor sheet operations may legitimately address hidden or off-scene owned
+// synthetic Actors. Check document identity separately from HUD visibility.
+function actorLayoutCanWrite(actor) {
+  if (!actor?.isOwner) return false;
+  if (!actor.isToken) return game.actors?.get?.(actor.id) === actor;
+  const token = actor.token;
+  const scene = token?.parent;
+  return Boolean(scene && game.scenes?.get?.(scene.id) === scene
+    && scene.tokens?.get?.(token.id) === token && token.actor === actor);
+}
+
 function queueActorLayoutOperation(actor, operation) {
-  if (!actor?.isOwner) return Promise.resolve(false);
+  if (!actorLayoutCanWrite(actor)) return Promise.resolve(false);
   // Linked Tokens share this Actor document; synthetic Tokens do not, even
   // when their base actor.id is the same. Serialize only the exact Actor.
   const previous = handEquipmentReconcileQueues.get(actor) ?? Promise.resolve(false);
-  const task = previous.catch(() => false).then(() => actor.isOwner ? operation() : false);
+  const task = previous.catch(() => false).then(() => actorLayoutCanWrite(actor) ? operation() : false);
   handEquipmentReconcileQueues.set(actor, task);
   const clear = () => {
     if (handEquipmentReconcileQueues.get(actor) === task) handEquipmentReconcileQueues.delete(actor);
@@ -2255,11 +2288,15 @@ function queueActorLayoutOperation(actor, operation) {
   return task;
 }
 
-function queueActorHandEquipmentReconcile(actor, { itemId = null, equipped = undefined, bootstrap = false } = {}) {
-  if (!actor?.isOwner) return Promise.resolve(false);
+function queueActorHandEquipmentReconcile(actor, { itemId = null, itemDocument = null, equipped = undefined, bootstrap = false } = {}) {
+  if (!actorLayoutCanWrite(actor)) return Promise.resolve(false);
+  const captured = itemDocument ?? actor.items?.get?.(itemId);
   return queueActorLayoutOperation(actor, async () => {
     try {
-      if (itemId && equipped !== undefined) return await reconcileActorHandsFromItemEquipmentChange(actor, itemId, equipped);
+      if (itemId && equipped !== undefined) {
+        if (!captured || actor.items?.get?.(itemId) !== captured || !captured.isOwner) return false;
+        return await reconcileActorHandsFromItemEquipmentChange(actor, itemId, equipped);
+      }
       if (bootstrap) return await reconcileActorHandsFromCurrentEquipment(actor);
       return false;
     } catch (error) {
@@ -2271,7 +2308,7 @@ function queueActorHandEquipmentReconcile(actor, { itemId = null, equipped = und
 }
 
 function ensureActorHandEquipmentBootstrap(actor) {
-  if (!actor?.isOwner || handEquipmentBootstrappedActors.has(actor)) return;
+  if (!actorLayoutCanWrite(actor) || handEquipmentBootstrappedActors.has(actor)) return;
   handEquipmentBootstrappedActors.add(actor);
   void queueActorHandEquipmentReconcile(actor, { bootstrap: true });
 }
@@ -11459,7 +11496,7 @@ Hooks.on("createItem", (item, operation = {}, userId) => {
   const actor = item.parent;
   refreshCombatCarouselForActor(actor);
   if (String(userId ?? "") === String(game.user?.id ?? "") && item?.system?.equipped && (item.type === "weapon" || isShieldEquipment(item))) {
-    void queueActorHandEquipmentReconcile(actor, { itemId: item.id, equipped: true });
+    void queueActorHandEquipmentReconcile(actor, { itemId: item.id, itemDocument: item, equipped: true });
   }
   if (isHudSelectionActorId(actor?.id)) scheduleRender();
 });
@@ -11472,7 +11509,7 @@ Hooks.on("updateItem", (item, changes, operation = {}, userId) => {
     && String(userId ?? "") === String(game.user?.id ?? "")
     && equipped !== undefined
     && (item.type === "weapon" || isShieldEquipment(item))) {
-    void queueActorHandEquipmentReconcile(actor, { itemId: item.id, equipped });
+    void queueActorHandEquipmentReconcile(actor, { itemId: item.id, itemDocument: item, equipped });
   }
   if (isHudSelectionActorId(actor?.id)) scheduleRender();
 });
