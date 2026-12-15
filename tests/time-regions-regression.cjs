@@ -94,7 +94,8 @@ assert.match(fs.readFileSync(path.join(root, 'scripts/main.js'), 'utf8'),
 assert.match(js, /const calendarSync = createCalendarSync\(\{/);
 assert.match(clock, /function nowMs\(\)[\s\S]*?game\?\.time\?\.serverTime[\s\S]*?Date\.now\(\)/,
   'Use Foundry synchronized server time, with Date.now only as a fallback.');
-assert.match(clock, /async function tick\(\)[\s\S]*?game\?\.paused[\s\S]*?game\?\.combat\?\.started/);
+assert.match(clock, /function canRun\(\)[\s\S]*?game\?\.paused[\s\S]*?game\?\.combats[\s\S]*?combat\.started/);
+assert.match(clock, /game\.users\?\.activeGM\?\.id === current\.id/);
 assert.match(clock, /Math\.floor\(remainder\)/);
 assert.match(clock, /game\.time\.advance\(wholeSeconds, \{ \[option\]: true \}\)/,
   'Only the calendar synchronizer should advance world time from elapsed real seconds.');

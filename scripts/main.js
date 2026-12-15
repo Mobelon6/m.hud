@@ -11326,9 +11326,18 @@ Hooks.on("pauseGame", paused => {
   calendarSync.resetAnchor();
   void combatCarousel?.syncPause?.(Boolean(paused));
 });
-Hooks.on("userConnected", () => combatCarousel?.render());
-Hooks.on("updateUser", () => combatCarousel?.render());
-Hooks.on("deleteUser", () => combatCarousel?.render());
+Hooks.on("userConnected", user => {
+  if (user?.isGM) calendarSync.resetAnchor();
+  combatCarousel?.render();
+});
+Hooks.on("updateUser", (_user, changes = {}) => {
+  if ("role" in changes) calendarSync.resetAnchor();
+  combatCarousel?.render();
+});
+Hooks.on("deleteUser", user => {
+  if (user?.isGM) calendarSync.resetAnchor();
+  combatCarousel?.render();
+});
 Hooks.on("dnd5e.postUseActivity", (activity, usageConfig, results) => {
   combatCarousel?.onActivityUsed?.(activity, usageConfig, results);
   return handleActivityAreaLifecycle(activity, usageConfig, results);

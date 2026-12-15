@@ -13,7 +13,9 @@ let settingEnabled = false;
 let interval = null;
 const game = {
   user: { id: 'gm-a', active: true, isGM: true },
-  users: [{ id: 'gm-a', active: true, isGM: true }],
+  users: Object.assign([{ id: 'gm-a', active: true, isGM: true }], {
+    get activeGM() { return this[0]; }
+  }),
   paused: false,
   combat: null,
   time: {
@@ -60,6 +62,7 @@ const step = async time => {
   game.paused = true;
   await step(110000);
   game.paused = false;
+  clock.resetAnchor();
   await step(110900);
   assert.equal(advances.length, 1, 'time spent paused must not be added afterward');
   await step(111100);
@@ -68,6 +71,7 @@ const step = async time => {
   game.combat = { started: true };
   await step(120000);
   game.combat = null;
+  clock.resetAnchor();
   await step(120500);
   assert.equal(advances.length, 2, 'combat time must remain with Foundry');
 

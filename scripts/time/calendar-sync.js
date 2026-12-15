@@ -5,6 +5,7 @@ export function createCalendarSync({ moduleId, setting, option, moduleSetting, c
   let lastMs = 0;
   let remainder = 0;
   let busy = false;
+  let running = false;
 
   function enabled() {
     return Boolean(moduleSetting(setting, false));
@@ -13,10 +14,15 @@ export function createCalendarSync({ moduleId, setting, option, moduleSetting, c
   function authority() {
     const current = game?.user;
     if (!current?.active || !current?.isGM) return false;
-    const activeGms = collectionContents(game?.users)
-      .filter(user => user?.active && user?.isGM)
-      .sort((a, b) => String(a?.id ?? "").localeCompare(String(b?.id ?? "")));
-    return Boolean(activeGms.length && String(activeGms[0]?.id ?? "") === String(current.id ?? ""));
+    // Use Core's election (including its GM/assistant preference).
+    return game.users?.activeGM?.id === current.id;
+  }
+
+  function canRun() {
+    if (!enabled() || !authority() || game?.paused) return false;
+    // World time is global; the tracker can be viewing another encounter.
+    return !collectionContents(game?.combats).some(combat => combat?.active && combat.started)
+      && !(game?.combat?.active !== false && game?.combat?.started);
   }
 
   function nowMs() {
@@ -27,21 +33,23 @@ export function createCalendarSync({ moduleId, setting, option, moduleSetting, c
   function resetAnchor() {
     lastMs = nowMs();
     remainder = 0;
+    running = canRun();
   }
 
   async function tick() {
+    if (timer == null) return;
     const now = nowMs();
-    if (!enabled() || !authority() || game?.paused || game?.combat?.started) {
+    const eligible = canRun();
+    if (!eligible || !running || !lastMs || now < lastMs) {
+      // Do not charge a new GM for time before election, or catch up
+      // a blocked interval after combat, pause or a clock correction.
       lastMs = now;
       remainder = 0;
-      return;
-    }
-    if (!lastMs) {
-      lastMs = now;
+      running = eligible;
       return;
     }
     if (busy) return;
-    const elapsed = Math.max(0, (now - lastMs) / 1000);
+    const elapsed = (now - lastMs) / 1000;
     lastMs = now;
     remainder += elapsed;
     const wholeSeconds = Math.floor(remainder);
@@ -51,7 +59,8 @@ export function createCalendarSync({ moduleId, setting, option, moduleSetting, c
     try {
       await game.time.advance(wholeSeconds, { [option]: true });
     } catch (error) {
-      remainder += wholeSeconds;
+      // A rejected request is not proof that the server did not commit.
+      // Do not replay an ambiguous write or restore pre-pause elapsed time.
       console.warn(`${moduleId} | Failed to synchronize calendar clock with real time`, error);
     } finally {
       busy = false;
@@ -63,7 +72,9 @@ export function createCalendarSync({ moduleId, setting, option, moduleSetting, c
     timer = null;
     lastMs = 0;
     remainder = 0;
-    busy = false;
+    running = false;
+    // An in-flight native advance cannot be cancelled by stopping this clock.
+    // Keep its lock until settlement, including across disable/enable.
   }
 
   function start() {

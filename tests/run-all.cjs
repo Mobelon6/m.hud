@@ -100,6 +100,7 @@ const suites = [
   'area-controller-lifecycle.cjs',
   'time-regions-regression.cjs',
   'calendar-sync-behavior.cjs',
+  'calendar-authority-behavior.cjs',
   'movement-regression.cjs',
   'movement-ruler-participants-regression.cjs',
   'movement-ruler-context-behavior.cjs',
