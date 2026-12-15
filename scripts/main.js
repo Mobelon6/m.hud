@@ -10996,6 +10996,7 @@ Hooks.on("deleteToken", token => {
   tokenDistanceSubsystem.onTokenDeleted(token);
   turnIndicatorSubsystem.onTokenDeleted(token);
   movementRulerSubsystem.onTokenDeleted(token);
+  movementRangeSubsystem.onTokenDeleted(token);
 });
 Hooks.on("hoverToken", (token, hovered) => { if (hovered) scheduleTokenResourceBarLayout(token); });
 Hooks.on("hoverToken", onHudDistanceIndicatorHoverToken);
@@ -11060,9 +11061,12 @@ Hooks.on("updateToken", (token, changes, operation = {}) => {
     movementRangeBeginMovement(token);
     movementRangeQueueAfterMovement(token);
   }
+  if (token?.parent === canvas?.scene && ["width", "height", "depth", "rotation", "shape", "level", "hidden"].some(key => Object.prototype.hasOwnProperty.call(changes ?? {}, key))) {
+    movementRangeSubsystem.onVisibilityRefresh();
+  }
   if (movementActionChanged) {
     const tokenId = String(token?.id ?? "");
-    if (tokenId && movementRangeSelectedTokenId() === tokenId) scheduleMovementRangeOverlayRefresh();
+    if (token?.parent === canvas?.scene && tokenId && movementRangeSelectedTokenId() === tokenId) scheduleMovementRangeOverlayRefresh();
     const hudTokenId = canvas?.hud?.token?.object?.id ?? canvas?.hud?.token?.object?.document?.id;
     if (String(hudTokenId ?? "") === tokenId) rerenderCoreTokenHud();
   }
@@ -11070,6 +11074,7 @@ Hooks.on("updateToken", (token, changes, operation = {}) => {
   const movementFlagChanged = Object.prototype.hasOwnProperty.call(changes?.flags?.[MODULE_ID] ?? {}, MOVEMENT_TURN_STATE_FLAG);
   if (movementFlagChanged) {
     refreshMovementTurnStateFromFlag(token);
+    if (token?.parent === canvas?.scene && movementRangeSelectedTokenId() === token.id) scheduleMovementRangeOverlayRefresh();
     if (isHudSelectionActorId(token.actorId)) scheduleRender();
   } else if (isHudSelectionActorId(token.actorId)) scheduleRender();
   const hudTokenId = canvas?.hud?.token?.object?.id ?? canvas?.hud?.token?.object?.document?.id;
@@ -11281,11 +11286,21 @@ for (const hookName of ["deleteRegion", "deleteMeasuredTemplate"]) {
   Hooks.on(hookName, document => areaLifecycle.forget(document));
 }
 for (const hookName of ["createWall", "updateWall", "deleteWall", "createRegion", "updateRegion", "deleteRegion"]) {
-  Hooks.on(hookName, () => {
+  Hooks.on(hookName, document => {
+    if (document?.parent !== canvas?.scene) return;
     movementRangeInvalidate({ clearCache: true, clearLayer: true });
+    scheduleMovementRangeOverlayRefresh();
     areaPreviewTargeting.onVisibilityChanged();
   });
 }
+Hooks.on("createToken", token => {
+  if (token?.parent === canvas?.scene) movementRangeSubsystem.onVisibilityRefresh();
+});
+Hooks.on("updateScene", scene => {
+  if (scene !== canvas?.scene) return;
+  movementRangeInvalidate({ clearCache: true, clearLayer: true });
+  scheduleMovementRangeOverlayRefresh();
+});
 for (const hookName of ["sightRefresh", "visibilityRefresh"]) {
   Hooks.on(hookName, () => {
     movementRangeSubsystem.onVisibilityRefresh();

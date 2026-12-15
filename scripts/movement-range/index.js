@@ -84,14 +84,33 @@ export function createMovementRangeSubsystem(deps) {
     });
   }
 
+  function movementRangeCurrentDocument(document) {
+    return Boolean(canvas?.ready && document?.parent === canvas.scene
+      && document.id && canvas.scene?.tokens?.get?.(document.id) === document);
+  }
+
+  function movementRangeVisibleToken(token) {
+    if (!token || token.destroyed || !movementRangeCurrentDocument(token.document)
+      || token.document.object !== token) return false;
+    return Boolean(game.user?.isGM || (!token.document.hidden && token.isVisible === true));
+  }
+
+  function movementRangeControlledToken() {
+    const controlled = (canvas?.tokens?.controlled ?? []).filter(token =>
+      token?.actor && token.document?.isOwner !== false && movementRangeVisibleToken(token));
+    return controlled.length === 1 ? controlled[0] : null;
+  }
+
+  function movementRangePending(token) {
+    return Boolean(token && movementRangeOverlayState.movementSequences.has(token.document));
+  }
+
   function movementRangeCachedControlledToken() {
     const cache = movementRangeOverlayState.cache;
     if (!cache) return null;
-    const controlled = (canvas?.tokens?.controlled ?? []).filter(token => token?.actor && token?.document?.isOwner !== false);
-    if (controlled.length !== 1) return null;
-    const token = controlled[0];
-    const tokenId = String(token?.id ?? token?.document?.id ?? "");
-    return tokenId && tokenId === String(cache.tokenId ?? "") ? token : null;
+    const token = movementRangeControlledToken();
+    return token && !movementRangePending(token) && cache.token === token
+      && cache.scene === canvas.scene && cache.level === canvas.level ? token : null;
   }
 
   function redrawMovementRangeOverlayFromCache() {
@@ -99,7 +118,12 @@ export function createMovementRangeSubsystem(deps) {
     if (!movementRangeOverlayEnabled() || !canvas?.ready || canvas?.grid?.isGridless) return;
     const cache = movementRangeOverlayState.cache;
     const token = movementRangeCachedControlledToken();
-    if (!cache || !token) return;
+    if (!cache || !token) {
+      movementRangeOverlayState.cache = null;
+      movementRangeOverlayState.tokenId = null;
+      if (movementRangeControlledToken() && !movementRangePending(movementRangeControlledToken())) scheduleMovementRangeOverlayRefresh();
+      return;
+    }
     const model = movementControlModel(token.actor, token);
     const selected = model?.entries?.find(entry => entry.type === model.selectedType) ?? model?.selected;
     const budget = Math.max(0, Number(selected?.remaining ?? (Number(model?.selected?.value ?? 0) - Number(model?.spent ?? 0))) || 0);
@@ -120,7 +144,8 @@ export function createMovementRangeSubsystem(deps) {
   function movementRangeTokenGeometry(token) {
     const doc = token?.document;
     return [doc?.x, doc?.y, doc?.elevation, doc?.width, doc?.height, doc?.rotation, doc?.level,
-      canvas?.grid?.size, canvas?.grid?.sizeX, canvas?.grid?.sizeY, canvas?.grid?.distance].join(":");
+      doc?.shape, doc?.depth, canvas?.level?.id, canvas?.grid?.size, canvas?.grid?.sizeX,
+      canvas?.grid?.sizeY, canvas?.grid?.distance].join(":");
   }
 
   function onVisibilityRefresh() {
@@ -148,18 +173,19 @@ export function createMovementRangeSubsystem(deps) {
   }
 
   function movementRangeSelectedTokenId() {
-    const controlled = (canvas?.tokens?.controlled ?? []).filter(token => token?.actor && token?.document?.isOwner !== false);
-    if (controlled.length !== 1) return null;
-    return String(controlled[0]?.id ?? controlled[0]?.document?.id ?? "") || null;
+    return movementRangeControlledToken()?.document.id ?? null;
   }
 
   function movementRangeBeginMovement(tokenDocument) {
-    const id = String(tokenDocument?.id ?? tokenDocument?.object?.id ?? "");
-    if (!id) return 0;
-    const sequence = (Number(movementRangeOverlayState.movementSequences.get(id)) || 0) + 1;
-    movementRangeOverlayState.movementSequences.set(id, sequence);
-    if (movementRangeSelectedTokenId() === id) movementRangeInvalidate({ clearCache: true, clearLayer: true });
-    return sequence;
+    if (!movementRangeCurrentDocument(tokenDocument) || !movementRangeVisibleToken(tokenDocument.object)) return null;
+    // Unique object identity survives overlapping movement and cannot collide
+    // with an old animation after canvas teardown or sequence-map cleanup.
+    const marker = {};
+    movementRangeOverlayState.movementSequences.set(tokenDocument, marker);
+    if (movementRangeControlledToken()?.document === tokenDocument) {
+      movementRangeInvalidate({ clearCache: true, clearLayer: true });
+    }
+    return marker;
   }
 
   function movementRangeAnimationPromise(tokenDocument) {
@@ -169,14 +195,11 @@ export function createMovementRangeSubsystem(deps) {
   }
 
   function movementRangeQueueAfterMovement(tokenDocument) {
-    const id = String(tokenDocument?.id ?? tokenDocument?.object?.id ?? "");
-    if (!id) return;
-    let sequence = Number(movementRangeOverlayState.movementSequences.get(id)) || 0;
-    if (!sequence) sequence = movementRangeBeginMovement(tokenDocument);
+    // Every accepted movement supersedes the earlier completion for this
+    // document, including overlapping native moveToken events.
+    const marker = movementRangeBeginMovement(tokenDocument);
+    if (!marker) return;
     void (async () => {
-      // moveToken is emitted once the movement update is accepted, while the
-      // Placeable may still be animating. Wait for Foundry's movement animation
-      // promise so pathfinding never runs against an in-flight Token.
       await Promise.resolve();
       const animation = movementRangeAnimationPromise(tokenDocument);
       if (animation) {
@@ -184,10 +207,17 @@ export function createMovementRangeSubsystem(deps) {
         catch (_error) {}
       }
       await new Promise(resolve => requestAnimationFrame(resolve));
-      if (Number(movementRangeOverlayState.movementSequences.get(id)) !== sequence) return;
-      movementRangeOverlayState.movementSequences.delete(id);
-      scheduleMovementRangeOverlayRefresh();
+      if (movementRangeOverlayState.movementSequences.get(tokenDocument) !== marker) return;
+      movementRangeOverlayState.movementSequences.delete(tokenDocument);
+      if (movementRangeCurrentDocument(tokenDocument)) scheduleMovementRangeOverlayRefresh();
     })();
+  }
+
+  function onTokenDeleted(tokenDocument) {
+    if (tokenDocument?.parent !== canvas?.scene) return;
+    movementRangeOverlayState.movementSequences.delete(tokenDocument);
+    movementRangeInvalidate({ clearCache: true, clearLayer: true });
+    scheduleMovementRangeOverlayRefresh();
   }
 
   function movementRangeSamePlane(source, other) {
@@ -209,13 +239,12 @@ export function createMovementRangeSubsystem(deps) {
   function movementRangeBlockingOffsets(token) {
     const blocked = new Set();
     for (const other of canvas?.tokens?.placeables ?? []) {
-      if (!other || other === token || String(other.id ?? "") === String(token?.id ?? "")) continue;
+      if (other === token || !movementRangeVisibleToken(other)) continue;
       if (!movementRangeSamePlane(token, other)) continue;
       // For players, unseen Tokens must not affect the visible reachable-area
       // silhouette. A hidden/invisible blocker would otherwise reveal its exact
       // occupied cells as a hole in the overlay. Token#isVisible applies the
       // current user's Foundry vision/detection semantics.
-      if (!game.user?.isGM && (other.document?.hidden || other.isVisible === false)) continue;
       let offsets = [];
       try { offsets = other.document?.getOccupiedGridSpaceOffsets?.() ?? []; }
       catch (_error) { offsets = []; }
@@ -285,7 +314,7 @@ export function createMovementRangeSubsystem(deps) {
   function movementRangeReachableCells(token, budget, movementType, blockedOffsets = movementRangeBlockingOffsets(token)) {
     const grid = canvas?.grid;
     const tokenDocument = token?.document;
-    if (!grid || grid.isGridless || !tokenDocument || budget < 0) return [];
+    if (!grid || grid.isGridless || !tokenDocument || !Number.isFinite(budget) || budget < 0) return [];
     const startPosition = {
       x: Number(tokenDocument.x ?? 0),
       y: Number(tokenDocument.y ?? 0),
@@ -364,7 +393,7 @@ export function createMovementRangeSubsystem(deps) {
   function movementRangeCellCurrentlyVisible(offset, elevation = 0) {
     const visibility = canvas?.visibility;
     if (!visibility?.tokenVision) return true;
-    if (typeof visibility.testVisibility !== "function") return true;
+    if (typeof visibility.testVisibility !== "function") return Boolean(game.user?.isGM);
     const vertices = movementRangeCellVertices(offset);
     let center;
     try { center = canvas.grid.getCenterPoint(offset); }
@@ -639,9 +668,10 @@ export function createMovementRangeSubsystem(deps) {
     if (!gridLayer) return;
     gridLayer.clearHighlightLayer?.(MOVEMENT_RANGE_HIGHLIGHT_ID);
     if (!movementRangeOverlayEnabled() || !canvas?.ready || canvas?.grid?.isGridless) return;
-    const controlled = (canvas?.tokens?.controlled ?? []).filter(token => token?.actor && token?.document?.isOwner !== false);
-    if (controlled.length !== 1) return;
-    const token = controlled[0];
+    movementRangeOverlayState.cache = null;
+    movementRangeOverlayState.tokenId = null;
+    const token = movementRangeControlledToken();
+    if (!token || movementRangePending(token)) return;
     const model = movementControlModel(token.actor, token);
     if (!model) return;
     const selected = model.entries.find(entry => entry.type === model.selectedType) ?? model.selected;
@@ -654,6 +684,8 @@ export function createMovementRangeSubsystem(deps) {
     movementRangeOverlayState.cache = {
       tokenId,
       token,
+      scene: canvas.scene,
+      level: canvas.level,
       geometry: movementRangeTokenGeometry(token),
       blockedOffsets,
       budget,
@@ -705,6 +737,7 @@ export function createMovementRangeSubsystem(deps) {
     scheduleRefresh: scheduleMovementRangeOverlayRefresh,
     scheduleRedraw: scheduleMovementRangeOverlayRedraw,
     onVisibilityRefresh,
+    onTokenDeleted,
     selectedTokenId: movementRangeSelectedTokenId,
     beginMovement: movementRangeBeginMovement,
     queueAfterMovement: movementRangeQueueAfterMovement,
