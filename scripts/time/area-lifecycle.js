@@ -29,16 +29,17 @@ export function createAreaLifecycle({ moduleId, enabled, durationFor, requiresCo
     catch { return false; }
   };
   function forget(document) {
-    const old = documents.get(document.uuid);
-    if (!old) return;
+    const old = documents.get(document?.uuid);
+    if (!old || old.document !== document) return;
     const entries = byEffect.get(old.effectUuid);
     entries?.delete(document.uuid);
     if (!entries?.size) byEffect.delete(old.effectUuid);
     documents.delete(document.uuid);
   }
   function register(document) {
-    if (!document?.uuid) return;
-    forget(document);
+    if (!document?.uuid || resolve(document.uuid) !== document) return;
+    const previous = documents.get(document.uuid);
+    if (previous) forget(previous.document);
     const data = read(document);
     if (!data?.runId || !data.effectUuid) return;
     documents.set(document.uuid, { ...data, document });
@@ -66,7 +67,7 @@ export function createAreaLifecycle({ moduleId, enabled, durationFor, requiresCo
       && Number(actual.value) * seconds[actual.units] === Number(expected.value) * seconds[expected.units];
   }
   function candidate(effect, record) {
-    if (!live(effect) || effect.parent.uuid !== record.actor?.uuid || record.before.has(effect.uuid)) return false;
+    if (!live(effect) || effect.parent !== record.actor || resolve(effect.uuid) !== effect || record.before.has(effect.uuid)) return false;
     if (requiresConcentration(record.activity) && !concentrationDisabled()) return isConcentration(effect);
     const application = effect.flags?.dae?.applicationData;
     if (application?.itemCardUuid && record.cardUuid && application.itemCardUuid !== record.cardUuid) return false;
@@ -79,28 +80,50 @@ export function createAreaLifecycle({ moduleId, enabled, durationFor, requiresCo
   }
   function controller(record, workflow) {
     // Existing explicit native links are stronger evidence than origin matching.
-    const linked = record.areas.map(d => resolve(d.flags?.dnd5e?.dependentOn)).filter(Boolean);
+    const dependencies = new Set(record.areas.map(d => d.flags?.dnd5e?.dependentOn).filter(Boolean));
     const cardEffect = workflow?.chatCard?.system?.concentration;
-    if (cardEffect) linked.push(record.actor?.effects?.get?.(cardEffect));
-    const explicit = [...new Set(linked)].filter(e => live(e) && !record.before.has(e.uuid));
-    if (explicit.length === 1) return explicit[0];
-    if (explicit.length > 1) return null;
+    if (cardEffect) {
+      const effect = record.actor?.effects?.get?.(cardEffect);
+      if (!effect?.uuid) return { conflict: true };
+      dependencies.add(effect.uuid);
+    }
+    if (dependencies.size) {
+      if (dependencies.size !== 1) return { conflict: true };
+      const effect = resolve([...dependencies][0]);
+      const concentration = requiresConcentration(record.activity) && !concentrationDisabled();
+      if (!live(effect) || effect.parent !== record.actor || record.before.has(effect.uuid)
+        || (concentration && !isConcentration(effect))) return { conflict: true };
+      return { effect };
+    }
     const effects = [...contents(record.results?.effects), ...contents(record.actor?.effects)];
     const valid = [...new Map(effects.filter(e => candidate(e, record)).map(e => [e.uuid, e])).values()];
     // Never choose arbitrarily between multiple effects or use target-local effects.
-    return valid.length === 1 ? valid[0] : null;
+    return valid.length === 1 ? { effect: valid[0] } : { conflict: valid.length > 1 };
   }
-  async function finish(record, workflow = null) {
+  function currentUseArea(document, record) {
+    if (!document?.uuid || resolve(document.uuid) !== document
+      || !["Region", "MeasuredTemplate"].includes(document.documentName)) return false;
+    const saved = read(document);
+    return !saved || saved.runId === record.runId;
+  }
+  async function finish(record, workflow = null, { preamble = false } = {}) {
     if (!record || record.settled || !enabled()) return;
     if (record.task) return record.task;
     record.task = (async () => {
       const ids = new Set(contents(workflow?.templateUuids));
       for (const uuid of ids) { const doc = resolve(uuid); if (doc && !record.areas.includes(doc)) record.areas.push(doc); }
-      record.areas = record.areas.filter(d => d?.uuid && resolve(d.uuid));
-      if (!record.areas.length) { record.settled = true; return; }
+      record.areas = [...new Set(record.areas)].filter(d => currentUseArea(d, record));
+      if (!record.areas.length) { if (!preamble) record.settled = true; return; }
       if (record.cancelled || workflow?.aborted) return;
-      let effect = controller(record, workflow);
+      const selection = controller(record, workflow);
+      let effect = selection.effect;
       if (!effect) {
+        if (preamble) return;
+        if (selection.conflict) {
+          record.settled = true;
+          console.warn(`${moduleId} | Conflicting area controllers for use`, record.runId);
+          return;
+        }
         // Native concentration creation is asynchronous under Midi. Only call
         // finish after PreambleComplete/complete, never during postUseActivity.
         // A cancelled, explicitly non-concentrating use must not gain a fake timer.
@@ -119,6 +142,7 @@ export function createAreaLifecycle({ moduleId, enabled, durationFor, requiresCo
       }
       for (const document of record.areas) {
         if (record.cancelled || workflow?.aborted) break;
+        if (!currentUseArea(document, record)) continue;
         const existing = document.flags?.dnd5e?.dependentOn;
         if (existing && existing !== effect.uuid) continue;
         const data = { runId: record.runId, effectUuid: effect.uuid, actorUuid: record.actor?.uuid,
@@ -128,7 +152,10 @@ export function createAreaLifecycle({ moduleId, enabled, durationFor, requiresCo
         if (!existing) update["flags.dnd5e.dependentOn"] = effect.uuid;
         await document.update(update);
         register(document);
+        // The controller can end while the asynchronous link write is in
+        // flight, before the deletion hook knows about this Region.
         if (record.cancelled || workflow?.aborted) await cleanup(document, data, "workflow-abort", true);
+        else if (!live(effect) || resolve(effect.uuid) !== effect) enqueue(effect.uuid, "updateActiveEffect");
       }
       if (record.cancelled && resolve(effect.uuid) && effect.flags?.[moduleId]?.regionMaintenance?.runId === record.runId) {
         await effect.delete({ dioCombatHudLifecycleEnded: "workflow-abort" });
@@ -153,7 +180,12 @@ export function createAreaLifecycle({ moduleId, enabled, durationFor, requiresCo
     const record = uses.get(workflow);
     if (!record || workflow?.aborted) return;
     if (preamble && !requiresConcentration(record.activity)) return;
-    void finish(record, workflow).catch(report);
+    // If completion arrives while preamble is writing links, retry once
+    // after that task. A preamble without a controller is not terminal.
+    const pending = record.task;
+    if (!preamble && pending) {
+      void pending.then(() => finish(record, workflow)).catch(report);
+    } else void finish(record, workflow, { preamble }).catch(report);
   }
   function abort(workflow) {
     const record = uses.get(workflow);
@@ -179,6 +211,7 @@ export function createAreaLifecycle({ moduleId, enabled, durationFor, requiresCo
     if (!initiating && !owner(resolve(data.actorUuid))) return;
     const current = resolve(document.uuid);
     if (!current) { forget(document); return; }
+    if (current !== document) return;
     const saved = read(current);
     if (saved?.runId !== data.runId || saved.effectUuid !== data.effectUuid) return;
     const dependency = current.flags?.dnd5e?.dependentOn;
@@ -204,12 +237,14 @@ export function createAreaLifecycle({ moduleId, enabled, durationFor, requiresCo
     const records = [...entries].map(key => documents.get(key)).filter(Boolean);
     if (!records.some(r => owner(resolve(r.actorUuid)))) return;
     const effect = resolve(uuid);
-    if (effect && !checks.some(c => due(effect, c.event, c.context))) return;
+    if (effect && live(effect) && !checks.some(c => due(effect, c.event, c.context))) return;
     // Core/DAE had a full event-loop turn to act. Remove only linked residual
     // areas; never override a third-party effect's expiry/delete policy.
     for (const data of records) await cleanup(data.document, data, "lifecycle-backstop");
     // Only our own synthetic controller is disposable regardless of global policy.
-    if (effect && effect.flags?.[moduleId]?.regionMaintenance?.maintenance && !byEffect.has(uuid)) {
+    if (effect && resolve(uuid) === effect && effect.flags?.[moduleId]?.regionMaintenance?.maintenance
+      && records.some(r => r.runId === effect.flags[moduleId].regionMaintenance.runId)
+      && !byEffect.has(uuid)) {
       await effect.delete({ dioCombatHudLifecycleEnded: "expiry" });
     }
   }

@@ -45,7 +45,7 @@ assert.match(main, /cachedTargetPresentation: new Map\(\)/);
 assert.match(main, /function hudTargetContextPresentation\(token\)/);
 assert.match(main, /hudTargetConfirmationState\.cachedTargetPresentation\.get\(id\)/);
 assert.match(main, /hudTargetConfirmationState\.cachedTargetPresentation\.set\(id, presentation\)/);
-assert.match(main, /cacheHudTargetConfirmationPresentations\(hudTargetSelectedTokens\(\)\)/);
+assert.match(main, /const selected = hudTargetSelectedTokens\(\)\.filter\(token => hudTargetTokenById\(hudTargetTokenId\(token\)\) === token\);[\s\S]*?cacheHudTargetConfirmationPresentations\(selected\)/);
 
 // Both world settings are hidden from the flat list and exposed through the lifecycle submenu.
 assert.match(main, /const INSTANT_REGION_CLEANUP_SETTING = "deleteInstantRegionsAfterDamage"/);

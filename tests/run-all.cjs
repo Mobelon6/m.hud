@@ -98,6 +98,7 @@ const suites = [
   'timed-cast-dialog-controls.cjs',
   'effects-regression.cjs',
   'time-regions-regression.cjs',
+  'area-controller-lifecycle.cjs',
   'calendar-sync-behavior.cjs',
   'movement-regression.cjs',
   'movement-ruler-participants-regression.cjs',
