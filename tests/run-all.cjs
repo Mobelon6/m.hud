@@ -50,6 +50,7 @@ const suites = [
   'dnd5e-summon-import-behavior.cjs',
   'compatibility-regression.cjs',
   'settings-regression.cjs',
+  'settings-inventory-contract.cjs',
   'main-hud-settings-submit.cjs',
   'restricted-settings-submit.cjs',
   'preset-settings-identity.cjs',

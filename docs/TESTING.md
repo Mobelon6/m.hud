@@ -128,3 +128,5 @@ CI №16 (892448c): 70/71 PASS; единственный FAIL main-hud-regressio
 4E: [единый live runbook](audit/ACTIVITY-EXECUTION-LIVE.md) объединяет RQ/NATIVE и новый E2E native Activity.use + real User.query/approval/deltas/refund на disposable fixture. Fixture guard model PASS; обе реальные версии NOT RUN.
 
 5B: [ROLL-01–05](audit/ROLL-REVISION-LIVE.md) — ручной native Roll/ChatMessage roundtrip, self-only synthetic card, cleanup. Модель теста PASS; реальный Foundry NOT RUN.
+
+10D.3c: `node tools/settings-inventory.cjs` загружает все manifest entries, включая диагностику. `node tests/settings-inventory-contract.cjs` входит в run-all: baseline IDs/scope/type/default, menu access, additive settings, duplicate check, RU/EN key parity and registered labels. Это init model, не браузер/Foundry. Сводная [матрица интеграций](audit/INTEGRATION-ACCEPTANCE.md) применяется в этапе 11.

@@ -8,7 +8,7 @@ const { pathToFileURL } = require('node:url');
 const { spawnSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
-const mainUrl = pathToFileURL(path.join(root, 'scripts', 'main.js')).href;
+const entries = require('../module.json').esmodules.map(file => pathToFileURL(path.join(root, file)).href);
 
 const source = String.raw`
 const callbacks = new Map();
@@ -45,9 +45,12 @@ globalThis.ResizeObserver = class { observe() {} disconnect() {} };
 globalThis.requestAnimationFrame = () => 1;
 globalThis.cancelAnimationFrame = () => {};
 
-await import(${JSON.stringify(mainUrl)});
+const entries = ${JSON.stringify(entries)};
+const { diagnostics } = await import(entries[0]);
+for (const url of entries.slice(1)) await import(url);
 for (const fn of callbacks.get('init') ?? []) await fn();
 if (!moduleRecord.api) throw new Error('Expected Dio module API during init');
+diagnostics?.dispose();
 console.log(JSON.stringify({registrations,menus,characterFlags:CONFIG.DND5E.characterFlags},null,2));
 `;
 

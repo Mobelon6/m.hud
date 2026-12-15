@@ -26,3 +26,5 @@
 10B.1: Foundry V14 derived ActiveEffectDuration and registry contracts, DAE documented expiry modes reviewed; elapsed counter is not expiry-event completion. No override of global provider policy. Native DnD5e/DAE version-specific live cases still open. See [TIME-EFFECTS](audit/TIME-EFFECTS.md).
 
 10C.1: DnD5e 5.3.3/6.0.5 Activity.use native result concentration ID and postActivityConsumption/refund contracts verified in exact tags. No new dependency; existing isolated Midi start bypass unchanged. External consumption rollback and actual DAE/Midi lifecycle remain live-open. See [TIME-EFFECTS](audit/TIME-EFFECTS.md).
+
+10D.3c: [сводная матрица интеграционной приёмки](audit/INTEGRATION-ACCEPTANCE.md) — версии, проверенные контракты, optional fallback, ограничения и обязательные живые сценарии. Не считать live подтверждённым; точные installed versions снять перед тестированием.
