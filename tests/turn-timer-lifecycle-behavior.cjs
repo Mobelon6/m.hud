@@ -1,0 +1,38 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const src=fs.readFileSync(path.join(__dirname,'../scripts/combat-carousel/index.js'),'utf8');
+function run(source){
+  const player={id:'p',character:{id:'a',uuid:'Actor.a'},active:true};
+  const actor={id:'a',uuid:'Actor.a',testUserPermission:()=>false};
+  const synthetic={id:'a',uuid:'Scene.s.Token.t.Actor.a',testUserPermission:()=>false};
+  const combatant={actor,visible:true};
+  const game={user:player,paused:false,users:new Map([['p',player],['q',{id:'q',active:true}]])};
+  const env={game,combatantActor:c=>c?.actor,sameCarouselActor:(a,b)=>Boolean(a&&b&&(a===b||a.uuid&&a.uuid===b.uuid)),ownershipLevelValue:()=>3,DEFAULTS:{turnNotificationPermissionLevel:'OWNER'},timerNow:()=>1000,interactionHoldIds:s=>Object.keys(s.interactionHolds??{}),timerRemainingMs:s=>s.remainingMs-100};
+  const f=new Function(...Object.keys(env),source+'\nreturn {reconcileTimerLifecycle,combatantMatchesAssignedCharacter,userMayReceiveTurnNotification};')(...Object.values(env));
+  let n=0;const eq=(a,b)=>{assert.deepEqual(a,b);n++;};
+  let state={status:'paused',remainingMs:1000,startedAt:null,resumeAfterInteraction:true,pausedByGame:false,interactionHolds:{'p:targets:1':'p','q:area:2':'q'}};
+  eq(f.reconcileTimerLifecycle(state),state);
+  player.active=false;let next=f.reconcileTimerLifecycle(state);
+  eq(next.interactionHolds,{'q:area:2':'q'});eq(next.status,'paused');eq(next.resumeAfterInteraction,true);
+  game.users.get('q').active=false;next=f.reconcileTimerLifecycle(next);
+  eq(next.interactionHolds,{});eq(next.status,'running');eq(next.remainingMs,1000);eq(next.startedAt,1000);
+  eq(f.reconcileTimerLifecycle({...state,resumeAfterInteraction:false}).status,'paused');
+  next=f.reconcileTimerLifecycle({...state,interactionHolds:{'p:gm-request:1':'p'}});
+  eq(next.interactionHolds,{'p:gm-request:1':'p'});eq(next.status,'paused');
+  game.paused=true;next=f.reconcileTimerLifecycle({...state,status:'running',interactionHolds:{},startedAt:900});
+  eq(next.status,'paused');eq(next.remainingMs,900);eq(next.pausedByGame,true);
+  game.paused=false;next=f.reconcileTimerLifecycle(next);eq(next.status,'running');eq(next.pausedByGame,false);
+  eq(f.combatantMatchesAssignedCharacter(combatant,player),true);
+  eq(f.combatantMatchesAssignedCharacter({actor:synthetic},player),false);
+  eq(f.userMayReceiveTurnNotification(combatant,{},player),true);
+  eq(f.userMayReceiveTurnNotification({...combatant,hidden:true},{},player),false);
+  eq(f.userMayReceiveTurnNotification({...combatant,visible:false},{},player),false);
+  eq(f.userMayReceiveTurnNotification({actor:synthetic},{},player),false);
+  eq(f.userMayReceiveTurnNotification({actor:{...synthetic,testUserPermission:()=>true}},{},player),true);
+  return n;
+}
+const names=['reconcileTimerLifecycle','combatantMatchesAssignedCharacter','userMayReceiveTurnNotification'];
+const source=names.map(name=>{const start=src.indexOf('  function '+name+'(');assert.ok(start>=0,name);return src.slice(start,src.indexOf('\n  }',start)+4);}).join('\n');
+console.log('PASS timer lifecycle and notification model: '+run(source)+' assertions');

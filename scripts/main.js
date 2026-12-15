@@ -10953,7 +10953,7 @@ Hooks.on("canvasReady", () => {
   turnIndicatorSubsystem.onCanvasReady();
   movementRulerSubsystem.onCanvasReady();
 });
-Hooks.on("canvasTearDown", () => { mainHudSubsystem.onCanvasTearDown(); areaPreviewTargeting.onCanvasTearDown(); targetingSubsystem.onCanvasTearDown(); combatCarousel.remove(); infoCardsSubsystem.onCanvasTearDown(); tokenHighlightingSubsystem.onCanvasTearDown(); movementRangeSubsystem.clear(); tokenDistanceSubsystem.onCanvasTearDown(); turnIndicatorSubsystem.onCanvasTearDown(); movementRulerSubsystem.onCanvasTearDown(); });
+Hooks.on("canvasTearDown", () => { mainHudSubsystem.onCanvasTearDown(); areaPreviewTargeting.onCanvasTearDown(); targetingSubsystem.onCanvasTearDown(); combatCarousel.remove({ keepTimer: true }); infoCardsSubsystem.onCanvasTearDown(); tokenHighlightingSubsystem.onCanvasTearDown(); movementRangeSubsystem.clear(); tokenDistanceSubsystem.onCanvasTearDown(); turnIndicatorSubsystem.onCanvasTearDown(); movementRulerSubsystem.onCanvasTearDown(); });
 Hooks.on("drawToken", token => targetingSubsystem.onTokenDrawOrRefresh(token));
 Hooks.on("refreshToken", token => targetingSubsystem.onTokenDrawOrRefresh(token));
 Hooks.on("drawToken", token => scheduleTokenResourceBarLayout(token));
@@ -11219,6 +11219,8 @@ Hooks.on("pauseGame", paused => {
   void combatCarousel?.syncPause?.(Boolean(paused));
 });
 Hooks.on("userConnected", () => combatCarousel?.render());
+Hooks.on("updateUser", () => combatCarousel?.render());
+Hooks.on("deleteUser", () => combatCarousel?.render());
 Hooks.on("dnd5e.postUseActivity", (activity, usageConfig, results) => {
   combatCarousel?.onActivityUsed?.(activity, usageConfig, results);
   return handleActivityAreaLifecycle(activity, usageConfig, results);

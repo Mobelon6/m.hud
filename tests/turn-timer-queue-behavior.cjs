@@ -5,7 +5,7 @@ const path=require('node:path');
 const src=fs.readFileSync(path.join(__dirname,'../scripts/combat-carousel/index.js'),'utf8');
 async function run(source){
   const combat={id:'c',started:true,combatant:{id:'a'}};
-  const game={user:{isActiveGM:true},users:{activeGM:{id:'gm'}},paused:false};
+  const game={user:{isActiveGM:true},users:{activeGM:{id:'gm'},get:id=>({id,active:true})},paused:false};
   const key='c:1:0:a';let turnKey=key, selected=combat, owner={id:'p'}, now=1000, writes=0, advances=0;
   let settings={enabled:true,turnTimerEnabled:true,turnTimerSeconds:60};
   let state={key,status:'waiting',durationMs:60000,remainingMs:60000,ownerId:'p',nextOwnerId:'p',interactionHolds:{}};
@@ -28,6 +28,6 @@ async function run(source){
   selected=combat;settings={...settings,enabled:false};f.ensureTurnTimerState(combat,{...settings,enabled:true});await drain();eq(state,null);
   return n;
 }
-const names=['ensureTurnTimerState','expireTurnTimer','queueTimerMutation'];
+const names=['reconcileTimerLifecycle','ensureTurnTimerState','expireTurnTimer','queueTimerMutation'];
 const source=names.map(name=>{const start=src.indexOf('  function '+name+'(');assert.ok(start>=0,name);return src.slice(start,src.indexOf('\n  }',start)+4);}).join('\n');
 run(source).then(n=>console.log('PASS timer mutation queue model: '+n+' assertions')).catch(e=>{console.error(e);process.exitCode=1;});

@@ -592,7 +592,7 @@ export function createCombatCarouselSubsystem({
   function timerRemainingMs(state, now = timerNow()) {
     if (!state) return 0;
     const remaining = Math.max(0, Number(state.remainingMs) || 0);
-    if (state.status !== "running" || !Number.isFinite(Number(state.startedAt))) return remaining;
+    if (state.status !== "running" || state.startedAt == null || !Number.isFinite(Number(state.startedAt))) return remaining;
     return Math.max(0, remaining - Math.max(0, now - Number(state.startedAt)));
   }
 
@@ -602,18 +602,12 @@ export function createCombatCarouselSubsystem({
   }
 
   function combatantMatchesAssignedCharacter(combatant, user = game.user) {
-    const characterId = String(user?.character?.id ?? "");
-    if (!characterId || !combatant) return false;
-    const ids = [
-      combatantActor(combatant)?.id,
-      combatant?.actorId,
-      combatant?.token?.actorId
-    ].filter(Boolean).map(String);
-    return ids.includes(characterId);
+    return sameCarouselActor(user?.character, combatantActor(combatant));
   }
 
   function userMayReceiveTurnNotification(combatant, settings, user = game.user) {
     if (!combatant || !user) return false;
+    if (!user.isGM && (combatant.visible === false || combatant.hidden === true)) return false;
     if (combatantMatchesAssignedCharacter(combatant, user)) return true;
     if (user.isGM) return false;
     const actor = combatantActor(combatant);
@@ -636,8 +630,8 @@ export function createCombatCarouselSubsystem({
       catch (_error) { return false; }
     });
     users.sort((a, b) => {
-      const aCharacter = a.character?.id === actor?.id ? 0 : 1;
-      const bCharacter = b.character?.id === actor?.id ? 0 : 1;
+      const aCharacter = sameCarouselActor(a.character, actor) ? 0 : 1;
+      const bCharacter = sameCarouselActor(b.character, actor) ? 0 : 1;
       if (aCharacter !== bCharacter) return aCharacter - bCharacter;
       const byName = String(a.name ?? "").localeCompare(String(b.name ?? ""), game.i18n?.lang);
       return byName || String(a.id ?? "").localeCompare(String(b.id ?? ""));
@@ -702,6 +696,32 @@ export function createCombatCarouselSubsystem({
     return true;
   }
 
+  function reconcileTimerLifecycle(state, now = timerNow()) {
+    // Drop abandoned local targeting/area holds only on known disconnect.
+    // GM-request holds belong to the validated inbox workflow, which may
+    // still execute while the requester is offline. Do not infer completion.
+    const holds = Object.fromEntries(Object.entries(state.interactionHolds ?? {}).filter(([id, ownerId]) => {
+      if (id.startsWith(`${ownerId}:gm-request:`)) return true;
+      const user = game.users?.get?.(ownerId);
+      return Boolean(user && user.active !== false);
+    }));
+    const removed = Object.keys(holds).length !== interactionHoldIds(state).length;
+    let next = removed ? { ...state, interactionHolds: holds, updatedAt: now } : state;
+    if (game.paused && next.status === "running") {
+      next = { ...next, remainingMs: timerRemainingMs(next, now), startedAt: null, status: "paused", pausedByGame: true, updatedAt: now };
+    } else if (!game.paused && next.status === "paused" && next.pausedByGame) {
+      const held = Object.keys(holds).length > 0;
+      next = { ...next, startedAt: held ? null : now, status: held ? "paused" : "running", pausedByGame: false, resumeAfterInteraction: held, updatedAt: now };
+    } else if (removed && !Object.keys(holds).length && next.resumeAfterInteraction) {
+      next = { ...next, resumeAfterInteraction: false, updatedAt: now };
+      if (next.status === "paused") {
+        if (game.paused) next.pausedByGame = true;
+        else Object.assign(next, { startedAt: now, status: "running", pausedByGame: false });
+      }
+    }
+    return next;
+  }
+
   function ensureTurnTimerState(combat, settings) {
     if (!game.user?.isActiveGM || !combat?.started || !settings.enabled) return;
     if (timerEnsurePending.has(combat.id)) return;
@@ -721,6 +741,11 @@ export function createCombatCarouselSubsystem({
       if (!key) return;
       if (state?.key !== key) {
         await writeTurnTimerState(combat, buildTurnTimerState(combat, latest));
+        return;
+      }
+      const reconciled = reconcileTimerLifecycle(state);
+      if (reconciled !== state) {
+        await writeTurnTimerState(combat, reconciled);
         return;
       }
       if (state.status !== "waiting") return;
@@ -816,7 +841,8 @@ export function createCombatCarouselSubsystem({
 
   async function applyTimerCommand(message = {}, localRequestHold = false) {
     if (!game.user?.isActiveGM || message?.type !== TURN_TIMER_SOCKET_TYPE) return false;
-    if (!turnTimerEnabled(carouselSettings())) return false;
+    const settings = carouselSettings();
+    if (settings.enabled === false || !turnTimerEnabled(settings)) return false;
     const requestPhase = message.phase === "gm-request";
     if (requestPhase !== localRequestHold) return false;
     const combat = exactCarouselCombat(message.combatId);
@@ -829,14 +855,15 @@ export function createCombatCarouselSubsystem({
     let next = { ...state, updatedAt: now };
 
     if (action === "interaction-begin" || action === "interaction-end") {
-      // Release the captured hold even after loss of ownership or connection.
-      if (!(requestPhase && action === "interaction-end") &&
-          (!requester || !userMayEndCurrentTurn(combat, requester))) return false;
+      // A matching release is safe after ownership changes. Starting a new
+      // hold still requires an active authorized requester.
+      if (action === "interaction-begin" &&
+          (!requester || requester.active === false || !userMayEndCurrentTurn(combat, requester))) return false;
       const phase = String(message.phase ?? "");
       const sessionId = String(message.sessionId ?? "");
       if (!(requestPhase || ["targets", "area"].includes(phase)) || !sessionId ||
           sessionId.length > (requestPhase ? 160 : 100)) return false;
-      const requesterId = requestPhase ? message.requesterId : requester.id;
+      const requesterId = message.requesterId;
       if (typeof requesterId !== "string" || !requesterId) return false;
       const holds = { ...(state.interactionHolds ?? {}) };
       const id = `${requesterId}:${phase}:${sessionId}`;
@@ -1074,7 +1101,8 @@ export function createCombatCarouselSubsystem({
     const canStartTimer = timerActive
       && state?.key === key
       && state.status === "waiting"
-      && requesterMayStartTimer(game.user, state);
+      && requesterMayStartTimer(game.user, state)
+      && userMayEndCurrentTurn(combat, game.user);
     const actionMode = canStartTimer ? "start" : "close";
     const existing = document.getElementById(CURRENT_TURN_NOTICE_ID);
     if (existing?.dataset?.turnKey === key && existing.dataset?.actionMode === actionMode) return;
@@ -1094,10 +1122,21 @@ export function createCombatCarouselSubsystem({
     root.querySelector("button")?.addEventListener("click", event => {
       event.preventDefault();
       event.stopPropagation();
+      if (document.getElementById(CURRENT_TURN_NOTICE_ID) !== root) return;
+      const latest = carouselSettings();
+      const current = turnTimerState(combat);
+      if (!latest.enabled || currentCombatForCanvas() !== combat || combatTurnKey(combat) !== key
+        || !userMayReceiveTurnNotification(combat.combatant, latest)) {
+        removeTurnNotice(CURRENT_TURN_NOTICE_ID);
+        return;
+      }
       lastCurrentNoticeKey = key;
       removeTurnNotice(CURRENT_TURN_NOTICE_ID);
-      if (canStartTimer) sendTimerCommand("start", combat, state);
-      showNextTurnNotice(combat, state, settings);
+      if (canStartTimer && current?.key === key && current.status === "waiting"
+        && requesterMayStartTimer(game.user, current) && userMayEndCurrentTurn(combat, game.user)) {
+        sendTimerCommand("start", combat, current);
+      }
+      syncTurnNotices(combat, latest);
     });
   }
 
@@ -1124,12 +1163,14 @@ export function createCombatCarouselSubsystem({
     root.id = NEXT_TURN_NOTICE_ID;
     root.className = "dio-combat-carousel-turn-notice is-visible is-next";
     root.dataset.turnKey = combatTurnKey(combat);
+    root.dataset.noticeKey = noticeKey;
     const text = settings.nextTurnText.trim() || localize("DIOHUD.CombatCarousel.NextTurnDefault");
     root.innerHTML = `<section class="dio-combat-carousel-turn-notice-panel" style="--dio-turn-notice-align:${escapeHTML(settings.turnNotificationAlignment)}" role="status">
       <div class="dio-combat-carousel-turn-notice-text">${noticeTextMarkup(text)}</div>
     </section>`;
     document.body.append(root);
     nextNoticeTimer = setTimeout(() => {
+      if (document.getElementById(NEXT_TURN_NOTICE_ID) !== root) return;
       removeTurnNotice(NEXT_TURN_NOTICE_ID);
       nextNoticeTimer = null;
     }, 4000);
@@ -1139,11 +1180,19 @@ export function createCombatCarouselSubsystem({
     if (!combat?.started || !settings.enabled) {
       removeTurnNotice(CURRENT_TURN_NOTICE_ID);
       removeTurnNotice(NEXT_TURN_NOTICE_ID);
+      if (nextNoticeTimer) clearTimeout(nextNoticeTimer);
+      nextNoticeTimer = null;
       return;
     }
     const key = combatTurnKey(combat);
+    const staleCurrent = document.getElementById(CURRENT_TURN_NOTICE_ID);
+    if (staleCurrent && (staleCurrent.dataset?.turnKey !== key || !userMayReceiveTurnNotification(combat.combatant, settings))) {
+      removeTurnNotice(CURRENT_TURN_NOTICE_ID);
+    }
     const staleNext = document.getElementById(NEXT_TURN_NOTICE_ID);
-    if (staleNext && staleNext.dataset?.turnKey !== key) {
+    const nextCombatant = nextTimerCombatant(combat, settings);
+    if (staleNext && (staleNext.dataset?.noticeKey !== `${key}:${nextCombatant?.id ?? ""}`
+      || !userMayReceiveTurnNotification(nextCombatant, settings))) {
       removeTurnNotice(NEXT_TURN_NOTICE_ID);
       if (nextNoticeTimer) clearTimeout(nextNoticeTimer);
       nextNoticeTimer = null;
@@ -1165,7 +1214,8 @@ export function createCombatCarouselSubsystem({
 
   function patchTimerDom(combat, settings) {
     const root = document.getElementById(ROOT_ID);
-    if (!root || !combat?.started) return;
+    if (!root || !combat?.started || root.dataset.combatId !== combat.id
+      || root.dataset.turnKey !== combatTurnKey(combat)) return;
     const state = turnTimerState(combat);
     const timer = root.querySelector(".dio-combat-carousel-card.is-current:not(.is-future) .dio-combat-carousel-turn-timer");
     if (!timer) return;
@@ -1201,7 +1251,10 @@ export function createCombatCarouselSubsystem({
   function timerTick() {
     const combat = currentCombatForCanvas();
     const settings = carouselSettings();
-    if (!combat?.started || !settings.enabled || !turnTimerEnabled(settings)) return;
+    if (!combat?.started || !settings.enabled || !turnTimerEnabled(settings)) {
+      stopTimerTicker();
+      return;
+    }
     const state = turnTimerState(combat);
     patchTimerDom(combat, settings);
     syncTurnNotices(combat, settings);
@@ -1367,14 +1420,14 @@ export function createCombatCarouselSubsystem({
     }
   }
 
-  function remove({ clearHistory = false } = {}) {
+  function remove({ clearHistory = false, keepTimer = false } = {}) {
     closeTurnTimerEditor();
     document.getElementById(ROOT_ID)?.remove();
     removeTurnNotice(CURRENT_TURN_NOTICE_ID);
     removeTurnNotice(NEXT_TURN_NOTICE_ID);
     if (nextNoticeTimer) clearTimeout(nextNoticeTimer);
     nextNoticeTimer = null;
-    stopTimerTicker();
+    if (!keepTimer) stopTimerTicker();
     lastRenderSignature = "";
     centerPending = true;
     restoreUiZone();
@@ -1835,7 +1888,8 @@ export function createCombatCarouselSubsystem({
 
     const visibleTurns = turns.filter(combatant => combatantVisibleInCarousel(combatant, combat, turns, settings));
     if (!settings.enabled || !combat || !visibleTurns.length) {
-      remove({ clearHistory: !combat && !carouselCombatId });
+      remove({ clearHistory: !combat && !carouselCombatId,
+        keepTimer: Boolean(combat?.started && settings.enabled && turnTimerEnabled(settings)) });
       return;
     }
 
@@ -1915,6 +1969,8 @@ export function createCombatCarouselSubsystem({
     const existingRoot = document.getElementById(ROOT_ID);
     if (!existingRoot) centerPending = true;
     if (existingRoot && lastRenderSignature === renderSignature) {
+      existingRoot.dataset.combatId = combat.id;
+      existingRoot.dataset.turnKey = combatTurnKey(combat);
       const viewport = existingRoot.querySelector(".dio-combat-carousel-viewport");
       // Keep the strip/root stable. Resource or initiative updates replace only
       // the contents of their fixed-width card slots, so turn-start Actor/
@@ -1974,6 +2030,8 @@ export function createCombatCarouselSubsystem({
     document.getElementById(ROOT_ID)?.remove();
     const root = document.createElement("div");
     root.id = ROOT_ID;
+    root.dataset.combatId = combat.id;
+    root.dataset.turnKey = combatTurnKey(combat);
     document.body.append(root);
 
     root.style.setProperty("--dio-combat-carousel-card-width", `${baseWidth}px`);

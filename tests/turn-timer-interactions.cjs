@@ -119,6 +119,12 @@ const command = (action, phase, sessionId, requesterId = owner.id, extra = {}) =
 
   combat.state = baseState();
   assert.equal(await apply(command('interaction-begin', 'targets', 'foreign', stranger.id)), false);
+  assert.equal(await apply(command('interaction-begin', 'targets', 'lost-owner')), true);
+  owner.active=false;
+  assert.equal(await apply(command('interaction-end', 'targets', 'lost-owner')), true);
+  assert.equal(combat.state.status,'running');
+  assert.equal(await apply(command('interaction-begin', 'targets', 'offline')), false);
+  owner.active=true;
   assert.equal(combat.state.status, 'running');
   assert.equal(await apply(command('interaction-begin', 'targets', 'wrong-actor', owner.id, { actorId: 'other' })), false);
 
