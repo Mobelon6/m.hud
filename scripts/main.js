@@ -423,7 +423,7 @@ function tokenResourceBarData(token, slot) { return tokenHudSubsystem.resourceBa
 function tokenResourceSlotFromAttribute(attribute) { return tokenHudSubsystem.resourceSlotFromAttribute(attribute); }
 function clampTokenHudNumber(value, min, max, fallback = min) { return tokenHudSubsystem.clampNumber(value, min, max, fallback); }
 function tokenHudStealthyFieldState(app, spec) { return tokenHudSubsystem.stealthyFieldState(app, spec); }
-function tokenHudStealthyValueMasked(actor, kind, passive = false) { return tokenHudSubsystem.stealthyValueMasked(actor, kind, passive); }
+function tokenHudStealthyValueMasked(actor, kind, passive = false, token = null) { return tokenHudSubsystem.stealthyValueMasked(actor, kind, passive, token); }
 async function captureTokenHudStealthyRollPrivacy(rolls, context = {}) { return tokenHudSubsystem.captureStealthyRollPrivacy(rolls, context); }
 async function captureTokenHudStealthyPrivacyFromMessage(message) { return tokenHudSubsystem.captureStealthyPrivacyFromMessage(message); }
 function scheduleTokenResourceBarLayout(token) { return tokenHudSubsystem.scheduleResourceBarLayout(token); }
@@ -10773,6 +10773,7 @@ Hooks.once("init", () => {
     render: scheduleRender,
     close: removeHUD,
     installRollRevisionAcceptance,
+    infoCards: Object.freeze({ inspectAvailability: id => infoCardsSubsystem.inspectAvailability(id) }),
     get actor() { return uiState.actor; },
     get layout() { return uiState.actor ? actorLayout(uiState.actor) : null; },
     targeting: {

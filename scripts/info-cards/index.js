@@ -262,8 +262,8 @@ export function createInfoCardsSubsystem(deps) {
     const source = customAltTokenHudConfiguredBars(token).find(entry => entry.slot === slot);
     const data = source?.data;
     if (!data) return null;
-    const value = Number(data.value);
-    const max = Number(data.max);
+    const value = data.value == null || data.value === "" ? NaN : Number(data.value);
+    const max = data.max == null || data.max === "" ? NaN : Number(data.max);
     if (!Number.isFinite(value) || !Number.isFinite(max) || max <= 0) return null;
     const attribute = String(source?.attribute ?? data?.attribute ?? "").trim().replace(/^system\./, "");
     return {
@@ -290,7 +290,7 @@ export function createInfoCardsSubsystem(deps) {
     if (!customAltTokenHudStealthyAllowedForUser()) return null;
     const state = tokenHudStealthyFieldState({ object: token }, spec);
     if (!state) return null;
-    const masked = tokenHudStealthyValueMasked(state.actor, spec.kind, state.passive);
+    const masked = tokenHudStealthyValueMasked(state.actor, spec.kind, state.passive, token);
     return {
       kind: spec.kind,
       value: masked ? "?" : state.value,
@@ -309,9 +309,12 @@ export function createInfoCardsSubsystem(deps) {
       const resource = resources?.[spec.key];
       const max = Number(resource?.max ?? 0);
       if (!Number.isFinite(max) || max <= 0) return null;
-      let value = Number(resource?.value);
-      if (!Number.isFinite(value)) value = max - Number(resource?.spent ?? 0);
-      value = Math.max(0, Math.min(max, Number.isFinite(value) ? value : max));
+      let value = resource?.value == null || resource.value === "" ? NaN : Number(resource.value);
+      if (!Number.isFinite(value) && resource?.spent != null && resource.spent !== "") {
+        value = max - Number(resource.spent);
+      }
+      if (!Number.isFinite(value)) return null;
+      value = Math.max(0, Math.min(max, value));
       return { ...spec, value, max };
     }).filter(Boolean);
   }
@@ -364,6 +367,34 @@ export function createInfoCardsSubsystem(deps) {
 
     if (!name && !identity && !resources.length && ac === null && !stealth && !perception && !movement.length && !legendary.length) return null;
     return { name, identity, resources, ac, stealth, perception, movement, legendary };
+  }
+
+  // Read-only, local acceptance probe. It reports booleans, not names,
+  // UUIDs, numbers, raw actor data or secret roll results. Never a socket RPC.
+  function inspectAvailability(id) {
+    const token = canvas?.scene?.tokens?.get?.(String(id ?? ""))?.object;
+    if (!customAltTokenHudEnabled() || !customAltTokenHudTokenVisible(token)) return null;
+    const visibility = customAltTokenHudVisibilitySnapshot(token);
+    const data = customAltTokenHudCardData({ token, visibility });
+    const hp = data?.resources?.filter(resource => resource.isHealth) ?? [];
+    const availability = {
+      Name: Boolean(data?.name), HealthBar: hp.some(resource => resource.showBar),
+      HealthValues: hp.some(resource => resource.showValue),
+      Resources: Boolean(data?.resources?.some(resource => !resource.isHealth)),
+      Identity: Boolean(data?.identity), AC: data?.ac != null,
+      Movement: Boolean(data?.movement?.length), Stealth: Boolean(data?.stealth),
+      Perception: Boolean(data?.perception),
+      LegendaryActions: Boolean(data?.legendary?.some(resource => resource.kind === "actions")),
+      LegendaryResistances: Boolean(data?.legendary?.some(resource => resource.kind === "resistances")),
+      Group: Boolean(data?.members?.length)
+    };
+    return {
+      actorAvailable: Boolean(token.actor),
+      actorSystemAvailable: Boolean(token.actor?.system),
+      fields: Object.fromEntries(INFO_CARD_PERMISSION_FIELDS.map(field => [field, {
+        permitted: visibility[field], rendered: availability[field]
+      }]))
+    };
   }
 
   function customAltTokenHudResourceHTML(resource) {
@@ -1001,6 +1032,7 @@ export function createInfoCardsSubsystem(deps) {
     resourceIconSetting: customAltTokenHudResourceIconSetting,
     resourceColorSetting: customAltTokenHudResourceColorSetting,
     presentationWanted: customAltTokenHudPresentationWanted,
+    inspectAvailability,
     schedulePosition: scheduleCustomAltTokenHudPosition,
     scheduleRefresh: scheduleCustomAltTokenHudRefresh,
     syncSetting: syncCustomAltTokenHudSetting,

@@ -57,7 +57,10 @@ function model({ width = 1280, height = 800, badge = false, sidebar = null } = {
     tokenResourceSlotFromAttribute: attr => /^resources\.(primary|secondary|tertiary)$/.exec(attr)?.[1] ?? null,
     tokenResourceBarData: () => { throw Error('Unconfigured resource was requested'); },
     tokenHudRadialStates: new Map(), tokenHudRootElement: () => null,
-    tokenHudStealthyFieldState: () => { counts.skills++; return { actor: {}, value: 99, passive: false }; }, tokenHudStealthyValueMasked: () => true };
+    tokenHudStealthyFieldState: () => { counts.skills++; return { actor: {}, value: 99, passive: false }; }, tokenHudStealthyValueMasked: (_actor, _kind, _passive, token) => {
+      assert.ok(token && tokens.includes(token), 'Stealthy privacy requires exact visible token scope');
+      return true;
+    } };
   const context = vm.createContext({ console, assert, document, canvas, game, deps, window: { innerWidth: width, innerHeight: height },
     CONST: { TOKEN_DISPLAY_MODES: { NONE: 0, CONTROL: 10, OWNER_HOVER: 20, HOVER: 30, OWNER: 40, ALWAYS: 50 } },
     PIXI: { Point: class { constructor(x, y) { this.x = x; this.y = y; } } },
@@ -115,6 +118,28 @@ for (const level of [0, 1, 2, 3]) {
   m.api.onCanvasTearDown(); assert.equal(m.cards().length, 0); assert.equal(m.frames.size, 0); assert.equal(m.counts.observers, 0);
 }
 assert.equal(permissionCases, 576);
+
+// Local availability probe never returns actual values, IDs or hidden-token records.
+{
+  const m = model(), t = m.add('probe-secret');
+  for (const field of ['Name','HealthBar','HealthValues','AC','LegendaryActions']) m.settings['infoCardPermission'+field] = 'visible';
+  const available = m.api.inspectAvailability(t.id);
+  assert.equal(available.fields.HealthValues.rendered,true);
+  assert.equal(available.fields.AC.rendered,true);
+  assert.equal(available.fields.LegendaryActions.rendered,true);
+  assert.doesNotMatch(JSON.stringify(available),/probe-secret|47|100/);
+  t.barData = [{value:null,max:100},null];
+  t.actor.system.attributes.ac.value = null;
+  t.actor.system.resources.legact = {max:3,value:null};
+  const missing = m.api.inspectAvailability(t.id);
+  assert.equal(missing.fields.HealthValues.permitted,true);
+  assert.equal(missing.fields.HealthValues.rendered,false);
+  assert.equal(missing.fields.AC.rendered,false);
+  assert.equal(missing.fields.LegendaryActions.rendered,false);
+  t.document.hidden = true;
+  assert.equal(m.api.inspectAvailability(t.id),null);
+  assert.equal(m.api.inspectAvailability('missing'),null);
+}
 
 // Explicit world policy overrides native name/bar display without changing Actor ownership.
 {

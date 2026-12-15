@@ -8,3 +8,16 @@
 
 - Игрок без Actor ownership: доступность данных в реальном Foundry, видимость при стенах, скрытых токенах, смене сцены; GM transport только при доказуемой авторизации получателя.
 - 9B: сравнить прототипы на согласованных плотных и разреженных сценах, сохранить hover/Alt и краевые карточки.
+
+## 9A.2a — локальная доступность и граница транспорта
+
+9A.2a — [CI 229944b](https://github.com/Mobelon6/m.hud/actions/runs/49584462969) 121/122 PASS; sole settings-regression assertion checked obsolete fixed HP-permission text, corrected to new localized independent policy contract. Found actual scope bug: Info Cards called Stealthy privacy without exact Token; main wrapper also dropped token parameter. Both corrected. Missing configured bar values/legendary counters no longer converted to 0/full by this subsystem. Added local read-only infoCards.inspectAvailability(id) API, no socket, no raw values, no invisible-token records, only local actor/system presence and per-field permitted/rendered booleans. V8 actual source with injected model 11 runtime + 4 localization assertions PASS; expanded persistent DOM model, CI/live NOT RUN. Foundry V14 public docs Token.isVisible and CanvasVisibility.testVisibility refer to current user's perspective/vision (https://foundryvtt.com/api/v14/classes/foundry.canvas.placeables.Token.html and https://foundryvtt.com/api/v14/classes/foundry.canvas.groups.CanvasVisibility.html); User.query can identify sender since 14.352 (https://foundryvtt.com/releases/14.352), but does not prove sender's LOS. Do not equate requester claim or GM visibility with authenticated recipient visibility. No unsafe broadcast or privilege elevation; actual data gaps and trustworthy recipient-specific visibility need live evidence. 9A.2b open; 9B layout independent and next, per AGENTS.
+
+### Live acceptance (NOT RUN)
+В отдельном тестовом мире с двумя клиентами и фиктивными Actor/Token, проверить linked и unlinked токены, уровни None/Limited/Observer/Owner, явный visible и native для категорий. Для заранее известного тестового id на каждом клиенте:
+
+```js
+ game.modules.get('dio-combat-hud').api.infoCards.inspectAvailability('TEST_TOKEN_ID')
+```
+
+Сравнить permitted/rendered при видимом токене, затем за стеной, в другой сцене, hidden, после отзыва разрешений; не передавать ID неизвестных игроку токенов. null означает отсутствие доступного видимого текущего токена или отключённые карточки. false rendered также может означать, что категория неприменима, например legendary у обычного NPC, или нет настроенной шкалы; это не доказательство недоступности Actor data. Сверить с фактическим отображением и GM baseline; для Stealthy проверить разные linked tokens с публичным/скрытым броском. Не записывать реальные значения. Транспорт не включать до подтверждения контрактов.
