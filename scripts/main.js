@@ -11345,6 +11345,7 @@ for (const hookName of ["sightRefresh", "visibilityRefresh"]) {
     movementRangeSubsystem.onVisibilityRefresh();
     movementRulerSubsystem.onVisibilityRefresh();
     areaPreviewTargeting.onVisibilityChanged();
+    targetingSubsystem.onVisibilityChanged();
     tokenDistanceSubsystem.onMeasurementChanged();
     combatCarousel.render();
     turnIndicatorSubsystem.refresh();

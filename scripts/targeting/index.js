@@ -80,6 +80,17 @@ function tokenVisibleToUser(token) {
   catch (_error) { return true; }
 }
 
+function areaTokenVisible(token) {
+  const doc = token?.document;
+  const scene = canvas?.scene;
+  if (!scene || !doc?.id || doc.parent !== scene || token.destroyed
+    || scene.tokens?.get?.(doc.id) !== doc || doc.object !== token) return false;
+  if (game.user?.isGM) return true;
+  if (doc.hidden) return false;
+  try { return token.isVisible === true; }
+  catch (_error) { return false; }
+}
+
 function tokenAtPoint(point) {
   if (!point) return null;
   const placeables = Array.from(canvas?.tokens?.placeables ?? []);
@@ -354,8 +365,10 @@ export function createTargetingSubsystem({
 
   function attachSnapshotToNativeTargets(method = "resume") {
     if (!active()) return false;
-    const remembered = limitedTargetSet(snapshotTargetIds(), state.phase, Array.from(snapshotTargetIds()));
-    state.phase.retainedTargetIds = remembered;
+    const snapshot = snapshotTargetIds();
+    const eligible = state.phase.targetType.mode === "area" ? visibleAreaIds(snapshot) : snapshot;
+    const remembered = limitedTargetSet(eligible, state.phase, Array.from(eligible));
+    rememberTargets(remembered);
     const alreadyAttached = state.phase.nativeAttached !== false;
     state.phase.nativeAttached = true;
     // Avoid re-applying an identical native target set on every LMB pointerdown.
@@ -895,17 +908,42 @@ export function createTargetingSubsystem({
     const tracked = state.trackedAreaDocuments.get(key);
     if (tracked) return tracked.document === document;
     const originMatches = areaActivityMatches(document, phase);
-    const createdByCurrentUser = creating && (!userId || stringId(userId) === stringId(game.user?.id));
-    const moduleFlag = document?.getFlag?.(moduleId, "targeting") ?? document?.flags?.[moduleId]?.targeting;
-    if (!originMatches && !createdByCurrentUser && !moduleFlag) return false;
+    // A region created by the local user is not necessarily part of this Activity.
+    // Generic regions can still be selected explicitly via targetRegion.
+    if (!originMatches) return false;
     state.trackedAreaDocuments.set(key, { kind, document });
     return true;
+  }
+
+  function visibleAreaIds(ids) {
+    if (!phaseSceneCurrent()) return new Set();
+    return new Set((canvas?.tokens?.placeables ?? []).filter(token => ids.has(tokenId(token)) && areaTokenVisible(token)).map(tokenId));
   }
 
   function allAreaTargetIds() {
     const union = new Set();
     for (const ids of state.areaTargetIds.values()) for (const id of ids) union.add(id);
     return union;
+  }
+
+  function publishAreaTargets(ids, method, document) {
+    const desired = visibleAreaIds(ids);
+    rememberTargets(desired);
+    if (nativeTargetsAttached() && !sameIds(selectedTargetIds(), desired)) replaceTargets(desired);
+    notifyTargetsSettled(method, { document });
+  }
+
+  function refreshTrackedAreas() {
+    if (!phaseSceneCurrent() || !state.phase.autoAcquireAreas || state.phase.targetType.mode !== "area") return;
+    for (const {kind, document} of state.trackedAreaDocuments.values()) scheduleAreaTargetSync(kind, document);
+  }
+
+  function onVisibilityChanged() {
+    if (!phaseSceneCurrent() || state.phase.targetType.mode !== "area") return;
+    const before = snapshotTargetIds();
+    const visible = visibleAreaIds(before);
+    if (!sameIds(before, visible)) publishAreaTargets(visible, "area-visibility");
+    refreshTrackedAreas();
   }
 
   function targetTokensInsideArea(kind, document) {
@@ -917,7 +955,7 @@ export function createTargetingSubsystem({
     const matching = new Set();
     const volume = prepareArea?.(document, state.phase.activity);
     for (const token of canvas?.tokens?.placeables ?? []) {
-      if (!tokenVisibleToUser(token)) continue;
+      if (!areaTokenVisible(token)) continue;
       const regionDocument = document?.documentName === "Region" || Array.isArray(document?.shapes) || document?.shapes?.size != null;
       const inside = volume ? volume.contains(token)
         : regionDocument ? tokenInsideRegion(token, document) : tokenInsideMeasuredTemplate(token, document);
@@ -925,9 +963,7 @@ export function createTargetingSubsystem({
     }
     state.areaTargetIds.set(key, matching);
     const desired = limitedTargetSet(new Set([...preservedManualTargets, ...allAreaTargetIds()]), state.phase, [...matching, ...preservedManualTargets]);
-    rememberTargets(desired);
-    if (nativeTargetsAttached()) replaceTargets(desired);
-    notifyTargetsSettled(kind, { document });
+    publishAreaTargets(desired, kind, document);
     return true;
   }
 
@@ -995,9 +1031,7 @@ export function createTargetingSubsystem({
     state.areaTargetIds.delete(key);
     state.areaSyncQueued.delete(key);
     const desired = new Set([...preservedManualTargets, ...allAreaTargetIds()]);
-    rememberTargets(desired);
-    if (nativeTargetsAttached()) replaceTargets(desired);
-    notifyTargetsSettled("region-delete", { document: region });
+    publishAreaTargets(desired, "region-delete", region);
   }
 
   function onUpdateToken(document, changes = {}) {
@@ -1008,11 +1042,7 @@ export function createTargetingSubsystem({
     const containmentChanged = ["x", "y", "elevation", "width", "height", "depth", "rotation", "shape", "hidden"]
       .some(key => Object.prototype.hasOwnProperty.call(changes ?? {}, key));
     if (!containmentChanged) return;
-    const regions = new Map(collectionContents(canvas?.scene?.regions).map(region => [areaDocumentKey("region", region), region]));
-    for (const [key, metadata] of state.trackedAreaDocuments) {
-      const region = regions.get(key);
-      if (region) scheduleAreaTargetSync(metadata.kind || "region", region);
-    }
+    onVisibilityChanged();
   }
 
   function onDeleteToken(document) {
@@ -1036,8 +1066,7 @@ export function createTargetingSubsystem({
     const phase = state.phase;
     if (!phaseSceneCurrent() || !phase.autoAcquireAreas || phase.targetType.mode !== "area" || !nativeTargetsAttached()) return false;
     if (stringId(activity?.uuid) !== phase.activityUuid) return false;
-    rememberTargets(ids);
-    notifyTargetsSettled("area-preview");
+    publishAreaTargets(new Set(ids), "area-preview");
     return true;
   }
 
@@ -1101,7 +1130,7 @@ export function createTargetingSubsystem({
     begin, end, active, phaseInfo, clearTargets, clearOrCancel, cancelPhase, markRollStarted, noteExplicitTargetState,
     attachSnapshotToNativeTargets, snapshotTargetIds, nativeTargetsAttached, handleKeyDown, handleKeyUp,
     onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onContextMenu, onTargetToken,
-    onCreateRegion, onUpdateRegion, onDeleteRegion, onUpdateToken, onDeleteToken,
+    onCreateRegion, onUpdateRegion, onDeleteRegion, onUpdateToken, onDeleteToken, onVisibilityChanged,
     onUpdateCombat, onDeleteCombat,
     targetRegion, targetMeasuredTemplate, adoptAreaPreviewTargets,
     refreshTargetIndicators, onTokenDrawOrRefresh, onCanvasReady,

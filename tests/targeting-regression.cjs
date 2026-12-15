@@ -610,6 +610,12 @@ const context = {
 };
 vm.createContext(context);
 const targetingSource = loadTargetingSource(root);
+context.canvas.scene.tokens = new Map();
+for (const token of [tokenA, tokenB]) {
+  token.isVisible = true;
+  Object.assign(token.document, {parent:context.canvas.scene, object:token});
+  context.canvas.scene.tokens.set(token.id, token.document);
+}
 vm.runInContext(`${targetingSource}\nglobalThis.__targetingFactory=createTargetingSubsystem;`, context);
 const subsystem = context.__targetingFactory();
 subsystem.begin({ id: 'one', activity: { target: { affects: { count: 1 } } }, maxTargets: 1 });

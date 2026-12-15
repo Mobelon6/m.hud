@@ -4,12 +4,18 @@ export function areaActivityMatches(document, activity) {
   const activityUuid = String(activity?.uuid ?? activity?.activityUuid ?? "");
   const itemUuid = String(activity?.item?.uuid ?? activity?.itemUuid ?? "");
   const flag = key => document?.getFlag?.("dnd5e", key) ?? document?.flags?.dnd5e?.[key];
-  const sources = [flag("activity"), flag("item"), flag("origin")];
-  return sources.some(source => {
-    const value = String(source?.uuid ?? source ?? "");
-    return Boolean(value && ((activityUuid && (value === activityUuid || value.includes(activityUuid)))
-      || (itemUuid && (value === itemUuid || value.includes(itemUuid)))));
-  });
+  const uuid = source => String(source?.uuid ?? source ?? "");
+  const explicitActivity = uuid(flag("activity"));
+  const origin = uuid(flag("origin"));
+  const item = uuid(flag("item"));
+  // Specific Activity evidence wins over a shared Item UUID. Never compare
+  // substring prefixes: similar UUIDs can identify different Activities.
+  if (explicitActivity) return Boolean(activityUuid && explicitActivity === activityUuid);
+  if (origin && (origin.startsWith("Activity.") || origin.includes(".Activity."))) {
+    return Boolean(activityUuid && origin === activityUuid);
+  }
+  if (activityUuid && origin === activityUuid) return true;
+  return Boolean(itemUuid && (item === itemUuid || origin === itemUuid));
 }
 
 export function areaTemplateMetadata(document) {

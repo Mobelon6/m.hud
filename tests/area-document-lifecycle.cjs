@@ -11,7 +11,7 @@ function run(source, compatibility, assert) {
     const t={id,document:doc,isVisible:true};doc.object=t;scene.tokens.set(id,doc);return t;};
   const a=makeToken('a'),b=makeToken('b');
   const canvas={scene,tokens:{placeables:[a,b],activate(){},setTargets(ids){user.targets=new Set(this.placeables.filter(t=>ids.has(t.id)));}}};
-  const activity={uuid:'Activity.a',target:{template:{type:'circle'}}};
+  const activity={uuid:'Activity.a',item:{uuid:'Item.shared'},target:{template:{type:'circle'}}};
   const region=(parent,members)=>({id:'r',parent,documentName:'Region',flags:{dnd5e:{activity:activity.uuid}},members:new Set(members)});
   const first=region(scene,['a']), foreign=region(remote,['b']);scene.regions=[first];remote.regions=[foreign];
   const api=new Function('canvas','game','ui','requestAnimationFrame','queueMicrotask',compatibility+'\n'+source+'\nreturn createTargetingSubsystem();')
@@ -19,6 +19,21 @@ function run(source, compatibility, assert) {
   let n=0;const eq=(a,b)=>{assert.equal(a,b);n++;};const selected=()=>[...user.targets].map(t=>t.id).sort().join(',');
   const tick=()=>{while(frames.length)frames.shift()();while(micro.length)micro.shift()();};
   api.begin({id:'one',activity});tick();eq(selected(),'a');
+  const unrelated={...region(scene,['b']),id:'other',flags:{dnd5e:{activity:'Activity.ab',item:'Item.shared'}}};
+  const generic={...region(scene,['b']),id:'generic',flags:{}};
+  scene.regions.push(unrelated,generic);
+  api.onCreateRegion(unrelated,{},user.id);api.onCreateRegion(generic,{},user.id);tick();eq(selected(),'a');
+  eq(api.targetRegion(generic),true);eq(selected(),'a,b');
+  scene.regions=scene.regions.filter(r=>r!==generic);api.onDeleteRegion(generic);eq(selected(),'a');
+  delete a.isVisible;api.onVisibilityChanged();tick();eq(selected(),'');
+  a.isVisible=true;api.onVisibilityChanged();tick();eq(selected(),'a');
+  Object.defineProperty(a,'isVisible',{configurable:true,get(){throw Error('vision');}});
+  api.onVisibilityChanged();tick();eq(selected(),'');
+  Object.defineProperty(a,'isVisible',{configurable:true,writable:true,value:true});
+  api.onVisibilityChanged();tick();eq(selected(),'a');
+  // Manual selection disables auto-acquisition, but may never restore a hidden target.
+  api.noteExplicitTargetState(a,true);a.isVisible=false;api.attachSnapshotToNativeTargets();eq(selected(),'');
+  a.isVisible=true;api.end({restoreTool:false});api.begin({id:'two',activity});tick();eq(selected(),'a');
   api.onUpdateRegion(foreign);api.onDeleteRegion(foreign);api.onCreateRegion(foreign,{},user.id);tick();eq(selected(),'a');
   eq(api.targetRegion(foreign),false);
   eq(api.targetRegion({...first,parent:null}),false);
@@ -40,3 +55,9 @@ function run(source, compatibility, assert) {
   return n;
 }
 console.log('PASS area document lifecycle: '+run(read('scripts/targeting/index.js'),read('scripts/compat/dnd5e-area.js'),assert)+' assertions');
+const match = new Function(read('scripts/compat/dnd5e-area.js')+'\nreturn areaActivityMatches;')();
+for (const [flags,want] of [[{activity:'Activity.a',item:'Item.shared'},true],[{activity:'Activity.ab',item:'Item.shared'},false],
+  [{origin:'Activity.ab',item:'Item.shared'},false],[{origin:'Activity.a'},true],[{origin:'Item.shared'},true],
+  [{origin:'Item.sharedX'},false],[{origin:'Scene.s.Token.t'},false]]) {
+  assert.equal(match({flags:{dnd5e:flags}},{uuid:'Activity.a',item:{uuid:'Item.shared'}}),want);
+}
