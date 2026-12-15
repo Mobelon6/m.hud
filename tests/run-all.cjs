@@ -48,6 +48,7 @@ const suites = [
   'settings-regression.cjs',
   'combat-carousel-regression.cjs',
   'combat-carousel-scene-behavior.cjs',
+  'combat-carousel-address-behavior.cjs',
   'carousel-sidebar-visibility.cjs',
   'combat-carousel-turn-control-regression.cjs',
   'turn-timer-interactions.cjs',

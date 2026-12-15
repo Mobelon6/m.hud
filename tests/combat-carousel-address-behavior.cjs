@@ -1,0 +1,37 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const src=fs.readFileSync(path.join(__dirname,'../scripts/combat-carousel/index.js'),'utf8');
+function run(source){
+  const actor={id:'a',uuid:'Actor.a'}, synth={id:'a',uuid:'Scene.s.Token.t.Actor.a',isToken:true};
+  const docA={id:'t'}, docB={id:'t'};synth.token=docA;
+  const ca={id:'a',actor:synth,doc:docA}, cb={id:'b',actor,doc:docB}, cc={id:'c',actor,doc:{}};
+  const combat={id:'c',combatants:new Map([['a',ca],['b',cb],['c',cc]])};
+  const game={combats:new Map([['c',combat]])}, canvas={tokens:{controlled:[]}};
+  const env={game,canvas,collectionContents:c=>Array.from(c.values()),combatantActor:c=>c.actor,combatantTokenDocument:c=>c.doc,combatantTokenObject:c=>c.object};
+  const f=new Function(...Object.keys(env),source+'\nreturn {combatantForActivity,exactCarouselCombat,carouselCombatIsLive,carouselWheelDirection};')(...Object.values(env));
+  let n=0;const eq=(a,b)=>{assert.equal(a,b);n++;};
+  eq(f.combatantForActivity({actor:synth},combat),ca);
+  eq(f.combatantForActivity({actor},combat),null);
+  cb.object={};canvas.tokens.controlled=[cb.object];eq(f.combatantForActivity({actor},combat),cb);
+  synth.token={id:'t'};eq(f.combatantForActivity({actor:synth},combat),null);
+  eq(f.combatantForActivity({actor:{id:'a'}},combat),null);
+  eq(f.exactCarouselCombat('c'),combat);eq(f.exactCarouselCombat('deleted'),null);eq(f.exactCarouselCombat(null),null);
+  eq(f.carouselCombatIsLive({...combat}),false);eq(f.carouselCombatIsLive(combat),true);
+  const panel={getBoundingClientRect:()=>({left:10,right:90,top:10,bottom:100})}, viewport={scrollWidth:40,clientWidth:90};
+  const evt={clientX:50,clientY:50,deltaY:10,deltaX:0,target:{closest:()=>null}};
+  eq(f.carouselWheelDirection(evt,viewport,panel),1);
+  eq(f.carouselWheelDirection({...evt,deltaY:-10},viewport,panel),-1);
+  eq(f.carouselWheelDirection({...evt,deltaX:20,deltaY:-10},viewport,panel),1);
+  eq(f.carouselWheelDirection({...evt,clientX:9},viewport,panel),0);
+  eq(f.carouselWheelDirection({...evt,clientY:101},viewport,panel),0);
+  eq(f.carouselWheelDirection({...evt,ctrlKey:true},viewport,panel),0);
+  eq(f.carouselWheelDirection({...evt,target:{closest:()=>({})}},viewport,panel),0);
+  eq(f.carouselWheelDirection({...evt,deltaY:0},viewport,panel),0);
+  eq(f.carouselWheelDirection(evt,null,panel),0);
+  return n;
+}
+const names=['activityActor','sameCarouselActor','combatantForActivity','exactCarouselCombat','carouselCombatIsLive','carouselWheelDirection'];
+const source=names.map(name=>{const start=src.indexOf('  function '+name+'(');assert.ok(start>=0,name);return src.slice(start,src.indexOf('\n  }',start)+4);}).join('\n');
+console.log('PASS carousel address/wheel model: '+run(source)+' assertions');

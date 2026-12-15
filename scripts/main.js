@@ -7873,6 +7873,13 @@ async function executeRemoteRollDescriptor(actor, token, roll = {}, tokenDocumen
       return remoteRollResultCompleted(result);
     }
     case "initiative": {
+      if (roll.combatId || roll.combatantId) {
+        const combat = game.combats?.get?.(roll.combatId);
+        const combatant = combat?.combatants?.get?.(roll.combatantId);
+        if (!combat || !combatant) return false;
+        const target = { actor, token, tokenDocument, combat, combatant };
+        return remoteRollResultCompleted(await rollInitiative(actor, token, null, { target, combat, combatant }));
+      }
       const result = await rollInitiative(actor, token, null, { target: { actor, token, tokenDocument } });
       return remoteRollResultCompleted(result);
     }
@@ -8771,13 +8778,7 @@ async function rollInitiative(actor, token, _event = null, captured = null) {
 let combatCarousel = null;
 
 function refreshCombatCarouselForActor(actor) {
-  if (!combatCarousel || !actor || !game.combat) return false;
-  const actorId = String(actor.id ?? "");
-  if (!actorId) return false;
-  const present = collectionContents(game.combat.combatants).some(combatant => String(combatant?.actor?.id ?? combatant?.actorId ?? "") === actorId);
-  if (!present) return false;
-  combatCarousel.render();
-  return true;
+  return combatCarousel?.refreshForActor(actor) ?? false;
 }
 
 async function rollAbility(actor, ability, save = false, event = null) {

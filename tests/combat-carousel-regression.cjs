@@ -96,7 +96,7 @@ assert.match(carousel, /data-carousel-action="initiative"/);
 assert.match(carousel, /const canRoll = combatantCanRollInitiative\(combatant\) && \(!combat\?\.started \|\| \(!future && !hasInitiative\)\)/, 'running combat must show the initiative button only on live participants whose initiative is unset');
 assert.match(carousel, /if \(combat\?\.started && hasInitiative\) return;[\s\S]*?rollCombatantInitiative\(combatant, combat, event, \{ allowStarted: true \}\)/, 'the normal initiative action must work for missing initiative during an already-started combat without rerolling set initiative');
 assert.match(carousel, /game\.user\?\.isGM && event\?\.shiftKey/);
-assert.match(carousel, /requestRemoteOwnerRoll\?\.\(owner, \{ actor, token \}, \{ kind: "initiative" \}\)/);
+assert.match(carousel, /requestRemoteOwnerRoll\?\.\(owner, target, \{ kind: "initiative", combatId: combat\.id, combatantId: combatant\.id \}\)/);
 assert.match(main, /case "initiative":[\s\S]*?rollInitiative\(actor, token, null, \{ target: \{ actor, token, tokenDocument \} \}\)/);
 
 // Running combat keeps Core initiative order stable so already-acted cards remain left of the current turn,
@@ -130,7 +130,7 @@ assert.match(css, /\.dio-combat-carousel-scrollbar \{[\s\S]*?height: var\(--dio-
 // Large encounters scroll by portrait positions and expose a custom draggable scrollbar.
 assert.match(carousel, /function cardScrollTargets\(/);
 assert.match(carousel, /function scrollOnePortrait\(/);
-assert.match(carousel, /root\.addEventListener\("wheel"[\s\S]*?scrollOnePortrait\(viewport, delta > 0 \? 1 : -1\)/);
+assert.match(carousel, /root\.addEventListener\("wheel"[\s\S]*?scrollOnePortrait\(viewport, direction\)/);
 assert.doesNotMatch(carousel, /wheelLocked|setTimeout\(\(\) => \{ wheelLocked/, 'wheel navigation must have no time-based throttle between cell steps');
 assert.match(carousel, /dio-combat-carousel-scrollbar-thumb/);
 assert.match(css, /\.dio-combat-carousel-scrollbar\.is-needed/);

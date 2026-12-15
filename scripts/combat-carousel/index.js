@@ -434,28 +434,35 @@ export function createCombatCarouselSubsystem({
     return activity?.actor ?? activity?.item?.actor ?? activity?.item?.parent ?? null;
   }
 
+  function sameCarouselActor(a, b) {
+    return Boolean(a && b && (a === b || (a.uuid && a.uuid === b.uuid)));
+  }
+
   function combatantForActivity(activity, combat) {
     if (!activity || !combat) return null;
     const actor = activityActor(activity);
     if (!actor) return null;
-    const turns = collectionContents(combat.combatants);
-    const tokenId = String(actor?.token?.id ?? actor?.token?.document?.id ?? actor?.token?.documentId ?? "");
-    if (tokenId) {
-      const byToken = turns.find(entry => String(entry?.tokenId ?? entry?.token?.id ?? "") === tokenId);
-      if (byToken) return byToken;
+    const matches = collectionContents(combat.combatants).filter(entry => sameCarouselActor(combatantActor(entry), actor));
+    const tokenDocument = actor.token?.document ?? actor.token;
+    if (tokenDocument) {
+      const exact = matches.filter(entry => combatantTokenDocument(entry, combat) === tokenDocument);
+      return exact.length === 1 ? exact[0] : null;
     }
-    const actorId = String(actor?.id ?? "");
-    if (!actorId) return null;
-    const matches = turns.filter(entry => String(combatantActor(entry)?.id ?? entry?.actorId ?? "") === actorId);
+    if (actor.isToken) return null;
     if (matches.length === 1) return matches[0];
-    if (matches.length > 1) {
-      const current = matches.find(entry => String(entry?.id ?? "") === String(combat?.combatant?.id ?? ""));
-      if (current) return current;
-      const controlledIds = new Set((canvas?.tokens?.controlled ?? []).map(token => String(token?.id ?? token?.document?.id ?? "")));
-      const controlled = matches.filter(entry => controlledIds.has(String(entry?.tokenId ?? entry?.token?.id ?? "")));
-      if (controlled.length === 1) return controlled[0];
-    }
-    return null;
+    const controlled = matches.filter(entry => {
+      const token = combatantTokenObject(entry, combat);
+      return token && (canvas?.tokens?.controlled ?? []).includes(token);
+    });
+    return controlled.length === 1 ? controlled[0] : null;
+  }
+
+  function exactCarouselCombat(id) {
+    return typeof id === "string" && id ? game.combats?.get?.(id) ?? null : null;
+  }
+
+  function carouselCombatIsLive(combat) {
+    return Boolean(combat && exactCarouselCombat(combat.id) === combat);
   }
 
   async function writeActionEconomyState(combatant, state) {
@@ -508,16 +515,19 @@ export function createCombatCarouselSubsystem({
     if (!game.user?.isActiveGM || message?.type !== ACTION_ECONOMY_SOCKET_TYPE) return false;
     const kind = String(message.kind ?? "");
     if (!["action", "bonus", "reaction"].includes(kind)) return false;
-    const combat = game.combats?.get?.(message.combatId) ?? currentCombatForCanvas();
+    const combat = exactCarouselCombat(message.combatId);
     if (!combat?.started) return false;
     const combatant = combatantById(combat, message.combatantId);
     if (!combatant) return false;
     const requester = game.users?.get?.(message.requesterId) ?? null;
     if (!requesterOwnsCombatant(requester, combatant)) return false;
     const actorId = String(combatantActor(combatant)?.id ?? combatant?.actorId ?? "");
-    if (message.actorId && actorId && String(message.actorId) !== actorId) return false;
+    if (!actorId || String(message.actorId ?? "") !== actorId) return false;
+    if (message.actorUuid && message.actorUuid !== combatantActor(combatant)?.uuid) return false;
 
     return queueActionEconomyMutation(combatant, async () => {
+      if (!carouselCombatIsLive(combat) || combatantById(combat, combatant.id) !== combatant
+        || !requesterOwnsCombatant(requester, combatant)) return false;
       const currentKey = combatTurnKey(combat);
       const isCurrent = String(combat?.combatant?.id ?? "") === String(combatant.id ?? "");
       // A delayed pre-turn reaction/action message must never re-spend a resource
@@ -542,6 +552,7 @@ export function createCombatCarouselSubsystem({
       combatId: combat.id,
       combatantId: combatant.id,
       actorId: actor.id,
+      actorUuid: actor.uuid ?? null,
       kind,
       observedTurnKey: combatTurnKey(combat)
     };
@@ -756,18 +767,18 @@ export function createCombatCarouselSubsystem({
     if (!["targets", "area"].includes(phase) || !sessionId || !turnTimerEnabled(carouselSettings())) return null;
     const combat = currentCombatForCanvas();
     const state = turnTimerState(combat);
-    const actor = activity?.actor ?? activity?.item?.actor;
+    const actor = activityActor(activity);
     if (!combat?.started || !state || state.key !== combatTurnKey(combat)
-      || !actor?.id || String(actor.id) !== String(combatantActor(combat.combatant)?.id ?? "")
+      || !actor?.id || combatantForActivity(activity, combat) !== combat.combatant
       || !userMayEndCurrentTurn(combat)) return null;
     const handle = { combatId: combat.id, key: state.key, sessionId: String(sessionId), phase };
-    sendTimerCommand("interaction-begin", combat, state, { sessionId: handle.sessionId, phase, actorId: actor.id });
+    sendTimerCommand("interaction-begin", combat, state, { sessionId: handle.sessionId, phase, actorId: actor.id, actorUuid: actor.uuid ?? null });
     return handle;
   }
 
   function endInteractionHold(handle) {
     if (!handle) return false;
-    const combat = game.combats?.get?.(handle.combatId) ?? currentCombatForCanvas();
+    const combat = exactCarouselCombat(handle.combatId);
     // Keep the original turn key: closing an old dialog cannot affect a new turn.
     if (!combat) return false;
     sendTimerCommand("interaction-end", combat, { key: handle.key }, {
@@ -820,10 +831,10 @@ export function createCombatCarouselSubsystem({
     if (!turnTimerEnabled(carouselSettings())) return false;
     const requestPhase = message.phase === "gm-request";
     if (requestPhase !== localRequestHold) return false;
-    const combat = game.combats?.get?.(message.combatId) ?? (requestPhase ? null : currentCombatForCanvas());
+    const combat = exactCarouselCombat(message.combatId);
     if (!combat?.started || (requestPhase && !message.key)) return false;
     const state = turnTimerState(combat);
-    if (!state || state.key !== combatTurnKey(combat) || (message.key && message.key !== state.key)) return false;
+    if (!state || state.key !== combatTurnKey(combat) || message.key !== state.key) return false;
     const requester = game.users?.get?.(message.requesterId) ?? null;
     const action = String(message.action ?? "");
     const now = timerNow();
@@ -845,7 +856,8 @@ export function createCombatCarouselSubsystem({
         const actorId = String(combatantActor(combat.combatant)?.id ?? "");
         if (requestPhase ? (!requester.active || !message.actorUuid ||
             combatantActor(combat.combatant)?.uuid !== message.actorUuid) :
-            (!actorId || String(message.actorId ?? "") !== actorId)) return false;
+            (!actorId || String(message.actorId ?? "") !== actorId ||
+              (message.actorUuid && message.actorUuid !== combatantActor(combat.combatant)?.uuid))) return false;
         if (holds[id]) return true;
         holds[id] = requesterId;
         if (state.status === "running") {
@@ -920,10 +932,10 @@ export function createCombatCarouselSubsystem({
 
   async function applyEndTurnCommand(message = {}) {
     if (!game.user?.isActiveGM || message?.type !== END_TURN_SOCKET_TYPE) return false;
-    const combat = game.combats?.get?.(message.combatId) ?? currentCombatForCanvas();
+    const combat = exactCarouselCombat(message.combatId);
     if (!combat?.started || !combat?.combatant) return false;
     const key = combatTurnKey(combat);
-    if (!key || (message.key && String(message.key) !== String(key))) return false;
+    if (!key || message.key !== key) return false;
     const requester = game.users?.get?.(message.requesterId) ?? null;
     if (!userMayEndCurrentTurn(combat, requester)) return false;
     if (timerAdvancePending) return false;
@@ -2120,9 +2132,14 @@ export function createCombatCarouselSubsystem({
     const finish = async commit => {
       if (finished) return;
       finished = true;
-      const value = Number(input.value);
+      const raw = input.value.trim();
+      const value = Number(raw);
+      const valid = root.isConnected && document.getElementById(ROOT_ID) === root
+        && carouselCombatIsLive(combat) && currentCombatForCanvas() === combat
+        && combatantById(combat, combatant.id) === combatant && game.user?.isGM
+        && (kind === "initiative" || combatantActor(combatant) === actor);
       input.remove();
-      if (!commit || !Number.isFinite(value)) return;
+      if (!commit || !valid || !raw || !Number.isFinite(value)) return;
       if (kind === "initiative") await combatant.update({ initiative: value });
       else if (kind === "temp") await actor.update({ "system.attributes.hp.temp": Math.max(0, value) });
       else await actor.update({ "system.attributes.hp.value": Math.max(0, value) });
@@ -2145,16 +2162,23 @@ export function createCombatCarouselSubsystem({
 
   async function rollCombatantInitiative(combatant, combat, event, { allowStarted = false } = {}) {
     const actor = combatantActor(combatant);
-    if (!actor || (combat?.started && !allowStarted)) return;
+    if (!actor || !carouselCombatIsLive(combat) || combatantById(combat, combatant.id) !== combatant
+      || !combatantCanRollInitiative(combatant) || (combat?.started && !allowStarted)) return;
     const token = combatantTokenObject(combatant, combat);
+    const tokenDocument = combatantTokenDocument(combatant, combat);
+    if (combatant.tokenId && !tokenDocument) return;
+    const target = { actor, token, tokenDocument, combat, combatant };
     if (game.user?.isGM && event?.shiftKey) {
       const owner = activeRemoteRollOwner?.(actor) ?? null;
       if (owner) {
-        const response = await requestRemoteOwnerRoll?.(owner, { actor, token }, { kind: "initiative" });
+        const response = await requestRemoteOwnerRoll?.(owner, target, { kind: "initiative", combatId: combat.id, combatantId: combatant.id });
         if (response?.status === "rolled") return;
+        // A cancelled or failed remote dialog may have completed a write.
+        // Fall back only if no remote execution was accepted.
+        if (!["unavailable", "reload-required"].includes(response?.status)) return;
       }
     }
-    await rollInitiative?.(actor, token, null);
+    await rollInitiative?.(actor, token, null, { target, combat, combatant });
   }
 
   async function rewindToRoundStart(combat) {
@@ -2207,6 +2231,7 @@ export function createCombatCarouselSubsystem({
   }
 
   async function handleAction(action, combatantId, event, combat) {
+    if (!carouselCombatIsLive(combat) || currentCombatForCanvas() !== combat) return;
     const settings = carouselSettings();
     if (action === "initiative") {
       const combatant = combat?.combatants?.get?.(combatantId) ?? combatTurnOrder(combat).find(entry => String(entry.id) === String(combatantId));
@@ -2282,6 +2307,27 @@ export function createCombatCarouselSubsystem({
       default:
         return;
     }
+  }
+
+  function carouselWheelDirection(event, viewport, panel) {
+    if (!viewport || !panel || event.ctrlKey) return 0;
+    if (event.target?.closest?.(".dio-combat-carousel-controls, .dio-combat-carousel-context-menu, .dio-combat-carousel-inline-editor, .dio-combat-carousel-turn-timer-editor")) return 0;
+    const rect = panel.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) return 0;
+    const delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+    return Number.isFinite(delta) ? Math.sign(delta) : 0;
+  }
+
+  function onCarouselGapWheel(event) {
+    const root = document.getElementById(ROOT_ID);
+    if (!root || root.contains(event.target) || !event.target?.closest?.("#board")) return;
+    const viewport = root.querySelector(".dio-combat-carousel-viewport");
+    const panel = root.querySelector(".dio-combat-carousel-panel");
+    const direction = carouselWheelDirection(event, viewport, panel);
+    if (!direction) return;
+    event.preventDefault();
+    event.stopPropagation();
+    scrollOnePortrait(viewport, direction);
   }
 
   function activateRootListeners(root, combat) {
@@ -2370,13 +2416,12 @@ export function createCombatCarouselSubsystem({
     });
 
     root.addEventListener("wheel", event => {
-      if (!viewport || viewport.scrollWidth <= viewport.clientWidth + 1 || event.ctrlKey) return;
-      const delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
-      if (!delta) return;
+      const direction = carouselWheelDirection(event, viewport, root.querySelector(".dio-combat-carousel-panel"));
+      if (!direction) return;
       event.preventDefault();
-      // Deliberately no time throttle: every physical wheel event advances one
-      // portrait cell, matching the discrete item/spell-panel feel.
-      scrollOnePortrait(viewport, delta > 0 ? 1 : -1);
+      event.stopPropagation();
+      // No throttle; consume the event even at the edge, including a short strip.
+      scrollOnePortrait(viewport, direction);
     }, { passive: false });
 
     viewport?.addEventListener("scroll", () => {
@@ -2433,7 +2478,11 @@ export function createCombatCarouselSubsystem({
   }
 
   function markReady() {
+    if (ready) return;
     ready = true;
+    // Keep pointer-events:none on transparent gaps so clicks still reach the
+    // scene. Capture only wheel events whose original target is the board.
+    document.addEventListener("wheel", onCarouselGapWheel, { capture: true, passive: false });
     registerTimerSocket();
     if (turnTimerEnabled(carouselSettings())) ensureTimerTicker();
     scheduleRender();
@@ -2482,6 +2531,12 @@ export function createCombatCarouselSubsystem({
     onActivityUsed,
     onUpdateCombat,
     onDeleteCombat,
+    refreshForActor: actor => {
+      const combat = currentCombatForCanvas();
+      if (!actor || !combatTurnOrder(combat).some(entry => sameCarouselActor(combatantActor(entry), actor))) return false;
+      scheduleRender();
+      return true;
+    },
     remove
   };
 }
