@@ -81,6 +81,7 @@ const suites = [
   'panels-regression.cjs',
   'container-progressive-slots.cjs',
   'activity-candidates-behavior.cjs',
+  'hud-use-authority.cjs',
   'activity-policy-behavior.cjs',
   'native-consumption-facts.cjs',
   'native-exception.cjs',

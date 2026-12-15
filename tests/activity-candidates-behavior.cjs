@@ -113,6 +113,17 @@ context.game.actors.set(actor.id, actor);
   await hud.useResourceItem(actor, charge);
   context.game.actors.set(actor.id, actor);
   assert.equal(calls.length, beforeDenied, 'resource use rejects revoked Actor/Item ownership and deleted Actor');
+  previousUses = usesBefore();
+  const oldCharge = resourceFeat.activities.get('charge');
+  context.beforeActivityCallback = () => resourceFeat.activities.set('charge', activity('charge', 'hour'));
+  await hud.useResourceItem(actor, charge);
+  assert.equal(usesBefore(), previousUses, 'resource Activity replacement blocks delayed callback');
+  resourceFeat.activities.set('charge', oldCharge);
+  context.beforeActivityCallback = () => { actor.isOwner = false; };
+  await hud.useResourceItem(actor, itemLevel);
+  actor.isOwner = true;
+  assert.equal(usesBefore(), previousUses, 'resource Item use rechecks ownership');
+  delete context.beforeActivityCallback;
   // Follow the key emitted by the real panel renderer, rather than invoking
   // executeEntry with an artificially explicit Activity ID.
   const event = { shiftKey: false };
@@ -141,6 +152,7 @@ context.game.actors.set(actor.id, actor);
     await hud.executeEntry(actor, key, 'action', event);
     assert.equal(calls.filter(call => call.used).length, before, 'cancelling choice must not execute the first Activity');
     if (type === 'equipment') {
+      subject.actor = actor;
       selected = second;
       await hud.useEquipmentItem(subject, event);
       assert.equal(calls.at(-1).used, second.id);

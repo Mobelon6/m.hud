@@ -11,7 +11,7 @@ const context = vm.createContext({
   CONFIG: { DND5E: { activityTypes: {} } },
   Hooks: { once() {}, on() {} }, window: { addEventListener() {} },
   ui: { notifications: { warn() {} } },
-  game: { i18n: { lang: 'en', localize: key => key }, settings: { get: () => ({ enabled: true }) }, user: { id: 'player', isGM: false } }
+  game: { actors: new Map(), i18n: { lang: 'en', localize: key => key }, settings: { get: () => ({ enabled: true }) }, user: { id: 'player', isGM: false } }
 });
 vm.runInContext(`${source}
   actorLayout = actor => actor.layout;
@@ -59,6 +59,7 @@ const fly = make('fly', 'utility');
 const slow = make('slow', 'save', { affects: { type: 'creature', choice: true }, template: { type: 'cube' } });
 weapon.system.activities = new Map([attack, fly, slow].map(a => [a.id, a]));
 actor.items = new Map([[weapon.id, weapon]]);
+context.game.actors.set(actor.id, actor);
 (async () => {
   chosen = fly;
   await api.useHandSlot(actor, 'off');

@@ -126,7 +126,7 @@ assert.match(js, /if \(operation\?\.dioCombatHudUndo\)/);
 assert.match(js, /if \(user\?\.isSelf \|\| String\(user\?\.id/);
 assert.match(js, /await queueMovementTurnStateWrite\(tokenDocument, current\)/);
 assert.match(js, /Hooks\.on\("updateToken", \(token, changes, operation = \{\}, userId\) =>/);
-assert.match(js, /refreshMovementTurnStateFromFlag\(token\)/);
+assert.match(js, /refreshMovementTurnStateFromFlag\(token, userId\)/);
 }
 
 // ---- movement-widget-readout-regression.cjs ----

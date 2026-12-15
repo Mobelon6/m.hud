@@ -43,10 +43,14 @@ const context = vm.createContext({
   clearHudSpellPlacementRange: () => {},
   scheduleHudUseTargetCleanup: () => {},
   isHudUseSessionActive: () => false,
+  hudTargetConfirmationState: { app: null },
+  restoreHudTargetingMode: async () => {},
+  cancelHudUseSession: async () => {},
   refreshNativeEffectDuration: effect => effect.duration,
   effectDurationExpired: effect => effect.duration.expired === true || (effect.duration.expiry == null && Number.isFinite(effect.duration.remaining) && effect.duration.remaining <= 0),
   effectDurationSourceConfig: effect => ({ value: effect.duration.value, unit: effect.duration.units, expiry: effect.duration.expiry }),
   effectActor: effect => effect.parent,
+  actorLayoutCanWrite: actor => actors.get(actor?.uuid) === actor && actor.isOwner,
   actorItemById: (actor, id) => actor?.items.get(id),
   getActivity: (item, id) => item?.system.activities.get(id),
   releasingTimedCastActivities: new Set(),
@@ -134,6 +138,12 @@ function buildActivity(id, ownActivation, itemActivation) {
   assert.equal(await quick.activity.use(), 'used', 'ordinary actions keep their native use path');
   assert.equal(calls.filter(call => call[0] === 'concentration').length, 0);
 
+  const obsolete = buildActivity('obsolete', { type: 'minute', value: 1 }, {});
+  obsolete.actor.items.delete(obsolete.activity.item.id);
+  assert.equal(await obsolete.activity.use(), null, 'deleted spell cannot start native timed cast');
+  assert.equal(obsolete.actor.spellPoints, 20);
+  assert.equal(await context.cast.runHudUse('spell', () => first.activity.use(), { activity: first.activity, validate: () => false }), null);
+  assert.equal(first.actor.spellPoints, 20, 'timed path validates before bypassing callback');
   const started = await context.cast.runHudUse('spell', () => first.activity.use(), { activity: first.activity });
   assert.equal(started, first.effect);
   assert.equal(first.effect.name, 'Каст: Spell minute');

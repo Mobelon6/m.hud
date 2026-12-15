@@ -1864,16 +1864,19 @@ function equipmentItemUsable(item) {
 }
 
 async function useEquipmentItem(item, event = null) {
-  if (!equipmentItemUsable(item)) return;
+  const actor = item?.actor ?? item?.parent;
+  const valid = () => resourceActorCanWrite(actor) && item?.isOwner && actor.items?.get?.(item.id) === item;
+  if (!valid() || !equipmentItemUsable(item)) return;
   const activities = getActivities(item).filter(candidate => candidate?.canUse !== false && typeof candidate?.use === "function");
   if (activities.length === 1) {
     const [activity] = activities;
-    return runHudUse("equipment", () => activity.use({ event, legacy: false }, { event }), { activity });
+    const validate = () => valid() && getActivity(item, activity.id ?? activity._id) === activity;
+    return runHudUse("equipment", () => validate() ? activity.use({ event, legacy: false }, { event }) : null, { activity, validate });
   }
   // Preserve DnD5e's native ActivityChoiceDialog when an equipment Item exposes
   // multiple usable activities; targeting preflight starts once a concrete HUD
   // Activity is known rather than guessing a different action here.
-  if (typeof item.use === "function") return runHudUse("equipment", () => item.use({ event, legacy: false }, { event }));
+  if (typeof item.use === "function") return runHudUse("equipment", () => valid() ? item.use({ event, legacy: false }, { event }) : null, { validate: valid });
   return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
 }
 
@@ -2005,11 +2008,13 @@ async function useResourceItem(actor, resource, event = null) {
   const item = actorItemById(actor, resource.itemId);
   if (!item?.isOwner) return;
   const activity = getActivity(item, resource.activityId);
+  const valid = () => resourceActorCanWrite(actor) && item.isOwner && actorItemById(actor, item.id) === item;
   if (resource.activityId && typeof activity?.use !== "function") return;
   if (typeof activity?.use === "function") {
-    return runHudUse("resource-item", () => activity.use({ event, legacy: false }, { event }), { activity });
+    const validate = () => valid() && getActivity(item, resource.activityId) === activity;
+    return runHudUse("resource-item", () => validate() ? activity.use({ event, legacy: false }, { event }) : null, { activity, validate });
   }
-  if (typeof item.use === "function") return runHudUse("resource-item", () => item.use({ event, legacy: false }, { event }));
+  if (typeof item.use === "function") return runHudUse("resource-item", () => valid() ? item.use({ event, legacy: false }, { event }) : null, { validate: valid });
 }
 
 function selectedResource(actor, key) {
@@ -2483,7 +2488,12 @@ async function beginTimedCast(activity, useArgs = []) {
   const duration = timedCastDuration(activity);
   const item = activity?.item;
   const actor = activity?.actor ?? item?.actor;
-  if (!duration || !actor?.isOwner || !item || activity?.canUse === false) return null;
+  if (!duration || !actorLayoutCanWrite(actor) || !item?.isOwner || activity?.canUse === false) return null;
+  const liveItem = actorItemById(actor, item.id);
+  const liveActivity = getActivity(liveItem, activity.id ?? activity._id);
+  if (!liveItem?.isOwner || !liveActivity
+    || (liveItem !== item && (!item.uuid || liveItem.uuid !== item.uuid))
+    || (liveItem === item && liveActivity !== activity)) return null;
   if (typeof actor.beginConcentrating !== "function") {
     ui.notifications?.error(localize("DIOHUD.Cast.ConcentrationUnavailable"));
     return null;
@@ -2592,7 +2602,9 @@ async function beginTimedCast(activity, useArgs = []) {
   finally { startingTimedCasts.delete(key); }
 }
 
-async function runHudUse(kind, callback, { activity = null, finishTimedCast = false } = {}) {
+async function runHudUse(kind, callback, { activity = null, finishTimedCast = false, validate = null } = {}) {
+  const valid = () => !validate || validate();
+  if (!valid()) return null;
   const previous = uiState.hudUseSession;
   if (previous) {
     // A replaced preflight must settle its waiting Activity.use invocation.
@@ -2603,6 +2615,9 @@ async function runHudUse(kind, callback, { activity = null, finishTimedCast = fa
     await restoreHudTargetingMode(previous);
     if (isHudUseSessionActive(previous)) uiState.hudUseSession = null;
   }
+  // The timed-cast path enters native use before callback(), so validate
+  // the captured HUD command here as well as after target confirmation.
+  if (!valid()) return null;
   if (!finishTimedCast && activity?.canUse !== false && timedCastDuration(activity)
     && !releasingTimedCastActivities.has(timedCastActivityKey(activity))) {
     return beginTimedCast(activity);
@@ -2617,7 +2632,7 @@ async function runHudUse(kind, callback, { activity = null, finishTimedCast = fa
     if (hudActivityNeedsTargetPreflight(activity)
       && (!hudMidiTargetConfirmationEnabled() || hudActivityNeedsTargetFallback(activity))) {
       const confirmed = await runHudTargetPreflight(activity, session);
-      if (!confirmed || !isHudUseSessionActive(session)) {
+      if (!confirmed || !isHudUseSessionActive(session) || !valid()) {
         session.callbackSettled = true;
         await cancelHudUseSession("target-preflight-cancel", session);
         return null;
@@ -2631,6 +2646,11 @@ async function runHudUse(kind, callback, { activity = null, finishTimedCast = fa
       queueHudWorkflowTargetCleanupForActivity(activity);
     }
 
+    if (!valid()) {
+      session.callbackSettled = true;
+      await cancelHudUseSession("stale-context", session);
+      return null;
+    }
     const result = await callback();
     session.callbackSettled = true;
     clearHudSpellPlacementRange(session);
@@ -3874,13 +3894,16 @@ async function useUnarmedStrike(actor, hand, event = null) {
   if (!item || !unarmedHandAvailable(actor, hand)) return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
   const valid = () => unarmedHandAvailable(actor, hand) && item.isOwner && actor.items?.get?.(item.id) === item;
   const activity = getActivities(item).find(candidate => candidate?.type === "attack") ?? getActivities(item)[0];
-  if (typeof activity?.use === "function") return runHudUse(`unarmed:${hand}`, () => valid() ? activity.use({ event, legacy: false }, { event }) : false, { activity });
-  if (typeof item.use === "function") return runHudUse(`unarmed:${hand}`, () => valid() ? item.use({ event, legacy: false }, { event }) : false);
+  if (typeof activity?.use === "function") {
+    const validate = () => valid() && getActivity(item, activity.id ?? activity._id) === activity;
+    return runHudUse(`unarmed:${hand}`, () => validate() ? activity.use({ event, legacy: false }, { event }) : false, { activity, validate });
+  }
+  if (typeof item.use === "function") return runHudUse(`unarmed:${hand}`, () => valid() ? item.use({ event, legacy: false }, { event }) : false, { validate: valid });
   return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
 }
 
 async function useHandSlot(actor, hand, event = null) {
-  if (!actor?.isOwner || !["main", "off"].includes(hand)) return;
+  if (!resourceActorCanWrite(actor) || !["main", "off"].includes(hand)) return;
   const layout = actorLayout(actor);
   const itemId = layout.hands[hand];
   const mainItem = layout.hands.main ? actor.items?.get?.(layout.hands.main) : null;
@@ -3891,15 +3914,23 @@ async function useHandSlot(actor, hand, event = null) {
   if (!itemId) return useUnarmedStrike(actor, hand, event);
 
   const item = actor.items?.get?.(itemId);
-  if (!item?.system?.equipped || !handItemAllowed(item, hand)) return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
+  if (!item?.isOwner || !item?.system?.equipped || !handItemAllowed(item, hand)) return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
 
   const activities = getActivities(item).filter(candidate => candidate?.canUse !== false);
   const activity = activities.length === 1 ? activities[0] : null;
+  const validate = () => {
+    if (!resourceActorCanWrite(actor) || !item.isOwner || actor.items?.get?.(itemId) !== item
+      || !item.system?.equipped || !handItemAllowed(item, hand)) return false;
+    const hands = actorLayout(actor).hands;
+    return hands[hand] === itemId && (hand !== "off" || !isTwoHanded(actor.items?.get?.(hands.main)))
+      && (!activity || getActivity(item, activity.id ?? activity._id) === activity);
+  };
   const pending = { actorId: actor.id, actor, item, itemId: item.id, hand, expires: Date.now() + 120000 };
   const config = { event, legacy: false };
   // Item.use owns the native ActivityChoiceDialog. Do not preselect the attack
   // or lock handedness before the native attack-kind form can offer a choice.
   return runHudUse(`hand:${hand}`, async () => {
+    if (!validate()) return null;
     uiState.pendingHandUse = pending;
     try {
       let result;
@@ -3912,7 +3943,7 @@ async function useHandSlot(actor, hand, event = null) {
       if (uiState.pendingHandUse === pending) uiState.pendingHandUse = null;
       throw error;
     }
-  }, { activity });
+  }, { activity, validate });
 }
 
 // Apply options only after Item.use has chosen an Activity and before Midi
@@ -5292,10 +5323,11 @@ async function completeTimedCastEffect(effect, userId, operation = {}) {
     const kind = item.type === "spell" ? "spell" : "action:special";
     // Target selection can remain open for a long time. Bypass the timer only
     // for the synchronous entry into this particular Activity.use call.
+    const validate = () => actorLayoutCanWrite(actor) && item.isOwner
+      && actorItemById(actor, cast.itemId) === item && getActivity(item, cast.activityId) === activity;
     const use = () => {
       // Preflight may wait while ownership or the selected Activity changes.
-      if (!actor.isOwner || actorItemById(actor, cast.itemId) !== item
-        || getActivity(item, cast.activityId) !== activity) return null;
+      if (!validate()) return null;
       const key = timedCastActivityKey(activity);
       releasingTimedCastActivities.add(key);
       try {
@@ -5310,7 +5342,7 @@ async function completeTimedCastEffect(effect, userId, operation = {}) {
       }
       finally { releasingTimedCastActivities.delete(key); }
     };
-    const result = await runHudUse(kind, use, { activity, finishTimedCast: true });
+    const result = await runHudUse(kind, use, { activity, finishTimedCast: true, validate });
     return result != null && result !== false;
   } catch (error) {
     console.error(`${MODULE_ID} | Failed to finish timed cast`, effectKey, error);
@@ -8963,16 +8995,17 @@ async function executeEntry(actor, key, forcedKind = null, event = null) {
   const runActivity = activity => {
     const id = activity?.id ?? activity?._id;
     if (!id || typeof activity.use !== "function") return unavailable();
+    const validate = () => valid() && getActivity(item, id) === activity;
     return runHudUse(kind, () => {
-      if (!valid() || getActivity(item, id) !== activity) return unavailable();
+      if (!validate()) return unavailable();
       return activity.use({ event, legacy: false }, { event });
-    }, { activity });
+    }, { activity, validate });
   };
   if (activityId) return runActivity(getActivity(item, activityId));
   if (typeof item.use === "function") return runHudUse(kind, () => {
     if (!valid() || typeof item.use !== "function") return unavailable();
     return item.use({ event, legacy: false }, { event });
-  });
+  }, { validate: valid });
   const usable = getActivities(item).filter(activity => activity?.canUse !== false && typeof activity?.use === "function");
   if (usable.length === 1) return runActivity(usable[0]);
   return unavailable();

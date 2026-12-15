@@ -480,7 +480,7 @@ assert.match(main, /hudActivityWorkflowIdentityMatches\(session\.targetPreflight
 assert.match(main, /if \(autoResolveHudPreflightMidiTargetConfirmation\(application, element\)\) return;/);
 assert.match(main, /function warnHudTargetPreflightEmpty\(application\)/);
 assert.match(main, /localize\("DIOHUD\.TargetConfirmation\.SelectTargets"\)/);
-assert.match(main, /runHudUse\(`hand:\$\{hand\}`,[\s\S]*?\{ activity \}\)/);
+assert.match(main, /runHudUse\(`hand:\$\{hand\}`,[\s\S]*?\{ activity, validate \}\)/);
 assert.match(main, /async function executeEntry[\s\S]*?getActivity\(item, id\) !== activity[\s\S]*?\{ activity \}\)/);
 const preUseHook = main.slice(main.indexOf('Hooks.on("dnd5e.preUseActivity"'), main.indexOf('Hooks.on("renderApplicationV2"'));
 assert.doesNotMatch(preUseHook, /await |runHudTargetPreflight/, 'the synchronous preUseActivity hook cannot await target selection');
