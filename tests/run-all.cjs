@@ -57,6 +57,7 @@ const suites = [
   'combat-carousel-death-save-behavior.cjs',
   'combat-carousel-resources-regression.cjs',
   'combat-carousel-economy-behavior.cjs',
+  'combat-carousel-economy-provenance.cjs',
   'architecture-regression.cjs',
   'subsystem-boundaries-regression.cjs',
   'main-hud-regression.cjs',

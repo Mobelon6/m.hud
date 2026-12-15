@@ -86,13 +86,17 @@ assert.strictEqual(ru.DIOHUD.CombatCarousel.ActionEconomy.Reaction, 'Реакц�
   };
   global.canvas = { scene: { id: 'scene-1' }, tokens: { controlled: [] } };
   global.CONST = { DOCUMENT_OWNERSHIP_LEVELS: { LIMITED: 1, OWNER: 3 } };
+  let id = 0;
+  global.foundry = { utils: { randomID: () => String(++id).padStart(16, '0') } };
 
   const moduleUrl = `${pathToFileURL(carouselPath).href}?resource-test=${Date.now()}`;
   const { createCombatCarouselSubsystem } = await import(moduleUrl);
   const subsystem = createCombatCarouselSubsystem({ moduleId: 'dio-combat-hud', coreUIScale: () => 1, resourceStyle: () => ({}) });
   const settle = (ms = 25) => new Promise(resolve => setTimeout(resolve, ms));
 
-  assert.equal(subsystem.onActivityUsed({ activation: { type: 'action' }, actor }), true);
+  const firstUsage = {}, firstResult = {};
+  assert.equal(subsystem.onActivityUsed({ activation: { type: 'action' }, actor }, firstUsage, firstResult), true);
+  assert.equal(subsystem.onActivityUsed({ activation: { type: 'action' }, actor }, firstUsage, firstResult), false);
   await settle();
   assert.equal(combatant.flags['dio-combat-hud'].combatCarouselActionEconomy.action, true);
   assert.equal(combatant.flags['dio-combat-hud'].combatCarouselActionEconomy.bonus, false);

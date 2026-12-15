@@ -387,13 +387,29 @@ export function createCombatCarouselSubsystem({
   }
 
   const economyKinds = ["action", "bonus", "reaction"];
+  // Native use allocates a fresh config/result per successful activation.
+  // Never deduplicate by Activity UUID: the same Activity can be used twice.
+  const observedEconomyUses = new WeakSet();
+
+  function economyUseObjects(usageConfig, results) {
+    const message = results?.message;
+    const canonical = message?.id ? game.messages?.get?.(message.id) : null;
+    return [usageConfig, results, canonical ?? message].filter(value => value && typeof value === "object");
+  }
+
+  function economyReceiptValid(value) {
+    return typeof value === "string" && /^[A-Za-z0-9]{16}$/.test(value);
+  }
 
   function economyCapacity(value) {
     return Number.isSafeInteger(value) && value >= 1 ? value : 1;
   }
 
   function normalizeActionEconomy(state = {}) {
-    const next = { resetKey: String(state?.resetKey ?? ""), counts: {} };
+    const next = {
+      resetKey: String(state?.resetKey ?? ""), counts: {},
+      receipts: Array.isArray(state?.receipts) ? [...new Set(state.receipts.filter(economyReceiptValid))] : []
+    };
     for (const kind of economyKinds) {
       const row = state?.counts?.[kind];
       const max = economyCapacity(row?.max);
@@ -409,6 +425,7 @@ export function createCombatCarouselSubsystem({
   function actionEconomyDefault(resetKey = "", previous = null) {
     const state = normalizeActionEconomy(previous);
     state.resetKey = String(resetKey ?? "");
+    state.receipts = [];
     for (const kind of economyKinds) {
       state.counts[kind].used = 0;
       state[kind] = false;
@@ -556,8 +573,10 @@ export function createCombatCarouselSubsystem({
     if (message.actorUuid && message.actorUuid !== combatantActor(combatant)?.uuid) return false;
 
     return queueActionEconomyMutation(combatant, async () => {
-      if (!carouselCombatIsLive(combat) || combatantById(combat, combatant.id) !== combatant
-        || !requesterOwnsCombatant(requester, combatant)) return false;
+      if (!game.user?.isActiveGM || !carouselCombatIsLive(combat) || !combat.started
+        || combatantById(combat, combatant.id) !== combatant
+        || game.users?.get?.(message.requesterId) !== requester
+        || requester?.active === false || !requesterOwnsCombatant(requester, combatant)) return false;
       const currentKey = combatTurnKey(combat);
       const isCurrent = String(combat?.combatant?.id ?? "") === String(combatant.id ?? "");
       // A delayed pre-turn reaction/action message must never re-spend a resource
@@ -567,12 +586,25 @@ export function createCombatCarouselSubsystem({
       if (isCurrent && message.observedTurnKey && String(message.observedTurnKey) !== String(currentKey)) return false;
       const base = actionEconomyState(combatant, combat);
       if (message.observedResetKey != null && message.observedResetKey !== base.resetKey) return false;
-      if (base[kind]) return true;
-      return writeActionEconomyState(combatant, changeActionEconomy(base, kind, "spend"));
+      const receipt = message.receipt;
+      if (!economyReceiptValid(receipt)) {
+        // Old clients had binary semantics only; unidentified events must
+        // never increment a multi-use counter repeatedly.
+        if (base.counts[kind].max > 1 || receipt != null) return false;
+        if (base[kind]) return true;
+        return writeActionEconomyState(combatant, changeActionEconomy(base, kind, "spend"));
+      }
+      if (!message.observedTurnKey || message.observedResetKey !== base.resetKey) return false;
+      if (base.receipts.includes(receipt)) return true;
+      const next = changeActionEconomy(base, kind, "spend");
+      // Record even a use at zero remaining so replay after manual restore
+      // cannot spend the restored unit. Reset clears only this turn's receipts.
+      next.receipts.push(receipt);
+      return writeActionEconomyState(combatant, next);
     });
   }
 
-  function sendActionEconomyCommand(combat, combatant, kind) {
+  function sendActionEconomyCommand(combat, combatant, kind, receipt = null) {
     if (!combat?.started || !combatant || !["action", "bonus", "reaction"].includes(kind)) return false;
     const actor = combatantActor(combatant);
     if (!actor) return false;
@@ -584,6 +616,7 @@ export function createCombatCarouselSubsystem({
       actorId: actor.id,
       actorUuid: actor.uuid ?? null,
       kind,
+      receipt,
       observedResetKey: actionEconomyState(combatant, combat).resetKey,
       observedTurnKey: combatTurnKey(combat)
     };
@@ -612,7 +645,7 @@ export function createCombatCarouselSubsystem({
     });
   }
 
-  function onActivityUsed(activity) {
+  function onActivityUsed(activity, usageConfig, results) {
     const kind = actionEconomyKindForActivity(activity);
     if (!kind) return false;
     const combat = currentCombatForCanvas();
@@ -620,7 +653,15 @@ export function createCombatCarouselSubsystem({
     const combatant = combatantForActivity(activity, combat);
     if (!combatant) return false;
     if (!game.user?.isGM && !requesterOwnsCombatant(game.user, combatant)) return false;
-    return sendActionEconomyCommand(combat, combatant, kind);
+    const identities = economyUseObjects(usageConfig, results);
+    if (identities.some(value => observedEconomyUses.has(value))) return false;
+    // Do not infer identity from a shared Activity, item, workflow UUID,
+    // target list or time window. A native use has distinct final results.
+    const receipt = identities.length ? foundry.utils.randomID() : null;
+    if (receipt === null && actionEconomyState(combatant, combat).counts[kind].max > 1) return false;
+    const sent = sendActionEconomyCommand(combat, combatant, kind, receipt);
+    if (sent) for (const identity of identities) observedEconomyUses.add(identity);
+    return sent;
   }
 
   function onUpdateCombat(combat, changes = {}) {
