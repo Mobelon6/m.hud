@@ -62,6 +62,7 @@ const suites = [
   'turn-timer-interactions.cjs',
   'turn-timer-queue-behavior.cjs',
   'turn-timer-lifecycle-behavior.cjs',
+  'turn-timer-presentation-work.cjs',
   'combat-carousel-death-save-behavior.cjs',
   'combat-carousel-resources-regression.cjs',
   'combat-carousel-economy-behavior.cjs',

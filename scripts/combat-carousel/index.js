@@ -330,10 +330,25 @@ export function createCombatCarouselSubsystem({
     }
   }
 
+  // Timer ticks do not need layout, camera or portrait preferences.
+  function timerPresentationSettings() {
+    const alignment = String(setting(TURN_NOTIFICATION_ALIGNMENT_SETTING, DEFAULTS.turnNotificationAlignment));
+    return {
+      enabled: Boolean(setting(ENABLED_SETTING, DEFAULTS.enabled)),
+      skipDefeated: Boolean(setting(SKIP_DEFEATED_SETTING, DEFAULTS.skipDefeated)),
+      turnTimerEnabled: Boolean(setting(TURN_TIMER_ENABLED_SETTING, DEFAULTS.turnTimerEnabled)),
+      turnTimerSeconds: Math.round(clampNumber(setting(TURN_TIMER_SECONDS_SETTING, DEFAULTS.turnTimerSeconds), 0, 3600, DEFAULTS.turnTimerSeconds)),
+      turnStartText: String(setting(TURN_START_TEXT_SETTING, DEFAULTS.turnStartText) ?? ""),
+      turnNotificationPermissionLevel: String(setting(TURN_NOTIFICATION_PERMISSION_SETTING, DEFAULTS.turnNotificationPermissionLevel) ?? DEFAULTS.turnNotificationPermissionLevel).toUpperCase(),
+      turnNotificationAlignment: ["left", "center", "right"].includes(alignment) ? alignment : DEFAULTS.turnNotificationAlignment,
+      nextTurnText: String(setting(NEXT_TURN_TEXT_SETTING, DEFAULTS.nextTurnText) ?? "")
+    };
+  }
+
   function carouselSettings() {
     const source = String(setting(IMAGE_SOURCE_SETTING, DEFAULTS.imageSource));
     return {
-      enabled: Boolean(setting(ENABLED_SETTING, DEFAULTS.enabled)),
+      ...timerPresentationSettings(),
       hideUiInZone: Boolean(setting(HIDE_UI_SETTING, DEFAULTS.hideUiInZone)),
       savedRounds: Math.round(clampNumber(setting(SAVED_ROUNDS_SETTING, DEFAULTS.savedRounds), 1, 10, DEFAULTS.savedRounds)),
       imageSource: source === "token" ? "token" : "portrait",
@@ -351,18 +366,10 @@ export function createCombatCarouselSubsystem({
       cameraAvoidHiddenPlayers: Boolean(setting(CAMERA_AVOID_HIDDEN_PLAYERS_SETTING, DEFAULTS.cameraAvoidHiddenPlayers)),
       hideNpcUntilTurn: Boolean(setting(HIDE_NPC_UNTIL_TURN_SETTING, DEFAULTS.hideNpcUntilTurn)),
       hideUnseenUntilTurn: Boolean(setting(HIDE_UNSEEN_UNTIL_TURN_SETTING, DEFAULTS.hideUnseenUntilTurn)),
-      skipDefeated: Boolean(setting(SKIP_DEFEATED_SETTING, DEFAULTS.skipDefeated)),
-      turnTimerEnabled: Boolean(setting(TURN_TIMER_ENABLED_SETTING, DEFAULTS.turnTimerEnabled)),
-      turnTimerSeconds: Math.round(clampNumber(setting(TURN_TIMER_SECONDS_SETTING, DEFAULTS.turnTimerSeconds), 0, 3600, DEFAULTS.turnTimerSeconds)),
       turnTimerSize: clampNumber(setting(TURN_TIMER_SIZE_SETTING, DEFAULTS.turnTimerSize), 24, 120, DEFAULTS.turnTimerSize),
       turnTimerColor: normalizeHexColor(setting(TURN_TIMER_COLOR_SETTING, DEFAULTS.turnTimerColor), DEFAULTS.turnTimerColor),
       turnTimerFontColor: normalizeHexColor(setting(TURN_TIMER_FONT_COLOR_SETTING, DEFAULTS.turnTimerFontColor), DEFAULTS.turnTimerFontColor),
       turnTimerFontSize: clampNumber(setting(TURN_TIMER_FONT_SIZE_SETTING, DEFAULTS.turnTimerFontSize), 8, 48, DEFAULTS.turnTimerFontSize),
-      turnStartText: String(setting(TURN_START_TEXT_SETTING, DEFAULTS.turnStartText) ?? ""),
-      turnNotificationAlignment: ["left", "center", "right"].includes(String(setting(TURN_NOTIFICATION_ALIGNMENT_SETTING, DEFAULTS.turnNotificationAlignment)))
-        ? String(setting(TURN_NOTIFICATION_ALIGNMENT_SETTING, DEFAULTS.turnNotificationAlignment)) : DEFAULTS.turnNotificationAlignment,
-      turnNotificationPermissionLevel: String(setting(TURN_NOTIFICATION_PERMISSION_SETTING, DEFAULTS.turnNotificationPermissionLevel) ?? DEFAULTS.turnNotificationPermissionLevel).toUpperCase(),
-      nextTurnText: String(setting(NEXT_TURN_TEXT_SETTING, DEFAULTS.nextTurnText) ?? "")
     };
   }
 
@@ -1171,13 +1178,12 @@ export function createCombatCarouselSubsystem({
     return escapeHTML(String(text ?? "")).replaceAll("\n", "<br>");
   }
 
-  function showCurrentTurnNotice(combat, state, settings) {
+  function showCurrentTurnNotice(combat, state, settings, qualifies) {
     const key = combatTurnKey(combat);
     const timerActive = turnTimerEnabled(settings);
     const timerAllowsNotice = !timerActive
       || state?.status === "waiting"
       || Boolean(state?.autoStarted);
-    const qualifies = userMayReceiveTurnNotification(combat?.combatant, settings);
     const shouldShow = Boolean(key)
       && timerAllowsNotice
       && key !== lastCurrentNoticeKey
@@ -1228,10 +1234,7 @@ export function createCombatCarouselSubsystem({
     });
   }
 
-  function showNextTurnNotice(combat, state, settings) {
-    const nextCombatant = nextTimerCombatant(combat, settings);
-    const currentQualifies = userMayReceiveTurnNotification(combat?.combatant, settings);
-    const nextQualifies = userMayReceiveTurnNotification(nextCombatant, settings);
+  function showNextTurnNotice(combat, state, settings, nextCombatant, currentQualifies, nextQualifies) {
     const noticeKey = `${combatTurnKey(combat)}:${nextCombatant?.id ?? ""}`;
     const timerActive = turnTimerEnabled(settings);
     const timingReady = timerActive ? state?.status === "running" : true;
@@ -1264,7 +1267,7 @@ export function createCombatCarouselSubsystem({
     }, 4000);
   }
 
-  function syncTurnNotices(combat, settings) {
+  function syncTurnNotices(combat, settings, state = turnTimerState(combat)) {
     if (!combat?.started || !settings.enabled) {
       removeTurnNotice(CURRENT_TURN_NOTICE_ID);
       removeTurnNotice(NEXT_TURN_NOTICE_ID);
@@ -1273,46 +1276,47 @@ export function createCombatCarouselSubsystem({
       return;
     }
     const key = combatTurnKey(combat);
+    const currentQualifies = userMayReceiveTurnNotification(combat.combatant, settings);
     const staleCurrent = document.getElementById(CURRENT_TURN_NOTICE_ID);
-    if (staleCurrent && (staleCurrent.dataset?.turnKey !== key || !userMayReceiveTurnNotification(combat.combatant, settings))) {
+    if (staleCurrent && (staleCurrent.dataset?.turnKey !== key || !currentQualifies)) {
       removeTurnNotice(CURRENT_TURN_NOTICE_ID);
     }
     const staleNext = document.getElementById(NEXT_TURN_NOTICE_ID);
     const nextCombatant = nextTimerCombatant(combat, settings);
+    const nextQualifies = userMayReceiveTurnNotification(nextCombatant, settings);
     if (staleNext && (staleNext.dataset?.noticeKey !== `${key}:${nextCombatant?.id ?? ""}`
-      || !userMayReceiveTurnNotification(nextCombatant, settings))) {
+      || !nextQualifies)) {
       removeTurnNotice(NEXT_TURN_NOTICE_ID);
       if (nextNoticeTimer) clearTimeout(nextNoticeTimer);
       nextNoticeTimer = null;
     }
-    const state = turnTimerState(combat);
     const validState = state?.key === key ? state : null;
-    const currentQualifies = userMayReceiveTurnNotification(combat?.combatant, settings);
     if (currentQualifies && lastCurrentNoticeKey !== key) {
       removeTurnNotice(NEXT_TURN_NOTICE_ID);
       if (nextNoticeTimer) clearTimeout(nextNoticeTimer);
       nextNoticeTimer = null;
     }
-    showCurrentTurnNotice(combat, validState, settings);
+    showCurrentTurnNotice(combat, validState, settings, currentQualifies);
     if (turnTimerEnabled(settings) && validState?.status !== "waiting" && !validState?.autoStarted) {
       removeTurnNotice(CURRENT_TURN_NOTICE_ID);
     }
-    showNextTurnNotice(combat, validState, settings);
+    showNextTurnNotice(combat, validState, settings, nextCombatant, currentQualifies, nextQualifies);
   }
 
-  function patchTimerDom(combat, settings) {
+  function patchTimerDom(combat, settings, state = turnTimerState(combat)) {
     const root = document.getElementById(ROOT_ID);
     if (!root || !combat?.started || root.dataset.combatId !== combat.id
       || root.dataset.turnKey !== combatTurnKey(combat)) return;
-    const state = turnTimerState(combat);
     const timer = root.querySelector(".dio-combat-carousel-card.is-current:not(.is-future) .dio-combat-carousel-turn-timer");
     if (!timer) return;
     const validState = state?.key === combatTurnKey(combat) ? state : null;
     const seconds = timerDisplaySeconds(validState, settings.turnTimerSeconds);
     const value = timer.querySelector(".dio-combat-carousel-turn-timer-value");
-    if (value) value.textContent = String(seconds);
-    timer.classList.toggle("is-paused", validState?.status === "paused");
-    timer.classList.toggle("is-waiting", !validState || validState.status === "waiting");
+    if (value && value.textContent !== String(seconds)) value.textContent = String(seconds);
+    const paused = validState?.status === "paused";
+    const waiting = !validState || validState.status === "waiting";
+    if (timer.classList.contains("is-paused") !== paused) timer.classList.toggle("is-paused", paused);
+    if (timer.classList.contains("is-waiting") !== waiting) timer.classList.toggle("is-waiting", waiting);
   }
 
   function expireTurnTimer(combat, settings, state) {
@@ -1338,14 +1342,15 @@ export function createCombatCarouselSubsystem({
 
   function timerTick() {
     const combat = currentCombatForCanvas();
-    const settings = carouselSettings();
+    const settings = timerPresentationSettings();
     if (!combat?.started || !settings.enabled || !turnTimerEnabled(settings)) {
       stopTimerTicker();
+      syncTurnNotices(combat, settings);
       return;
     }
     const state = turnTimerState(combat);
-    patchTimerDom(combat, settings);
-    syncTurnNotices(combat, settings);
+    patchTimerDom(combat, settings, state);
+    syncTurnNotices(combat, settings, state);
     if (state?.key === combatTurnKey(combat) && state.status === "running" && timerRemainingMs(state) <= 0) {
       void expireTurnTimer(combat, settings, state);
     }
@@ -1993,8 +1998,7 @@ export function createCombatCarouselSubsystem({
       }
       syncTurnNotices(combat, settings);
     } else {
-      removeTurnNotice(CURRENT_TURN_NOTICE_ID);
-      removeTurnNotice(NEXT_TURN_NOTICE_ID);
+      syncTurnNotices(combat, settings);
       stopTimerTicker();
       if (game.user?.isActiveGM && combat?.started && turnTimerState(combat)) {
         ensureTurnTimerState(combat, { ...settings, enabled: true, skipDefeated: false, turnTimerEnabled: false });
@@ -2735,7 +2739,7 @@ export function createCombatCarouselSubsystem({
     // scene. Capture only wheel events whose original target is the board.
     document.addEventListener("wheel", onCarouselGapWheel, { capture: true, passive: false });
     registerTimerSocket();
-    if (turnTimerEnabled(carouselSettings())) ensureTimerTicker();
+    // render() starts the ticker only for a running enabled encounter.
     scheduleRender();
   }
 
