@@ -62,6 +62,7 @@ const suites = [
   'activity-request-inbox.cjs',
   'activity-request-transport.cjs',
   'activity-request-presentation.cjs',
+  'activity-request-channel.cjs',
   'hand-area-use-behavior.cjs',
   'versatile-hand-context.cjs',
   'attack-kind-behavior.cjs',

@@ -33,3 +33,5 @@
 4C: request-inbox.js — изолированный GM-side inbox, валидация UUID/OWNER и вызов отдельного authority inspect, строгий query routing с context.user. Scope связывает решение с проверенным контекстом, не выдаёт полномочия; production transport/inspect ещё не подключены. Не хранить разрешения в chat flags.
 
 4C: request-presentation.js — локальная модель и немодальные карточки, GM-side inspect передаёт подтверждённые категории причин, onChange inbox обновляет представление. Не источник полномочий, не хранение запросов в чате; production wiring отсутствует.
+
+4C: request-channel.js — изолированный адаптер публичного User.query с адресной role/authority проверкой и явной регистрацией; не подключён в main.js. Тестовая модель нескольких клиентов не заменяет проверку реального транспорта.

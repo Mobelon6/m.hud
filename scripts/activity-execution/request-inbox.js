@@ -28,6 +28,7 @@ export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, 
       (typeof beginHold !== "function" || typeof endHold !== "function"))
     throw new TypeError("Expected paired GM hold callbacks");
   const records = new Map();
+  const earlyCancels = new Map();
   const validUser = user => Boolean(user?.id && user.active === true && lookupUser(user.id) === user);
   const responsible = () => { const user=currentUser(); return validUser(user) && user.isGM === true && activeGM() === user; };
   const authorized = record => responsible() && currentUser() === record.gm && validUser(record.sender) && record.sender.isGM === false;
@@ -77,7 +78,7 @@ export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, 
   async function submit(raw,sender) {
     if (!responsible() || !validUser(sender) || sender.isGM !== false) return rejected();
     const request=requestData(raw);
-    if (!request || records.has(request.id)) return rejected();
+    if (!request || records.has(request.id) || earlyCancels.get(sender.id)?.has(request.id)) return rejected();
     const record={id:request.id,request,sender,gm:currentUser(),state:"validating",review:null};
     records.set(record.id,record);
     try {
@@ -100,9 +101,17 @@ export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, 
     }
   }
   function cancel(id,sender) {
+    if (!string(id,160) || !validUser(sender) || sender.isGM !== false || !responsible()) return rejected();
     const record=records.get(id);
-    if (!record || record.sender !== sender || !validUser(sender) || !responsible() ||
-        !["validating","pending","rechecking"].includes(record.state)) return rejected();
+    // A cancel may overtake submit on the network. Remember only the
+    // authenticated sender's own cancelled ID, not another player's request.
+    if (!record) {
+      let ids=earlyCancels.get(sender.id);
+      if (!ids) earlyCancels.set(sender.id,ids=new Set());
+      ids.add(id);
+      return {status:"cancelled"};
+    }
+    if (record.sender !== sender || !["validating","pending","rechecking"].includes(record.state)) return rejected();
     terminal(record,"cancelled"); return {status:"cancelled"};
   }
   async function decide(id,choice) {

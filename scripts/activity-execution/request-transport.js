@@ -18,8 +18,12 @@ export function createActivityRequestTransport({
     if(!gm || typeof handle.scope!=="string" || !handle.scope.trim()){
       lifecycle.abort(operation,"unavailable");return handle;
     }
+    const selected=selection?.selection;
     const request={id:handle.id,scope:handle.scope,actorUuid:selection?.actorUuid,
-      activityUuid:selection?.activityUuid,selection:selection?.selection};
+      activityUuid:selection?.activityUuid,selection:selected && {
+        slot:selected.slot,scaling:selected.scaling,action:selected.action,
+        spellSlot:selected.spellSlot,resources:Array.isArray(selected.resources)?[...selected.resources]:selected.resources
+      }};
     let timer, armed=false, dispatched=false;
     const cancelRemote=()=> {
       if(!dispatched)return;
