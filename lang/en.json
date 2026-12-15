@@ -516,6 +516,10 @@
         "Name": "Allow manual Inspiration changes",
         "Hint": "Allows adding/removing Inspiration manually; spending still follows Custom D&D5e permissions."
       },
+      "AllowPlayerChargeEdit": {
+        "Name": "Allow manual charge changes",
+        "Hint": "Allows owners to manually set remaining charges of pinned resources. Normal use and consumption are unaffected."
+      },
       "AllowPlayerExhaustionEdit": {
         "Name": "Allow exhaustion changes",
         "Hint": "Allows owners to change exhaustion using the HUD arc."
@@ -807,6 +811,9 @@
     "HP": "HP",
     "AC": "AC",
     "SP": "SP",
+    "EditCharges": "Edit charges",
+    "EditChargesHint": "Shift + right click: edit remaining charges",
+    "ChargesChanged": "Charges or permissions changed. Open the resource again.",
     "SpellSlots": "Spell slots",
     "PactSlots": "Pact magic",
     "MainHand": "Main hand",

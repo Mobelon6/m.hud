@@ -33,7 +33,7 @@ export function createMainHudSubsystem(deps) {
     slotChooserType, slotContextAction, spellEntries, spellLevel, statAdjusterMarkup, stickyCanvasGroupEntries,
     syncEffectGeometry, syncMovementGeometry, syncPlayersActorButtonsGeometry, syncRollPopoverGeometry, toggleCandidate, toggleEquipmentItemState,
     togglePassiveEffectFromHud, togglePortraitSceneTokenSelection, uiState, undoLastMovement, updateActorLayout,
-    useCustomDnd5eInspiration, useEquipmentItem, useHandSlot, useResourceItem, walletContainerForActor
+    useCustomDnd5eInspiration, useEquipmentItem, useHandSlot, useResourceItem, chargeEditSpec, editResourceCharges, walletContainerForActor
   } = deps;
 
   const obscuredElements = new Map();
@@ -328,7 +328,7 @@ export function createMainHudSubsystem(deps) {
       <div class="dio-hud-resources" data-panel="resources" aria-label="${escapeHTML(localize("DIOHUD.Resources"))}">
         ${resources.map(resource => `
           <button class="dio-hud-resource" type="button" data-resource-key="${escapeHTML(resource.key)}" data-command="resource-use"
-            data-preview-key="${escapeHTML(itemKey(resource.itemId, resource.activityId))}" aria-label="${escapeHTML(resource.name)}">
+            data-preview-key="${escapeHTML(itemKey(resource.itemId, resource.activityId))}" aria-label="${escapeHTML(resource.name)}"${chargeEditSpec(actor, resource) ? ` title="${escapeHTML(localize("DIOHUD.EditChargesHint"))}"` : ""}>
             ${resource.img ? `<img src="${escapeHTML(resource.img)}" alt="">` : `<i class="fa-solid fa-fire-flame-curved"></i>`}
             <span>${resource.value}/${resource.max}</span>
             <small>${escapeHTML(resource.name)}</small>
@@ -1977,6 +1977,15 @@ export function createMainHudSubsystem(deps) {
         event.stopPropagation();
         const key = resourceButton.dataset.resourceKey;
         if (!key) return;
+        if (event.shiftKey) {
+          const actor = uiState.actor;
+          try { await editResourceCharges(actor, selectedResource(actor, key)); }
+          catch (error) {
+            console.error(`${MODULE_ID} | Charge edit failed`, error);
+            ui.notifications?.error(localize("DIOHUD.Error"));
+          }
+          return;
+        }
         uiState.chooser = null;
         uiState.rollPanel = null;
         await updateActorLayout(uiState.actor, layout => {
@@ -2515,7 +2524,7 @@ export function createMainHudSubsystem(deps) {
       const actor = context?.target?.actor;
       const kind = input.dataset.resourceValueEdit;
       if (!actor || actor !== uiState.actor || !hudTargetCanExecute(context.target) ||
-          !canEditHudResourceValues(actor) ||
+          !canEditHudResourceValues(actor, kind) ||
           (kind === "sp" && magicResource(actor).document !== context.document)) return scheduleRender();
       const original = String(input.dataset.originalValue ?? "");
       const raw = String(input.value ?? "").trim();

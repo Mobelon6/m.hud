@@ -69,7 +69,9 @@ assert.match(css, /\.dio-hud-radial-button-backdrop-hex \{[\s\S]*fill: #1F1F1F/)
 
 
 // Direct solo HP/SP editing and player permission setting.
-assert.match(source, /function canEditHudResourceValues\(actor\)/);
+assert.match(source, /function canEditHudResourceValues\(actor, kind = "hp"\)/);
+assert.match(source, /canEditHudResourceValues\(actor, "sp"\)/);
+assert.match(source, /canEditHudResourceValues\(actor, kind\)/);
 assert.match(source, /allowPlayerHpSpEdit/);
 assert.match(source, /data-resource-value-edit="hp"/);
 assert.match(source, /data-resource-value-edit="sp"/);

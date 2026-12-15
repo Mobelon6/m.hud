@@ -1889,11 +1889,60 @@ function resourceCandidates(actor) {
   return resources.sort((a, b) => a.name.localeCompare(b.name, game.i18n.lang));
 }
 
-async function useResourceItem(actor, resource, event = null) {
-  if (resource?.type !== "item") return;
+function chargeEditSpec(actor, resource) {
+  if (resource?.type !== "item" || !resourceActorCanWrite(actor) ||
+      (!game.user?.isGM && !moduleSetting("allowPlayerChargeEdit", false))) return null;
   const item = actorItemById(actor, resource.itemId);
-  if (!item) return;
+  if (!item?.isOwner || typeof item.update !== "function" || item.system?.uses?.autoDestroy) return null;
+  const activity = resource.activityId ? getActivity(item, resource.activityId) : null;
+  if (resource.activityId && !activity) return null;
+  const uses = featureUses(item);
+  if (!uses || (uses.activity ?? null) !== activity ||
+      !Number.isSafeInteger(uses.max) || uses.max <= 0 ||
+      !Number.isSafeInteger(uses.value) || uses.value < 0 || uses.value > uses.max) return null;
+  // Do not bypass the SP-specific permission or provider adapter.
+  if (!activity && magicResource(actor).document === item) return null;
+  const path = activity ? `system.activities.${activity.id ?? activity._id}.uses.spent` : "system.uses.spent";
+  return { item, activity, path, max: uses.max, value: uses.value };
+}
+
+async function setResourceCharges(actor, resource, rawValue, captured = null) {
+  const spec = captured ?? chargeEditSpec(actor, resource);
+  if (!spec || rawValue == null || String(rawValue).trim() === "") return false;
+  const value = Number(rawValue);
+  if (!Number.isSafeInteger(value)) return false;
+  return queueActorLayoutOperation(actor, async () => {
+    const current = chargeEditSpec(actor, resource);
+    // Do not overwrite consumption or recovery while the dialog was open.
+    if (!current || current.item !== spec.item || current.activity !== spec.activity ||
+        current.path !== spec.path || current.max !== spec.max || current.value !== spec.value) return false;
+    const next = Math.max(0, Math.min(current.max, value));
+    if (next !== current.value) await current.item.update({ [current.path]: current.max - next });
+    return true;
+  });
+}
+
+async function editResourceCharges(actor, resource) {
+  const captured = chargeEditSpec(actor, resource);
+  if (!captured) return false;
+  const value = await foundry.applications.api.DialogV2.prompt({
+    window: { title: localize("DIOHUD.EditCharges") },
+    content: `<div class="form-group"><label>${escapeHTML(actor.name)} — ${escapeHTML(resource.name)}</label><input name="charges" type="number" min="0" max="${captured.max}" step="1" value="${captured.value}" required></div>`,
+    rejectClose: false,
+    ok: { callback: (_event, button) => button.form.elements.charges.valueAsNumber }
+  });
+  if (value == null) return false;
+  const updated = await setResourceCharges(actor, resource, value, captured);
+  if (!updated) ui.notifications?.warn(localize("DIOHUD.ChargesChanged"));
+  return updated;
+}
+
+async function useResourceItem(actor, resource, event = null) {
+  if (resource?.type !== "item" || !resourceActorCanWrite(actor)) return;
+  const item = actorItemById(actor, resource.itemId);
+  if (!item?.isOwner) return;
   const activity = getActivity(item, resource.activityId);
+  if (resource.activityId && typeof activity?.use !== "function") return;
   if (typeof activity?.use === "function") {
     return runHudUse("resource-item", () => activity.use({ event, legacy: false }, { event }), { activity });
   }
@@ -8873,7 +8922,7 @@ const mainHudSubsystem = createMainHudSubsystem({
     slotChooserType, slotContextAction, spellEntries, spellLevel, statAdjusterMarkup, stickyCanvasGroupEntries,
     syncEffectGeometry, syncMovementGeometry, syncPlayersActorButtonsGeometry, syncRollPopoverGeometry, toggleCandidate, toggleEquipmentItemState,
     togglePassiveEffectFromHud, togglePortraitSceneTokenSelection, uiState, undoLastMovement, updateActorLayout,
-    useCustomDnd5eInspiration, useEquipmentItem, useHandSlot, useResourceItem, walletContainerForActor,
+    useCustomDnd5eInspiration, useEquipmentItem, useHandSlot, useResourceItem, chargeEditSpec, editResourceCharges, walletContainerForActor,
 });
 
 // Compatibility facade: existing hook routing and domain code keep their original
@@ -9401,6 +9450,7 @@ function getMainHudSettingsConfigClass() {
         await game.settings.set(MODULE_ID, "allowPlayerHpResourceEdit", Boolean(form?.querySelector?.('[name="allowPlayerHpResourceEdit"]')?.checked));
         await game.settings.set(MODULE_ID, "allowPlayerSpResourceEdit", Boolean(form?.querySelector?.('[name="allowPlayerSpResourceEdit"]')?.checked));
         await game.settings.set(MODULE_ID, "allowPlayerInspirationEdit", Boolean(form?.querySelector?.('[name="allowPlayerInspirationEdit"]')?.checked));
+        await game.settings.set(MODULE_ID, "allowPlayerChargeEdit", Boolean(form?.querySelector?.('[name="allowPlayerChargeEdit"]')?.checked));
         await game.settings.set(MODULE_ID, "allowPlayerExhaustionEdit", Boolean(form?.querySelector?.('[name="allowPlayerExhaustionEdit"]')?.checked));
         const raw = String(form?.querySelector?.('[name="actorPickerBlacklist"]')?.value ?? "");
         const names = [...new Set(raw.split(/\r?\n/).map(value => value.trim()).filter(Boolean))];
@@ -9432,6 +9482,7 @@ function getMainHudSettingsConfigClass() {
           ${subsystemSettingsCheckboxMarkup("allowPlayerHpResourceEdit", "DIOHUD.Settings.AllowPlayerHpResourceEdit.Name", "DIOHUD.Settings.AllowPlayerHpResourceEdit.Hint", moduleSetting("allowPlayerHpResourceEdit", true) !== false, !gm)}
           ${subsystemSettingsCheckboxMarkup("allowPlayerSpResourceEdit", "DIOHUD.Settings.AllowPlayerSpResourceEdit.Name", "DIOHUD.Settings.AllowPlayerSpResourceEdit.Hint", moduleSetting("allowPlayerSpResourceEdit", true) !== false, !gm)}
           ${subsystemSettingsCheckboxMarkup("allowPlayerInspirationEdit", "DIOHUD.Settings.AllowPlayerInspirationEdit.Name", "DIOHUD.Settings.AllowPlayerInspirationEdit.Hint", moduleSetting("allowPlayerInspirationEdit", true) !== false, !gm)}
+          ${subsystemSettingsCheckboxMarkup("allowPlayerChargeEdit", "DIOHUD.Settings.AllowPlayerChargeEdit.Name", "DIOHUD.Settings.AllowPlayerChargeEdit.Hint", Boolean(moduleSetting("allowPlayerChargeEdit", false)), !gm)}
           ${subsystemSettingsCheckboxMarkup("allowPlayerExhaustionEdit", "DIOHUD.Settings.AllowPlayerExhaustionEdit.Name", "DIOHUD.Settings.AllowPlayerExhaustionEdit.Hint", moduleSetting("allowPlayerExhaustionEdit", true) !== false, !gm)}
           <label class="dio-subsystem-settings-textarea${gm ? "" : " is-disabled"}"><span><strong>${escapeHTML(localize("DIOHUD.Settings.ActorPickerBlacklist.Name"))}</strong><small>${escapeHTML(localize("DIOHUD.Settings.ActorPickerBlacklist.WindowHint"))}</small></span><textarea name="actorPickerBlacklist" rows="6" spellcheck="false"${gm ? "" : " disabled"}>${escapeHTML(actorPickerBlacklistNames().join("\n"))}</textarea></label>
         </fieldset>
@@ -10078,6 +10129,10 @@ function registerSettings() {
   game.settings.register(MODULE_ID, "allowPlayerInspirationEdit", {
     name: "DIOHUD.Settings.AllowPlayerInspirationEdit.Name", hint: "DIOHUD.Settings.AllowPlayerInspirationEdit.Hint",
     scope: "world", config: false, type: Boolean, default: true, onChange: rerender
+  });
+  game.settings.register(MODULE_ID, "allowPlayerChargeEdit", {
+    name: "DIOHUD.Settings.AllowPlayerChargeEdit.Name", hint: "DIOHUD.Settings.AllowPlayerChargeEdit.Hint",
+    scope: "world", config: false, type: Boolean, default: false, onChange: rerender
   });
   game.settings.register(MODULE_ID, "allowPlayerExhaustionEdit", {
     name: "DIOHUD.Settings.AllowPlayerExhaustionEdit.Name", hint: "DIOHUD.Settings.AllowPlayerExhaustionEdit.Hint",
