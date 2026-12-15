@@ -45,3 +45,5 @@
 4D: native-exception.js — ограниченный read-only plan и once-only callback для fixed native skip-deficit; native-facts.js отдаёт local evidence; оригинальный consume сохраняет владение расходом. Не подключён к hooks/main.
 
 4D: native-binding.js связывает ограниченный план с original consume и независимым GM inspect; verifyPath/readPolicies/readActivationTypes обязательные адаптеры, без автоматической регистрации.
+
+4D: native-remaining.js — экспериментальный opt-in adapter для фиксированных делимых расходов, temporary clone DataModel.updateSource и штатный consume; отключён до live проверки source isolation и deltas. Не вводит manual document updates.

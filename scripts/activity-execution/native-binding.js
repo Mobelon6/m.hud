@@ -2,6 +2,7 @@
 // verifyPath must be established by the actual integration (provider, native
 // invocation, versions and permissions); no client DTO can establish that.
 import {inspectNativeException,createNativeExceptionContinuation} from "./native-exception.js";
+import {remainingCloneTargets,consumeRemainingOnClone} from "./native-remaining.js";
 const owner=(document,user)=>document?.testUserPermission?.(user,"OWNER")===true;
 function canonical(activity,activationTypes){
   const targets=activity?.consumption?.targets;
@@ -25,7 +26,7 @@ function authorized(actor,activity,user,lookupUser){
   }
   return true;
 }
-export function createNativeExceptionBinding({currentUser,lookupUser,verifyPath,readPolicies,readActivationTypes}={}){
+export function createNativeExceptionBinding({currentUser,lookupUser,verifyPath,readPolicies,readActivationTypes,verifyRemaining=null}={}){
   if([currentUser,lookupUser,verifyPath,readPolicies,readActivationTypes].some(fn=>typeof fn!=="function"))
     throw TypeError("Missing native integration adapters");
   const started=new WeakMap();
@@ -35,7 +36,9 @@ export function createNativeExceptionBinding({currentUser,lookupUser,verifyPath,
        verifyPath({activity,config,user,side})!==true)return null;
     const defaults=canonical(activity,activationTypes);
     if(!defaults)return null;
-    return inspectNativeException(activity,config,{nativePath:true,providerFree:true,
+    const allowRemaining=typeof verifyRemaining==="function"&&verifyRemaining({activity,config,user,side})===true&&
+      (side==="gm"||Boolean(remainingCloneTargets(activity)));
+    return inspectNativeException(activity,config,{nativePath:true,providerFree:true,allowRemaining,
       policies:readPolicies(),activationTypes,initialConsume:initialConsume??defaults});
   }
   function inspectGM({request,sender,actor,activity}={}){
@@ -68,7 +71,7 @@ export function createNativeExceptionBinding({currentUser,lookupUser,verifyPath,
       // native stages/deltas. No second Activity.use or manual document write.
       usageConfig.consume=consume;
       return originalConsume.call(activity,usageConfig,messageConfig);
-    }});
+    },consumeRemaining:(consume,costs)=>consumeRemainingOnClone({activity,usageConfig,messageConfig,consume,costs,originalConsume})});
     const options=Object.freeze({scope:plan.scope,spendModes:plan.spendModes,
       validate:choice=>choice?.kind==="approve"&&plan.spendModes.includes(choice.spend)&&read()?.scope===plan.scope,
       execute:choice=>resume(plan.scope,choice)});
