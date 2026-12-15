@@ -520,6 +520,18 @@
         "Name": "Allow manual charge changes",
         "Hint": "Allows owners to manually set remaining charges of pinned resources. Normal use and consumption are unaffected."
       },
+      "AllowPlayerEffectApply": {
+        "Name": "Allow applying effects",
+        "Hint": "Allows owners to apply and re-enable effects in the Main HUD."
+      },
+      "AllowPlayerEffectRemove": {
+        "Name": "Allow removing effects",
+        "Hint": "Allows owners to remove or disable effects and end concentration in the Main HUD."
+      },
+      "AllowPlayerEffectDuration": {
+        "Name": "Allow editing effect duration",
+        "Hint": "Allows owners to change effect duration in the Main HUD; ending an effect also requires removal permission."
+      },
       "AllowPlayerExhaustionEdit": {
         "Name": "Allow exhaustion changes",
         "Hint": "Allows owners to change exhaustion using the HUD arc."

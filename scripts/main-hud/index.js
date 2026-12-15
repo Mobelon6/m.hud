@@ -14,6 +14,7 @@ export function createMainHudSubsystem(deps) {
     colorWithOpacity, configuredStatusEffect, containerIdFromSlotType, containerItemCandidates,
     controlD20BackdropMarkup, coreUIScale, cornerConeGeometry, customDnd5eInspirationCounter, effectDocumentFromActor,
     effectDurationDisplayText, effectEntries, effectHasAdjustableDuration, effectIsConcentrationLifecycle, endConcentrationFromHud, expireEffectFromHud,
+    hudEffectPermission, canHudEffectAction, canHudEffectDurationChange,
     emptySlots, ensureActorHandEquipmentBootstrap,
     equipmentCandidates, equipmentItemCanAttune, equipmentItemUsable, equippedHudContainers, escapeHTML,
     estimateHudNumberWidth, executableCandidates, executeEntry, exhaustionDescription, exhaustionLevel,
@@ -1940,14 +1941,18 @@ export function createMainHudSubsystem(deps) {
 
               const removeEffect = shiftMode === "delete" ? shifted : !shifted;
               if (removeEffect) {
+                if (!canHudEffectAction(uiState.actor, effect, "remove")) return;
                 if (effectIsConcentrationLifecycle(effect)) await endConcentrationFromHud(uiState.actor, effect);
                 else await expireEffectFromHud(effect);
               } else {
+                if (!canHudEffectDurationChange(uiState.actor, effect, -1)) return;
                 await adjustEffectDuration(effect, -1);
               }
             } else if (effectIsConcentrationLifecycle(effect)) {
+              if (!canHudEffectAction(uiState.actor, effect, "remove")) return;
               await endConcentrationFromHud(uiState.actor, effect);
             } else {
+              if (!canHudEffectAction(uiState.actor, effect, effect.disabled ? "apply" : "remove")) return;
               await togglePassiveEffectFromHud(effect);
             }
           } catch (error) {
@@ -2153,6 +2158,7 @@ export function createMainHudSubsystem(deps) {
         event.preventDefault();
         event.stopPropagation();
         if (event.shiftKey) {
+          if (!hudEffectPermission("apply") || !hudEffectPermission("duration")) return;
           uiState.statusDurationEditor = { statusId: statusOption.dataset.statusId };
           scheduleRender();
           return;
@@ -2174,6 +2180,7 @@ export function createMainHudSubsystem(deps) {
           event.preventDefault();
           event.stopPropagation();
           try {
+            if (!canHudEffectDurationChange(actor, effect, 1)) return;
             await adjustEffectDuration(effect, 1);
           } catch (error) {
             console.error(`${MODULE_ID} | Failed to increase effect duration`, error);
@@ -3056,7 +3063,7 @@ export function createMainHudSubsystem(deps) {
     preview.className = "dio-hud-card-preview dio-hud-info-preview";
     const durationText = effect?.parent ? effectDurationDisplayText(effect) : "";
     const durationId = effect?.parent && effect?.id ? String(effect.id) : "";
-    preview.innerHTML = `<header><div><strong>${escapeHTML(title)}</strong></div><span class="dio-hud-effect-duration" data-dio-effect-duration-id="${escapeHTML(durationId)}">${escapeHTML(durationText)}</span><button class="dio-hud-card-close" type="button" data-command="close-preview" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></header>
+    preview.innerHTML = `<header><div><strong>${escapeHTML(title)}</strong></div><span class="dio-hud-effect-duration" data-dio-effect-duration-id="${escapeHTML(durationId)}" data-dio-effect-duration-uuid="${escapeHTML(effect?.uuid ?? "")}">${escapeHTML(durationText)}</span><button class="dio-hud-card-close" type="button" data-command="close-preview" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></header>
       <div class="dio-hud-card-body">${description || escapeHTML(localize("DIOHUD.NoDescription"))}</div>`;
     tooltipLayer(root).append(preview);
     const currentPointer = uiState.pointer ?? pointer;

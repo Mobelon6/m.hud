@@ -5428,19 +5428,18 @@ function effectDocumentFromActor(actor, effectId, effectUuid = "") {
     ...actorHudDisabledItemEffects(actor)
   ];
   const wantedUuid = String(effectUuid ?? "");
-  if (wantedUuid) {
-    const exact = candidates.find(candidate => String(candidate?.uuid ?? "") === wantedUuid);
-    if (exact) return exact;
-  }
+  if (wantedUuid) return candidates.find(candidate => String(candidate?.uuid ?? "") === wantedUuid) ?? null;
   const wantedId = String(effectId ?? "");
-  return candidates.find(candidate => String(candidate?.id ?? "") === wantedId) ?? null;
+  // Embedded ids are only unique within their own parent. Never guess.
+  const matches = [...new Set(candidates.filter(candidate => String(candidate?.id ?? "") === wantedId))];
+  return matches.length === 1 ? matches[0] : null;
 }
 
 function refreshVisibleEffectDurationTooltip() {
   const badge = document.querySelector(`#${TOOLTIP_LAYER_ID} [data-dio-effect-duration-id]`);
   if (!badge) return;
   const actor = uiState.actor;
-  const effect = effectDocumentFromActor(actor, badge.dataset.dioEffectDurationId);
+  const effect = effectDocumentFromActor(actor, badge.dataset.dioEffectDurationId, badge.dataset.dioEffectDurationUuid);
   if (!effect) {
     badge.textContent = "";
     return;
@@ -5878,6 +5877,7 @@ async function runFocusedActorStatusAction(actor, statusId, active) {
 async function runManualActorGroupStatusAction(actor, statusId, active) {
   const targets = uniqueStatusTargets(actor);
   return runTargetSequence(targets, async ({ actor: targetActor }) => {
+    if (!hudEffectPermission(active ? "apply" : "remove")) return false;
     const currentlyActive = actorHasConfiguredStatus(targetActor, statusId);
     const shouldBeActive = Boolean(active);
     if (currentlyActive === shouldBeActive) return false;
@@ -5925,7 +5925,7 @@ async function runStandardTokenHudStatusAction(actor, statusId, active) {
     // listener rather than calling Actor/ActiveEffect APIs or an internal action
     // handler from dio-combat-hud.
     await hud.bind(anchor.token);
-    if (!hudTargetCanExecute(anchor)) return false;
+    if (!hudTargetCanExecute(anchor) || !hudEffectPermission(active ? "apply" : "remove")) return false;
     const root = hud.element;
     const selector = `[data-action="effect"][data-status-id="${CSS.escape(String(statusId))}"]`;
     const button = root?.querySelector?.(selector);
@@ -5967,23 +5967,41 @@ async function runStandardTokenHudStatusAction(actor, statusId, active) {
   }
 }
 
+function hudEffectPermission(kind) {
+  const key = { apply: "allowPlayerEffectApply", remove: "allowPlayerEffectRemove", duration: "allowPlayerEffectDuration" }[kind];
+  return Boolean(key && (game.user?.isGM || moduleSetting(key, true) !== false));
+}
+
+function canHudEffectAction(actor, effect, kind) {
+  if (!hudEffectPermission(kind) || !resourceActorCanWrite(actor) || !effect?.isOwner ||
+      effect.isConcealed || effectDocumentFromActor(actor, effect.id, effect.uuid) !== effect) return false;
+  return true;
+}
+
+function canHudEffectDurationChange(actor, effect, delta) {
+  if (!canHudEffectAction(actor, effect, "duration")) return false;
+  const native = nativeEffectDurationInfo(effect);
+  if (!native) return false;
+  return native.remaining + delta > 0 || canHudEffectAction(actor, effect, "remove");
+}
+
 async function setSelectedStatus(actor, statusId, active) {
-  if (!statusId) return;
+  if (!statusId || !hudEffectPermission(active ? "apply" : "remove")) return;
   await runConfiguredStatusAction(actor, String(statusId), Boolean(active));
   scheduleRender();
 }
 
 async function setSelectedStatusWithDuration(actor, statusId, value, unit) {
-  if (!actor || !statusId) return;
+  if (!actor || !statusId || !hudEffectPermission("apply") || !hudEffectPermission("duration")) return;
   const amount = Number(value);
   if (!Number.isFinite(amount) || amount <= 0) throw new Error("Duration must be greater than zero.");
   const normalizedUnit = normalizedEffectTimerUnit(unit);
   const targets = uniqueStatusTargets(actor);
   await runConfiguredStatusAction(actor, String(statusId), true);
   for (const target of targets) {
-    if (!hudTargetCanExecute(target)) continue;
+    if (!hudTargetCanExecute(target) || !hudEffectPermission("duration")) continue;
     const effect = actorConfiguredStatusEffect(target.actor, statusId);
-    if (!effect) continue;
+    if (!effect?.isOwner || effect.disabled) continue;
     await setEffectTimer(effect, amount, normalizedUnit);
   }
   uiState.statusDurationValue = String(amount);
@@ -8903,6 +8921,7 @@ const mainHudSubsystem = createMainHudSubsystem({
     colorWithOpacity, configuredStatusEffect, containerIdFromSlotType, containerItemCandidates,
     controlD20BackdropMarkup, coreUIScale, cornerConeGeometry, customDnd5eInspirationCounter, effectDocumentFromActor,
     effectDurationDisplayText, effectEntries, effectHasAdjustableDuration, effectIsConcentrationLifecycle, endConcentrationFromHud, expireEffectFromHud,
+    hudEffectPermission, canHudEffectAction, canHudEffectDurationChange,
     emptySlots, ensureActorHandEquipmentBootstrap,
     equipmentCandidates, equipmentItemCanAttune, equipmentItemUsable, equippedHudContainers, escapeHTML,
     estimateHudNumberWidth, executableCandidates, executeEntry, exhaustionDescription, exhaustionLevel,
@@ -9452,6 +9471,9 @@ function getMainHudSettingsConfigClass() {
         await game.settings.set(MODULE_ID, "allowPlayerInspirationEdit", Boolean(form?.querySelector?.('[name="allowPlayerInspirationEdit"]')?.checked));
         await game.settings.set(MODULE_ID, "allowPlayerChargeEdit", Boolean(form?.querySelector?.('[name="allowPlayerChargeEdit"]')?.checked));
         await game.settings.set(MODULE_ID, "allowPlayerExhaustionEdit", Boolean(form?.querySelector?.('[name="allowPlayerExhaustionEdit"]')?.checked));
+        await game.settings.set(MODULE_ID, "allowPlayerEffectApply", Boolean(form?.querySelector?.('[name="allowPlayerEffectApply"]')?.checked));
+        await game.settings.set(MODULE_ID, "allowPlayerEffectRemove", Boolean(form?.querySelector?.('[name="allowPlayerEffectRemove"]')?.checked));
+        await game.settings.set(MODULE_ID, "allowPlayerEffectDuration", Boolean(form?.querySelector?.('[name="allowPlayerEffectDuration"]')?.checked));
         const raw = String(form?.querySelector?.('[name="actorPickerBlacklist"]')?.value ?? "");
         const names = [...new Set(raw.split(/\r?\n/).map(value => value.trim()).filter(Boolean))];
         await game.settings.set(MODULE_ID, "actorPickerBlacklist", names);
@@ -9484,6 +9506,9 @@ function getMainHudSettingsConfigClass() {
           ${subsystemSettingsCheckboxMarkup("allowPlayerInspirationEdit", "DIOHUD.Settings.AllowPlayerInspirationEdit.Name", "DIOHUD.Settings.AllowPlayerInspirationEdit.Hint", moduleSetting("allowPlayerInspirationEdit", true) !== false, !gm)}
           ${subsystemSettingsCheckboxMarkup("allowPlayerChargeEdit", "DIOHUD.Settings.AllowPlayerChargeEdit.Name", "DIOHUD.Settings.AllowPlayerChargeEdit.Hint", Boolean(moduleSetting("allowPlayerChargeEdit", false)), !gm)}
           ${subsystemSettingsCheckboxMarkup("allowPlayerExhaustionEdit", "DIOHUD.Settings.AllowPlayerExhaustionEdit.Name", "DIOHUD.Settings.AllowPlayerExhaustionEdit.Hint", moduleSetting("allowPlayerExhaustionEdit", true) !== false, !gm)}
+          ${subsystemSettingsCheckboxMarkup("allowPlayerEffectApply", "DIOHUD.Settings.AllowPlayerEffectApply.Name", "DIOHUD.Settings.AllowPlayerEffectApply.Hint", moduleSetting("allowPlayerEffectApply", true) !== false, !gm)}
+          ${subsystemSettingsCheckboxMarkup("allowPlayerEffectRemove", "DIOHUD.Settings.AllowPlayerEffectRemove.Name", "DIOHUD.Settings.AllowPlayerEffectRemove.Hint", moduleSetting("allowPlayerEffectRemove", true) !== false, !gm)}
+          ${subsystemSettingsCheckboxMarkup("allowPlayerEffectDuration", "DIOHUD.Settings.AllowPlayerEffectDuration.Name", "DIOHUD.Settings.AllowPlayerEffectDuration.Hint", moduleSetting("allowPlayerEffectDuration", true) !== false, !gm)}
           <label class="dio-subsystem-settings-textarea${gm ? "" : " is-disabled"}"><span><strong>${escapeHTML(localize("DIOHUD.Settings.ActorPickerBlacklist.Name"))}</strong><small>${escapeHTML(localize("DIOHUD.Settings.ActorPickerBlacklist.WindowHint"))}</small></span><textarea name="actorPickerBlacklist" rows="6" spellcheck="false"${gm ? "" : " disabled"}>${escapeHTML(actorPickerBlacklistNames().join("\n"))}</textarea></label>
         </fieldset>
         ${subsystemSettingsFooterMarkup()}`;
@@ -10136,6 +10161,18 @@ function registerSettings() {
   });
   game.settings.register(MODULE_ID, "allowPlayerExhaustionEdit", {
     name: "DIOHUD.Settings.AllowPlayerExhaustionEdit.Name", hint: "DIOHUD.Settings.AllowPlayerExhaustionEdit.Hint",
+    scope: "world", config: false, type: Boolean, default: true, onChange: rerender
+  });
+  game.settings.register(MODULE_ID, "allowPlayerEffectApply", {
+    name: "DIOHUD.Settings.AllowPlayerEffectApply.Name", hint: "DIOHUD.Settings.AllowPlayerEffectApply.Hint",
+    scope: "world", config: false, type: Boolean, default: true, onChange: rerender
+  });
+  game.settings.register(MODULE_ID, "allowPlayerEffectRemove", {
+    name: "DIOHUD.Settings.AllowPlayerEffectRemove.Name", hint: "DIOHUD.Settings.AllowPlayerEffectRemove.Hint",
+    scope: "world", config: false, type: Boolean, default: true, onChange: rerender
+  });
+  game.settings.register(MODULE_ID, "allowPlayerEffectDuration", {
+    name: "DIOHUD.Settings.AllowPlayerEffectDuration.Name", hint: "DIOHUD.Settings.AllowPlayerEffectDuration.Hint",
     scope: "world", config: false, type: Boolean, default: true, onChange: rerender
   });
   tokenHudSubsystem.registerSettings();

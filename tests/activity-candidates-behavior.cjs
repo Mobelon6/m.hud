@@ -16,7 +16,7 @@ const context = vm.createContext({
   Hooks: { once() {}, on() {} },
   window: { addEventListener() {} },
   ui: { notifications: { warn() {} } },
-  game: { i18n: { lang: 'en', localize: key => key }, settings: { get() {} }, user: { id: 'u1' } }
+  game: { i18n: { lang: 'en', localize: key => key }, settings: { get() {} }, user: { id: 'u1' }, actors: new Map() }
 });
 vm.runInContext(`${main}\nrunHudUse = async (kind, callback, options) => { globalThis.activityCalls.push({ kind, activity: options?.activity }); return callback(); };\nglobalThis.testActivity = { executableCandidates, resolvedActionSlots, spellEntries, resourceCandidates, pinnedEntry, renderImageButton, executeEntry, useResourceItem, useEquipmentItem, activationTypeLabel };`, context);
 context.activityCalls = calls;
@@ -24,7 +24,7 @@ const hud = context.testActivity;
 
 function item(id, type, activation, activities, extra = {}) {
   return {
-    id, type, name: id, img: `${id}.webp`,
+    id, type, name: id, img: `${id}.webp`, isOwner: true,
     system: { activation: { type: activation }, ...extra },
     activities: new Map(activities.map(activity => [activity.id, activity]))
   };
@@ -45,8 +45,9 @@ const reactionFeat = item('reaction-feat', 'feat', 'reaction', [activity('feat-r
 const resourceFeat = item('resource-feat', 'feat', 'hour', [activity('wrong', 'action'), activity('charge', 'hour', { uses: { max: 3, spent: 1, recovery: [{ period: 'lr' }] } })]);
 const itemResource = item('item-resource', 'feat', 'day', [activity('other', 'day')], { uses: { max: 2, spent: 0, recovery: [{ period: 'sr' }] } });
 itemResource.use = async () => { calls.push({ used: 'item-resource' }); };
-const actor = { items: new Map([minuteSpell, inheritedSpell, multiSpell, minuteFeat, legendaryFeat, customFeat, passiveFeat, bonusFeat, reactionFeat, resourceFeat, itemResource].map(entry => [entry.id, entry])) };
+const actor = { id: 'actor', isOwner: true, items: new Map([minuteSpell, inheritedSpell, multiSpell, minuteFeat, legendaryFeat, customFeat, passiveFeat, bonusFeat, reactionFeat, resourceFeat, itemResource].map(entry => [entry.id, entry])) };
 
+context.game.actors.set(actor.id, actor);
 (async () => {
   const spells = hud.spellEntries(actor);
   assert.equal(spells.find(entry => entry.itemId === 'minute-spell')?.prepared, true, 'prepared one-minute casting spell appears');
@@ -81,6 +82,16 @@ const actor = { items: new Map([minuteSpell, inheritedSpell, multiSpell, minuteF
   assert.equal(itemLevel?.activityId, null);
   await hud.useResourceItem(actor, itemLevel);
   assert.equal(calls.at(-1).used, 'item-resource', 'item-level resources keep their Item.use flow');
+  const beforeDenied = calls.length;
+  actor.isOwner = false;
+  await hud.useResourceItem(actor, charge);
+  actor.isOwner = true; resourceFeat.isOwner = false;
+  await hud.useResourceItem(actor, charge);
+  resourceFeat.isOwner = true;
+  context.game.actors.delete(actor.id);
+  await hud.useResourceItem(actor, charge);
+  context.game.actors.set(actor.id, actor);
+  assert.equal(calls.length, beforeDenied, 'resource use rejects revoked Actor/Item ownership and deleted Actor');
   // Follow the key emitted by the real panel renderer, rather than invoking
   // executeEntry with an artificially explicit Activity ID.
   const event = { shiftKey: false };

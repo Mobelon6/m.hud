@@ -1,0 +1,30 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
+const main=fs.readFileSync(path.join(__dirname,'../scripts/main.js'),'utf8');
+function load(env){const ctx=vm.createContext(env);for(const name of ["collectionContents","effectDocumentFromActor","hudEffectPermission","canHudEffectAction","canHudEffectDurationChange"])vm.runInContext(main.match(new RegExp('function '+name+'\\([^]*?\\n\\}'))[0],ctx);return ctx;}
+const game={user:{isGM:false}};
+const settings={allowPlayerEffectApply:true,allowPlayerEffectRemove:true,allowPlayerEffectDuration:true};
+const actor={isOwner:true,effects:[],appliedEffects:[]};
+const a={id:'same',uuid:'Actor.a.ActiveEffect.same',isOwner:true,remaining:1};
+const b={id:'same',uuid:'Actor.a.Item.b.ActiveEffect.same',isOwner:true,remaining:3};
+actor.effects=[a];actor.appliedEffects=[a,b];
+const ctx=load({game,moduleSetting:k=>settings[k],resourceActorCanWrite:a=>a.isOwner,actorHudDisabledItemEffects:()=>[],nativeEffectDurationInfo:e=>({remaining:e.remaining})});
+assert.equal(ctx.effectDocumentFromActor(actor,'same',b.uuid),b);
+assert.equal(ctx.effectDocumentFromActor(actor,'same','deleted'),null);
+assert.equal(ctx.effectDocumentFromActor(actor,'same'),null);
+assert.equal(ctx.canHudEffectDurationChange(actor,a,-1),true);
+settings.allowPlayerEffectRemove=false;
+assert.equal(ctx.canHudEffectDurationChange(actor,a,-1),false);
+assert.equal(ctx.canHudEffectDurationChange(actor,b,-1),true);
+assert.equal(ctx.canHudEffectAction(actor,b,'remove'),false);
+settings.allowPlayerEffectDuration=false;
+assert.equal(ctx.canHudEffectDurationChange(actor,b,1),false);
+assert.equal(ctx.canHudEffectAction(actor,b,'apply'),true);
+b.isOwner=false;assert.equal(ctx.canHudEffectAction(actor,b,'apply'),false);
+b.isOwner=true;b.isConcealed=true;assert.equal(ctx.canHudEffectAction(actor,b,'apply'),false);
+b.isConcealed=false;actor.isOwner=false;assert.equal(ctx.canHudEffectAction(actor,b,'apply'),false);
+actor.isOwner=true;actor.appliedEffects=[a];assert.equal(ctx.canHudEffectAction(actor,b,'apply'),false);
+assert.equal(ctx.effectDocumentFromActor(actor,'same'),a);
+game.user.isGM=true;assert.equal(ctx.hudEffectPermission('remove'),true);
+
+console.log('PASS: independent Main HUD effect permissions, expiry permission, exact document identity and access');
