@@ -121,6 +121,7 @@ const suites = [
   'alt-token-hud-regression.cjs',
   'info-cards-behavior.cjs',
   'info-card-layout-behavior.cjs',
+  'info-card-composition-behavior.cjs',
   'info-card-permission-policy.cjs',
   'stealthy-regression.cjs',
   'stealthy-context-behavior.cjs',

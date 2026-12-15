@@ -120,12 +120,12 @@ function makeCandidates(item, placed, obstacles, viewport) {
   return result;
 }
 
-function scoreCandidate(c, item, placed, obstacles, routes, origin, multiple, bestScore) {
+function scoreCandidate(c, item, placed, obstacles, routes, origin, multiple, bestScore, cleanLeaders) {
   // The first two components are lexicographic constraints: preserve the source
   // footprint, then avoid card/Token collisions. All candidates are in bounds.
   const ownOverlap = overlap(c.rect, item.tokenRect, 2);
   if (bestScore && ownOverlap > bestScore[0] + 0.001) return [ownOverlap, 0, 0];
-  let collisions = 0, leaderCost = 0, orderCost = 0;
+  let collisions = 0, leaderCost = 0, orderCost = 0, cardHits = 0, crossings = 0;
   // Reject inferior collision geometry before testing leaders, routes and order.
   // Dense scenes otherwise pay the expensive part for hundreds of losing slots.
   const reject = () => bestScore && Math.abs(ownOverlap - bestScore[0]) < 0.001 && collisions > bestScore[1] + 0.001;
@@ -140,9 +140,9 @@ function scoreCandidate(c, item, placed, obstacles, routes, origin, multiple, be
   }
   const cardCenter = center(c.rect);
   for (const other of placed) {
-    if (segmentHits(item.center, c.anchor, other.rect, 2)) leaderCost += 120;
-    if (segmentHits(other.item.center, other.anchor, c.rect, 2)) leaderCost += 120;
-    if (segmentCrosses(item.center, c.anchor, other.item.center, other.anchor)) leaderCost += 220;
+    if (segmentHits(item.center, c.anchor, other.rect, 2)) { leaderCost += 120; cardHits++; }
+    if (segmentHits(other.item.center, other.anchor, c.rect, 2)) { leaderCost += 120; cardHits++; }
+    if (segmentCrosses(item.center, c.anchor, other.item.center, other.anchor)) { leaderCost += 220; crossings++; }
     if (multiple && !item.central && !other.item.central) {
       const sourceDelta = (other.item.angle - item.angle + TAU) % TAU;
       const cardDelta = (angle(center(other.rect), origin) - angle(cardCenter, origin) + TAU) % TAU;
@@ -173,7 +173,7 @@ function scoreCandidate(c, item, placed, obstacles, routes, origin, multiple, be
   }
   const previous = item.previous?.rect;
   const hysteresis = previous ? Math.min(30, distance(center(previous), cardCenter) * 0.04) : 0;
-  return [ownOverlap, collisions,
+  return [ownOverlap, collisions, ...(cleanLeaders ? [cardHits, crossings] : []),
     Math.hypot(dx, dy) * 18 + distance(item.center, c.anchor) * 1.5 + diagonalPenalty(item, c) + direction + leaderCost + orderCost + hysteresis];
 }
 
@@ -185,7 +185,7 @@ function better(a, b) {
   return false;
 }
 
-function layoutLocalFallback(entries, { viewport, multiple = false, obstacles = [], routes = {}, reserved = [] }) {
+function layoutLocalFallback(entries, { viewport, multiple = false, obstacles = [], routes = {}, reserved = [], cleanLeaders = false }) {
   if (!entries.length) return [];
   const onscreen = entries.filter(e => e.tokenRect.right > viewport.left && e.tokenRect.left < viewport.right
     && e.tokenRect.bottom > viewport.top && e.tokenRect.top < viewport.bottom);
@@ -204,7 +204,7 @@ function layoutLocalFallback(entries, { viewport, multiple = false, obstacles = 
     const placed = [...reserved, ...placements.values()];
     let best = null;
     for (const c of makeCandidates(item, placed, multiple ? obstacles : [], viewport)) {
-      c.score = scoreCandidate(c, item, placed, obstacles, routes, origin, multiple, best?.score);
+      c.score = scoreCandidate(c, item, placed, obstacles, routes, origin, multiple, best?.score, cleanLeaders);
       if (better(c.score, best?.score)) best = c;
     }
     return best ? { ...best, item, offscreen: item.offscreen } : null;
@@ -226,6 +226,36 @@ function layoutLocalFallback(entries, { viewport, multiple = false, obstacles = 
   return items.map(item => placements.get(item.id)).filter(Boolean);
 }
 
+
+// Evaluate a whole composition, not the sum of sequential candidate scores.
+// Reserved onscreen cards participate in the comparison but never move.
+function compositionScore(placements, obstacles, reserved = []) {
+  let cardOverlap = 0, tokenOverlap = 0, hits = 0, crossings = 0;
+  for (let i = 0; i < placements.length; i++) {
+    const a = placements[i];
+    for (const obstacle of obstacles) tokenOverlap += overlap(a.rect, obstacle.rect);
+    for (const b of [...reserved, ...placements.slice(0, i)]) {
+      cardOverlap += overlap(a.rect, b.rect);
+      if (segmentHits(a.item.center, a.anchor, b.rect, 1)) hits++;
+      if (segmentHits(b.item.center, b.anchor, a.rect, 1)) hits++;
+      if (segmentCrosses(a.item.center, a.anchor, b.item.center, b.anchor)) crossings++;
+    }
+  }
+  return [cardOverlap, tokenOverlap, hits, crossings];
+}
+
+function layoutReadableFallback(entries, options) {
+  const ordinary = layoutLocalFallback(entries, options);
+  if (!options.multiple || entries.length < 2 && !options.reserved?.length) return ordinary;
+  const score = compositionScore(ordinary, options.obstacles ?? [], options.reserved);
+  if (!score[2] && !score[3]) return ordinary;
+  // At most one extra solve, only on a problematic fallback. Keep the existing
+  // composition if readability is not improved without additional overlap.
+  const alternative = layoutLocalFallback(entries, { ...options, cleanLeaders: true });
+  const next = compositionScore(alternative, options.obstacles ?? [], options.reserved);
+  if (next[0] > score[0] + .001 || next[1] > score[1] + .001) return ordinary;
+  return better(next, score) ? alternative : ordinary;
+}
 
 const SIDES = ["top", "right", "bottom", "left"];
 const span = (items, key) => items.reduce((sum, item) => sum + item[key], 0) + Math.max(0, items.length - 1) * GAP;
@@ -361,14 +391,16 @@ export function layoutInfoCards(entries, { viewport, multiple = false, obstacles
         const plan = componentPlan(nodes, viewport, obstacles, routes, rotation);
         if (plan && (!best || plan.score < best.score)) best = plan;
       }
-      return best?.result ?? layoutLocalFallback(members, { viewport, multiple: true, obstacles, routes });
+      return best?.result ?? layoutReadableFallback(members, { viewport, multiple: true, obstacles, routes });
     });
     const parent = groups.map((_, i) => i);
     const root = i => { while (parent[i] !== i) i = parent[i]; return i; };
     let merged = false;
     for (let i = 0; i < groups.length; i++) for (let j = i + 1; j < groups.length; j++) {
       const conflict = plans[i].some(a => plans[j].some(b => overlap(a.rect, b.rect, 6) > 0
-        || segmentCrosses(a.item.center, a.anchor, b.item.center, b.anchor)) || groups[j].some(b => overlap(a.rect, b.rect, 4) > 0))
+        || segmentCrosses(a.item.center, a.anchor, b.item.center, b.anchor)
+        || segmentHits(a.item.center, a.anchor, b.rect, 1)
+        || segmentHits(b.item.center, b.anchor, a.rect, 1)) || groups[j].some(b => overlap(a.rect, b.rect, 4) > 0))
         || plans[j].some(a => groups[i].some(b => overlap(a.rect, b.rect, 4) > 0));
       if (conflict && root(i) !== root(j)) { parent[root(j)] = root(i); merged = true; }
     }
@@ -378,5 +410,5 @@ export function layoutInfoCards(entries, { viewport, multiple = false, obstacles
     groups = [...united.values()];
   }
   const placed = plans.flat();
-  return [...placed, ...layoutLocalFallback(off, { viewport, multiple: true, obstacles, routes, reserved: placed })];
+  return [...placed, ...layoutReadableFallback(off, { viewport, multiple: true, obstacles, routes, reserved: placed })];
 }
