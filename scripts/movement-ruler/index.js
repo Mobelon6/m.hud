@@ -25,6 +25,7 @@ export function createMovementRulerSubsystem(deps = {}) {
   const { MODULE_ID, moduleSetting } = deps;
   const state = {
     activeTurn: null,
+    combatId: "",
     routes: new Map(),
     participantRoutes: new Map(),
     hoveredTokenId: "",
@@ -84,23 +85,39 @@ export function createMovementRulerSubsystem(deps = {}) {
   function combatantId(combatant) { return text(combatant?.id ?? combatant?._id); }
   function combatId(combat) { return text(combat?.id ?? combat?._id); }
   function sceneId(document) {
-    return text(document?.parent?.id ?? document?.scene?.id ?? document?.sceneId ?? canvas?.scene?.id);
+    return text(document?.parent?.id ?? document?.scene?.id ?? document?.sceneId);
+  }
+
+  function currentSceneTokenDocument(document) {
+    const scene = canvas?.scene;
+    return Boolean(canvas?.ready && scene && document?.parent === scene
+      && documentId(document) && scene.tokens?.get?.(documentId(document)) === document);
+  }
+
+  function combatantSceneToken(combatant, combat) {
+    const id = text(combatant?.tokenId ?? combatant?.token?.id ?? combatant?.token?._id);
+    const sid = text(combatant?.sceneId ?? combatant?.token?.parent?.id
+      ?? combat?.scene?.id ?? (typeof combat?.scene === "string" ? combat.scene : combat?.sceneId));
+    if (!id || !sid || sid !== text(canvas?.scene?.id)) return null;
+    const document = canvas.scene.tokens?.get?.(id);
+    if (!currentSceneTokenDocument(document)) return null;
+    if (combatant?.token && combatant.token !== document) return null;
+    return document;
   }
 
   function turnRefForCombatant(combatant, combat = game?.combat) {
     if (!combat?.started || !combatant) return null;
-    const combatSceneId = text(combat?.scene?.id ?? combat?.sceneId);
-    const canvasSceneId = text(canvas?.scene?.id);
-    if (combatSceneId && canvasSceneId && combatSceneId !== canvasSceneId) return null;
-    const tid = text(combatant?.tokenId ?? combatant?.token?.id ?? combatant?.token?._id);
-    if (!tid) return null;
+    const document = combatantSceneToken(combatant, combat);
+    if (!document) return null;
+    const tid = documentId(document);
     const round = Number(combat.round);
     const cid = combatantId(combatant);
+    if (!combatId(combat) || !cid) return null;
     return {
       combatId: combatId(combat),
       combatantId: cid,
       tokenId: tid,
-      sceneId: combatSceneId || canvasSceneId,
+      sceneId: sceneId(document),
       round: Number.isFinite(round) ? round : 0,
       key: `${combatId(combat)}:${Number.isFinite(round) ? round : 0}:${cid}`,
       points: [],
@@ -117,23 +134,17 @@ export function createMovementRulerSubsystem(deps = {}) {
   }
 
   function participantTurnRef(tokenDocument, combat = game?.combat) {
-    if (!combat?.started || !tokenDocument) return null;
-    const id = documentId(tokenDocument);
-    if (!id) return null;
-    const turns = Array.from(combat.turns ?? []);
-    const combatant = tokenDocument?.combatant
-      ?? turns.find(candidate => text(candidate?.tokenId ?? candidate?.token?.id ?? candidate?.token?._id) === id)
-      ?? null;
-    if (!combatant) return null;
-    const ref = turnRefForCombatant(combatant, combat);
-    return ref?.tokenId === id ? ref : null;
+    if (!combat?.started || !currentSceneTokenDocument(tokenDocument)) return null;
+    const matches = Array.from(combat.turns ?? []).filter(candidate => combatantSceneToken(candidate, combat) === tokenDocument);
+    return matches.length === 1 ? turnRefForCombatant(matches[0], combat) : null;
   }
 
   function canTrackTokenRoute(tokenDocument) {
+    if (!currentSceneTokenDocument(tokenDocument)) return false;
     if (game?.user?.isGM) return true;
-    if (!tokenDocument || tokenDocument.hidden) return false;
+    if (tokenDocument.hidden) return false;
     const object = tokenDocument.object;
-    if (!object) return false;
+    if (!object || object.destroyed || object.document !== tokenDocument) return false;
     return object.isVisible === true;
   }
 
@@ -879,10 +890,17 @@ export function createMovementRulerSubsystem(deps = {}) {
   }
 
   function routeForToken(id) {
-    if (state.activeTurn?.tokenId === id && routeHasMovement(state.activeTurn)) return cloneRoute(state.activeTurn);
+    const doc = canvas?.scene?.tokens?.get?.(id);
+    if (!canTrackTokenRoute(doc)) return null;
+    const ref = participantTurnRef(doc);
+    if (!ref || ref.combatId !== state.combatId) return null;
+    const matches = route => route?.combatId === ref.combatId && route?.sceneId === ref.sceneId
+      && route?.combatantId === ref.combatantId;
+    if (state.activeTurn?.tokenId === id && matches(state.activeTurn) && routeHasMovement(state.activeTurn)) return cloneRoute(state.activeTurn);
     const participant = state.participantRoutes.get(id);
-    if (routeHasMovement(participant)) return cloneRoute(participant);
-    return state.routes.get(id) ?? null;
+    if (matches(participant) && routeHasMovement(participant)) return cloneRoute(participant);
+    const cached = state.routes.get(id);
+    return matches(cached) ? cached : null;
   }
 
   function plannedWaypointCenter(token, waypoint) {
@@ -956,7 +974,7 @@ export function createMovementRulerSubsystem(deps = {}) {
 
   function renderLiveDragRoute(token, plan) {
     destroyLiveGraphics({ preservePlan: true });
-    if (!token?.isDragged || !canvas?.ready || !token?.parent) {
+    if (!token?.isDragged || token.destroyed || !token?.parent || !canTrackTokenRoute(token.document)) {
       state.liveToken = null;
       state.livePlan = null;
       return false;
@@ -1009,7 +1027,7 @@ export function createMovementRulerSubsystem(deps = {}) {
   }
 
   function captureCoreRulerData(token, rulerData) {
-    if (!token || token.destroyed || !token.parent || !token.isDragged) {
+    if (!token || token.destroyed || !token.parent || !token.isDragged || !canTrackTokenRoute(token.document)) {
       clearLiveDragForToken(token);
       return;
     }
@@ -1022,8 +1040,7 @@ export function createMovementRulerSubsystem(deps = {}) {
   }
 
   function clearLiveDragForToken(token = null) {
-    const id = tokenId(token);
-    if (id && state.liveTokenId && id !== state.liveTokenId) return;
+    if (token && state.liveToken && token !== state.liveToken) return;
     destroyLiveGraphics();
   }
 
@@ -1153,17 +1170,26 @@ export function createMovementRulerSubsystem(deps = {}) {
   }
 
   function syncCombat(combat = game?.combat, { reset = false } = {}) {
-    if (reset) {
+    // Movement is scene-local. Never let a foreign encounter update replace
+    // the viewed combat or mix its routes with an encounter on this scene.
+    if (combat !== game?.combat) return;
+    const id = combat?.started ? combatId(combat) : "";
+    if (reset || id !== state.combatId) {
+      state.combatId = id;
       state.activeTurn = null;
       state.routes.clear();
       state.participantRoutes.clear();
+      state.pendingUndo.clear();
       destroyGraphics();
     }
     const next = currentTurnRef(combat);
     if (!next) {
       if (state.activeTurn) finalizeActiveTurn();
-      finalizeParticipantRoutes();
       state.activeTurn = null;
+      // The active combatant can be on another scene or tokenless; keep
+      // local participant routes for this encounter and round.
+      const round = Number(combat?.round);
+      finalizeParticipantRoutes(route => route?.round !== round);
       return;
     }
     if (!state.activeTurn) {
@@ -1231,7 +1257,7 @@ export function createMovementRulerSubsystem(deps = {}) {
 
   function beginMovementUndo(tokenDocument, entry = {}) {
     const id = documentId(tokenDocument);
-    if (!id) return false;
+    if (!id || !currentSceneTokenDocument(tokenDocument)) return false;
     syncCombat(game?.combat);
     if (state.activeTurn?.tokenId !== id) return false;
     state.pendingUndo.set(id, { movementId: text(entry?.id), startedAt: Date.now() });
@@ -1251,7 +1277,7 @@ export function createMovementRulerSubsystem(deps = {}) {
 
   function endMovementUndo(tokenDocument, restored = false) {
     const id = documentId(tokenDocument);
-    if (!id) return;
+    if (!id || !currentSceneTokenDocument(tokenDocument)) return;
     const pending = state.pendingUndo.get(id);
     // Normally moveToken consumes the pending marker synchronously. If Foundry
     // completed a successful revert without emitting that hook locally, restore
@@ -1305,6 +1331,7 @@ export function createMovementRulerSubsystem(deps = {}) {
   }
 
   function onTokenMoved(tokenDocument, movement, operation = {}) {
+    if (!currentSceneTokenDocument(tokenDocument)) return;
     const route = trackedRouteForMovement(tokenDocument);
     const id = documentId(tokenDocument);
     if (!route || !id) return;
@@ -1353,14 +1380,15 @@ export function createMovementRulerSubsystem(deps = {}) {
   }
 
   function onUpdateCombat(combat, changes = {}) {
-    const turnChanged = ["round", "turn", "active", "scene"].some(key => Object.prototype.hasOwnProperty.call(changes ?? {}, key));
-    if (turnChanged) syncCombat(combat);
+    const turnChanged = ["round", "turn", "active", "scene", "started"].some(key => Object.prototype.hasOwnProperty.call(changes ?? {}, key));
+    if (turnChanged && (combat === game?.combat || state.combatId === combatId(combat))) syncCombat(game?.combat);
   }
 
   function onHoverToken(token, hovered) {
     const id = tokenId(token);
-    if (!id) return;
+    if (!id || !currentSceneTokenDocument(token?.document) || token.document.object !== token) return;
     if (hovered) {
+      if (!canTrackTokenRoute(token.document)) return;
       state.hoveredTokenId = id;
       if (state.activeTurn?.tokenId === id) suppressCoreRuler(token?.document);
       renderHoveredRoute();
@@ -1383,30 +1411,56 @@ export function createMovementRulerSubsystem(deps = {}) {
     else destroyLiveGraphics();
   }
 
-  function onTokenDeleted(tokenDocument) {
-    const id = documentId(tokenDocument);
-    if (!id) return;
+  function forgetTokenRoute(id) {
     state.routes.delete(id);
     state.participantRoutes.delete(id);
+    state.pendingUndo.delete(id);
     if (state.activeTurn?.tokenId === id) {
       state.activeTurn.points = [];
       state.activeTurn.stops = [];
+      state.activeTurn.operations = [];
     }
     if (state.hoveredTokenId === id) {
       state.hoveredTokenId = "";
       destroyGraphics();
     }
+    if (state.liveTokenId === id) destroyLiveGraphics();
   }
 
-  function onCombatantChanged() { syncCombat(game?.combat); }
+  function onVisibilityRefresh() {
+    // Check only cached participants, not all scene tokens; no redraw needed
+    // when visibility remains unchanged.
+    const ids = new Set([...state.routes.keys(), ...state.participantRoutes.keys(),
+      state.activeTurn?.tokenId, state.hoveredTokenId, state.liveTokenId].filter(Boolean));
+    for (const id of ids) {
+      if (!canTrackTokenRoute(canvas?.scene?.tokens?.get?.(id))) forgetTokenRoute(id);
+    }
+  }
+
+  function onTokenDeleted(tokenDocument) {
+    if (tokenDocument?.parent !== canvas?.scene) return;
+    const id = documentId(tokenDocument);
+    if (id) forgetTokenRoute(id);
+  }
+
+  function onCombatantChanged() {
+    syncCombat(game?.combat);
+    const ids = new Set([...state.routes.keys(), ...state.participantRoutes.keys(), state.hoveredTokenId].filter(Boolean));
+    for (const id of ids) {
+      const doc = canvas?.scene?.tokens?.get?.(id);
+      if (!participantTurnRef(doc)) forgetTokenRoute(id);
+    }
+  }
 
   function onCanvasReady() {
     state.hoveredTokenId = "";
     destroyGraphics();
     destroyLiveGraphics();
     state.activeTurn = null;
+    state.combatId = "";
     state.routes.clear();
     state.participantRoutes.clear();
+    state.pendingUndo.clear();
     syncCombat(game?.combat);
   }
 
@@ -1415,6 +1469,7 @@ export function createMovementRulerSubsystem(deps = {}) {
     destroyGraphics();
     destroyLiveGraphics();
     state.activeTurn = null;
+    state.combatId = "";
     state.routes.clear();
     state.participantRoutes.clear();
     state.movementIconCache.clear();
@@ -1422,8 +1477,9 @@ export function createMovementRulerSubsystem(deps = {}) {
   }
 
   function onDeleteCombat(combat) {
-    if (!state.activeTurn || !combat || state.activeTurn.combatId === combatId(combat)) {
+    if (!combat || state.combatId === combatId(combat)) {
       state.activeTurn = null;
+      state.combatId = "";
       state.routes.clear();
       state.participantRoutes.clear();
       state.pendingUndo.clear();
@@ -1459,6 +1515,7 @@ export function createMovementRulerSubsystem(deps = {}) {
     onCombatantChanged,
     onDeleteCombat,
     onHoverToken,
+    onVisibilityRefresh,
     onPreMoveToken,
     onTokenDeleted,
     onTokenMoved,

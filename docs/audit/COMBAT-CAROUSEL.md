@@ -34,3 +34,6 @@
 
 ### Stage 7 live acceptance additions (NOT RUN)
 - Native DnD5e 5.3.3 / 6.0.5; Midi-QOL installed version with/without DAE: repeated same Activity genuinely used twice vs duplicate completion, parallel uses, reaction outside turn, abort/cancel/refund, no-message use, per-target split, cast/forward and triggered activities; inspect exact counter against actual rules. Manual GM adjustment, reconnect/GM handoff, receipt replay after restore, same-turn hooks and old boolean flags. Check context-menu geometry and count legibility at 1x/other UI scales; no changes to attack type or legendary resource behavior. If logical action identity cannot be established, keep experimental multi-count/manual correction and seek owner decision before production claims.
+
+
+7B.3b full CI on 075845f: 113/113 PASS. Live acceptance and experimental economy remain open. Independent movement audit started.

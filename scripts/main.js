@@ -11035,6 +11035,7 @@ Hooks.on("updateToken", (token, changes, operation = {}) => {
   const movementActionChanged = Object.prototype.hasOwnProperty.call(changes ?? {}, "movementAction");
   const hasMovementWorkflow = Boolean(operation?._movement?.[token?.id]);
   tokenDistanceSubsystem.onTokenUpdated(token, changes);
+  if (token?.parent === canvas?.scene && Object.prototype.hasOwnProperty.call(changes ?? {}, "hidden")) movementRulerSubsystem.onVisibilityRefresh();
   if (positionChanged && !hasMovementWorkflow) {
     movementRangeBeginMovement(token);
     movementRangeQueueAfterMovement(token);
@@ -11268,6 +11269,7 @@ for (const hookName of ["createWall", "updateWall", "deleteWall", "createRegion"
 for (const hookName of ["sightRefresh", "visibilityRefresh"]) {
   Hooks.on(hookName, () => {
     movementRangeSubsystem.onVisibilityRefresh();
+    movementRulerSubsystem.onVisibilityRefresh();
     areaPreviewTargeting.onVisibilityChanged();
     tokenDistanceSubsystem.onMeasurementChanged();
     combatCarousel.render();

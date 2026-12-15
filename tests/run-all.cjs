@@ -99,6 +99,7 @@ const suites = [
   'calendar-sync-behavior.cjs',
   'movement-regression.cjs',
   'movement-ruler-participants-regression.cjs',
+  'movement-ruler-context-behavior.cjs',
   'movement-ruler-visual-regression.cjs',
   'spatial-ui-regression.cjs',
   'players-hotbar-native-layout-regression.cjs',

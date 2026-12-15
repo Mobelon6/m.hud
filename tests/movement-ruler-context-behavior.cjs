@@ -1,0 +1,38 @@
+'use strict';
+const fs=require('node:fs');
+const path=require('node:path');
+const assert=require('node:assert/strict');
+const src=fs.readFileSync(path.join(__dirname,'../scripts/movement-ruler/index.js'),'utf8');
+function run(source){
+  const scene={id:'a',tokens:new Map()}, other={id:'b',tokens:new Map()};
+  const a={id:'t',parent:scene}, b={id:'t',parent:other};
+  a.object={document:a,isVisible:true};b.object={document:b,isVisible:true};
+  scene.tokens.set('t',a);other.tokens.set('t',b);
+  const local={id:'ca',token:a,tokenId:'t',sceneId:'a'}, remote={id:'cb',token:b,tokenId:'t',sceneId:'b'};
+  const combat={id:'c',started:true,round:1,turn:0,turns:[local,remote],combatant:local};
+  const foreign={id:'f',started:true,round:1,turn:0,turns:[remote],combatant:remote};
+  a.combatant=remote;
+  const game={user:{isGM:false},combat},canvas={ready:true,scene};
+  const state={combatId:'',activeTurn:null,routes:new Map(),participantRoutes:new Map(),pendingUndo:new Map(),hoveredTokenId:'',liveTokenId:''};
+  let clears=0;
+  const env={game,canvas,state,text:v=>String(v??'').trim(),destroyGraphics:()=>{clears++;},destroyLiveGraphics:()=>{},renderHoveredRoute:()=>{},cloneRoute:r=>({...r}),routeHasMovement:r=>Boolean(r?.points?.length)};
+  const f=new Function(...Object.keys(env),source+'\nreturn {currentSceneTokenDocument,participantTurnRef,currentTurnRef,canTrackTokenRoute,syncCombat,onUpdateCombat,onTokenDeleted,onVisibilityRefresh,routeForToken,onDeleteCombat};')(...Object.values(env));
+  let n=0;const eq=(a,b)=>{assert.deepEqual(a,b);n++;};
+  eq(f.currentSceneTokenDocument(a),true);eq(f.currentSceneTokenDocument(b),false);eq(f.currentSceneTokenDocument({...a}),false);
+  eq(f.participantTurnRef(a).combatantId,'ca');eq(f.participantTurnRef(b),null);
+  eq(f.canTrackTokenRoute(b),false);game.user.isGM=true;eq(f.canTrackTokenRoute(b),false);game.user.isGM=false;
+  f.syncCombat();state.activeTurn.points.push({x:1,y:2});eq(f.routeForToken('t').combatantId,'ca');
+  f.onUpdateCombat(foreign,{turn:1});eq(state.combatId,'c');eq(state.activeTurn.points.length,1);
+  f.onTokenDeleted(b);eq(state.activeTurn.points.length,1);
+  f.onDeleteCombat(foreign);eq(state.activeTurn.points.length,1);
+  state.pendingUndo.set('t',{});state.hoveredTokenId='t';a.object.isVisible=false;
+  eq(f.routeForToken('t'),null);f.onVisibilityRefresh();eq(state.activeTurn.points.length,0);eq(state.pendingUndo.size,0);eq(state.hoveredTokenId,'');
+  a.object.isVisible=true;state.activeTurn.points.push({x:3,y:4});combat.combatant=remote;combat.turn=1;f.syncCombat();
+  eq(state.activeTurn,null);eq(f.routeForToken('t').combatantId,'ca');
+  game.combat={...combat,id:'new',combatant:local,turn:0};f.syncCombat();
+  eq(state.combatId,'new');eq(state.routes.size,0);eq(f.routeForToken('t'),null);
+  return n;
+}
+const names=['documentId','combatantId','combatId','sceneId','currentSceneTokenDocument','combatantSceneToken','turnRefForCombatant','currentTurnRef','participantTurnRef','canTrackTokenRoute','routeForToken','finalizeRouteRecord','finalizeActiveTurn','finalizeParticipantRoutes','syncCombat','onUpdateCombat','forgetTokenRoute','onTokenDeleted','onVisibilityRefresh','onDeleteCombat'];
+const source=names.map(name=>{const start=src.indexOf('  function '+name+'(');assert.ok(start>=0,name);const line=src.indexOf('\n',start);return src.slice(start,src.slice(start,line).endsWith('}')?line:src.indexOf('\n  }',start)+4);}).join('\n');
+console.log('PASS movement scene and visibility model: '+run(source)+' assertions');
