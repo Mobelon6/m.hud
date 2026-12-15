@@ -3,12 +3,12 @@
 // No registration or provider mutation here.
 const nativeVersions=["5.3.3","6.0.5"];
 function selection(c){
-  if(!c||typeof c!=="object"||Array.isArray(c)||typeof c.action!=="boolean"||
+  if(!c||typeof c!=="object"||Array.isArray(c)||(c.action!=null&&typeof c.action!=="boolean")||
     typeof c.spellSlot!=="boolean"||!Array.isArray(c.resources)||
     c.resources.some(i=>!Number.isSafeInteger(i)||i<0)||
     c.resources.some((v,i)=>i>0&&v<=c.resources[i-1])||
     Object.keys(c).some(k=>!["action","spellSlot","resources"].includes(k)))return null;
-  return Object.freeze({action:c.action,spellSlot:c.spellSlot,resources:Object.freeze([...c.resources])});
+  return Object.freeze({action:c.action===true,spellSlot:c.spellSlot,resources:Object.freeze([...c.resources])});
 }
 function context(activity){
   const item=activity?.item,actor=activity?.actor;
@@ -23,7 +23,7 @@ export function createNativeInvocationTracker({environment,verifyNative,verifyMi
   function path(activity,config,message){
     const env=environment();
     if(!env||env.systemId!=="dnd5e"||!nativeVersions.includes(env.systemVersion)||
-      env.foundryGeneration!==14||env.spellPointsActive!==false||config?.cause||
+      env.foundryGeneration!==14||env.spellPointsActive!==false||config?.cause||config?.dioTimedCastStage||
       config?.consume?.spellPoints||config?.consume?.canUseSpellpoints||config?.spellPointsItem)return null;
     if(env.midiActive===false){
       if(config?.workflow||config?.midiOptions||verifyNative({activity,config,message})!==true)return null;
@@ -73,7 +73,7 @@ export function createNativeInvocationTracker({environment,verifyNative,verifyMi
 export function nativeEmptySlotOptions({activity,config,options,spellcasting,verified=false,policy}={}){
   if(verified!==true||policy!=="gm"||activity?.item?.type!=="spell"||
     activity.requiresSpellSlot!==true||activity.consumption?.spellSlot!==true||
-    config?.cause||config?.consume?.spellSlot!==true||config?.scaling===false||
+    config?.cause||config?.dioTimedCastStage||config?.consume?.spellSlot!==true||config?.scaling===false||
     !Array.isArray(options)||!spellcasting)return null;
   const level=activity.item.system?.level,method=activity.item.system?.method;
   if(!Number.isSafeInteger(level)||level<1||level>9||!spellcasting[method])return null;

@@ -34,7 +34,7 @@ export function createActivityExecution({
   const requests=createActivityRequests({...requestAdapters,currentUser,lookupUser,activeGM,
     inspect:binding.inspectGM,onError});
   let enabled=false,disposed=false;
-  function register(){if(disposed)return false;enabled=requests.register();return enabled;}
+  function register(){if(disposed)return false;if(enabled)return true;enabled=requests.register();return enabled;}
   function observe(activity,config,message){return enabled&&!disposed&&tracker.observe(activity,config,message);}
   // This is the boundary BEFORE native consumption. Return the original
   // updates object to the original awaiting use, or false to abort that use.

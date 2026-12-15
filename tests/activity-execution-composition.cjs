@@ -43,7 +43,7 @@ const flush=async()=>{for(let n=0;n<100;n++)await Promise.resolve();};
 const observe=(x)=>p.service.observe(x.activity,x.config,x.message);
 const invoke=(x)=>p.service.consume(x.activity,x.config,x.message,x.native);
 const click=(index)=>g.document.body.children[0].children[0].children[2].children[index].click({stopPropagation(){}});
-let a=p.fresh();assert.equal(observe(a),true);let pending=invoke(a);await flush();
+let a=p.fresh();delete a.config.consume.action;assert.equal(observe(a),true);let pending=invoke(a);await flush();
 assert.equal(calls,0);assert.equal(holds,1);
 assert.equal(await invoke(a),false);assert.equal(calls,0);
 click(0);assert.equal((await pending).resources.join(","),"1");await flush();assert.equal(calls,1);assert.equal(holds,releases);

@@ -7,7 +7,7 @@ const keys=["action","spellSlot","resources"];
 function selectionOf(config,count){
   const c=config?.consume;
   if(!c||typeof c!=="object"||Array.isArray(c)||Object.keys(c).some(k=>!keys.includes(k))||
-    typeof c.action!=="boolean"||typeof c.spellSlot!=="boolean"||!Array.isArray(c.resources)||
+    (c.action!=null&&typeof c.action!=="boolean")||typeof c.spellSlot!=="boolean"||!Array.isArray(c.resources)||
     c.resources.some(i=>!integer(i)||i>=count))return null;
   // Wire DTO sorts indices: never change the actual native calculation order.
   if(c.resources.some((v,i)=>i>0&&v<=c.resources[i-1]))return null;
@@ -15,7 +15,7 @@ function selectionOf(config,count){
   if(slot!==null&&(typeof slot!=="string"||! /^(spell[1-9]|pact)$/.test(slot)))return null;
   if(c.spellSlot&&slot===null)return null;
   if(config.scaling!==undefined&&config.scaling!==0&&config.scaling!==false)return null;
-  return {slot,scaling:0,action:c.action,spellSlot:c.spellSlot,resources:[...c.resources]};
+  return {slot,scaling:0,action:c.action===true,spellSlot:c.spellSlot,resources:[...c.resources]};
 }
 function signature(target){
   if(!target||!supported.includes(target.type)||target.scaling?.mode||target.combatOnly)return null;
@@ -28,7 +28,7 @@ const key=f=>JSON.stringify([f.category,f.code,f.subject]);
 export function inspectNativeException(activity,config,{
   nativePath=false,providerFree=false,policies,activationTypes,initialConsume,allowRemaining=false
 }={}){
-  if(nativePath!==true||providerFree!==true||config?.cause||initialConsume===undefined)return null;
+  if(nativePath!==true||providerFree!==true||config?.cause||config?.dioTimedCastStage||initialConsume===undefined)return null;
   const actor=activity?.actor,item=activity?.item;
   const live=actor?.items?.get?.(item?.id),liveActivity=live?.system?.activities?.get?.(activity?.id);
   if(!actor?.uuid||!item?.uuid||!activity?.uuid||!liveActivity||

@@ -51,3 +51,5 @@
 4D: native-invocation.js — изолированный tracker exact working config/message/clone/workflow, snapshot initial selection; pure base-level depleted native slot option projection. Никакой регистрации, native/Midi path verification остаётся внешним контрактом.
 
 4D: execution.js объединяет tracker, policy, binding, request service; возвращает native consume result или false, не вызывает use повторно. Explicit registration/adapters; production entry не подключён.
+
+4E: native-bridge.js — explicit candidate adapter single verified consume descriptor + synchronous preUse observation, no additional Activity.use wrapper; no production registration. Timed start/release excluded from candidate until integration acceptance.
