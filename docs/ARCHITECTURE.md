@@ -25,3 +25,6 @@
 Этап 3A: единый источник адресатов команд selectedTokenTargets() — activeHudGroupEntries(), индивидуальный focus или отображаемая группа, Group source не участвует как creature. Document-level dedup отдельно от token-level действий. Не вводить параллельный менеджер состояния. Реальные владельцы/риски и последовательность этапа: [audit/ACTOR-CONTEXT.md](audit/ACTOR-CONTEXT.md).
 
 3B: жизненный цикл остаётся в scripts/main-hud/index.js, состояние в state.js, хуки в main.js. Граница автоматического открытия — события scene/combat и явный native selection; отдельный auto token context, без постоянного profile fallback, polling или изменения Core selection. Carousel сообщает о явном выборе через необязательный callback; независимые обновления карусели/движения сохраняются даже при подавлении Main HUD. Детали и пределы проверки — audit/ACTOR-CONTEXT.md.
+
+
+4C: scripts/activity-execution/request-lifecycle.js владеет только одноразовым локальным continuation ожидающего разрешения. Транспорт, GM authority validation и UI отдельно; ChatMessage flags не являются подтверждением разрешения. См. [audit/GM-REQUESTS.md](audit/GM-REQUESTS.md). Не подключать до проверки transport и provider paths; существующие transition flows пока сохранены.
