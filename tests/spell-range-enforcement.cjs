@@ -16,13 +16,17 @@ const section = (source, first, last) => {
   return source.slice(start, end);
 };
 
-const caster = {id:'caster',center:{x:100,y:100},document:{elevation:0}};
+const scene = {id:'scene',grid:{units:'ft',distance:5},tokens:new Map()};
+const caster = {id:'caster',isVisible:true,center:{x:100,y:100},document:{id:'caster',parent:scene,elevation:0}};
+caster.document.object=caster;
+scene.tokens.set(caster.id,caster.document);
 const session = {id:'hud-session'};
 const activity = {uuid:'Actor.caster.Item.spell.Activity.cast',type:'summon',
   item:{uuid:'Actor.caster.Item.spell'},range:{value:30,units:'ft'}};
 const rangeContext = vm.createContext({
   CONFIG:{DND5E:{movementUnits:{ft:{conversion:1}}}},
-  canvas:{ready:true,scene:{id:'scene',grid:{units:'ft',distance:5}},
+  game:{user:{isGM:false}},
+  canvas:{ready:true,scene,
     dimensions:{size:100,distance:5,uiScale:1},grid:{size:100},
     interface:{grid:{getHighlightLayer:()=>({clear(){},beginFill(){},lineStyle(){},drawCircle(){},endFill(){}})}}},
   uiState:{hudUseSession:session},
@@ -34,12 +38,19 @@ const rangeContext = vm.createContext({
   scheduleHudTargetDistanceIndicatorRefresh(){},
   console
 });
-vm.runInContext(section(distanceSource, 'function hudTargetRangeSceneUnits(', 'function hudTargetTokenCenterRect(')
+vm.runInContext(section(distanceSource, 'function distanceTokenIsCurrent(', 'function hudTargetDistanceFeet(')
+  + section(distanceSource, 'function hudTargetRangeSceneUnits(', 'function hudTargetTokenCenterRect(')
   + '\nglobalThis.api={beginHudSpellPlacementRange,hudSpellPlacementPointAllowed,clearHudSpellPlacementRange};',rangeContext);
 const range = rangeContext.api;
 assert.equal(range.beginHudSpellPlacementRange(activity,{}),true,'summon starts a placement range');
 assert.equal(range.hudSpellPlacementPointAllowed({x:700,y:100},activity),true,'point on 30 ft boundary');
 assert.equal(range.hudSpellPlacementPointAllowed({x:701,y:100},activity),false,'point past boundary');
+caster.isVisible=false;
+assert.equal(range.hudSpellPlacementPointAllowed({x:701,y:100},activity),null,'invisible caster has no range authority');
+caster.isVisible=true;
+scene.tokens.delete(caster.id);
+assert.equal(range.hudSpellPlacementPointAllowed({x:701,y:100},activity),null,'deleted caster has no range authority');
+scene.tokens.set(caster.id,caster.document);
 assert.equal(range.hudSpellPlacementPointAllowed({x:700,y:100,elevation:5},activity),false,'vertical distance counts');
 assert.equal(range.hudSpellPlacementPointAllowed({x:701,y:100},{...activity,uuid:'other'}),null,'unrelated spell unaffected');
 range.clearHudSpellPlacementRange();

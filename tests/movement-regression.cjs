@@ -207,8 +207,9 @@ const manifest = JSON.parse(fs.readFileSync(path.join(root, "module.json"), "utf
 
 assert.match(main, /function hudTargetTokenElevation\(token\)/);
 assert.match(main, /token\?\.document\?\.elevation/);
-assert.match(main, /function hudTargetElevationDelta\(sourceToken, targetToken\)/);
-assert.match(main, /Math\.abs\(hudTargetTokenElevation\(targetToken\) - hudTargetTokenElevation\(sourceToken\)\)/);
+assert.match(main, /function hudTargetElevationDelta\(sourceToken, targetToken, sourceCenter = null\)/);
+assert.match(main, /const elevation = typeof sourceCenter\?\.elevation === "number" && Number\.isFinite\(sourceCenter\.elevation\)\s*\? sourceCenter\.elevation : hudTargetTokenElevation\(sourceToken\)/);
+assert.match(main, /Math\.abs\(hudTargetTokenElevation\(targetToken\) - elevation\)/);
 assert.match(main, /function hudTargetTokenHorizontalDistance\(sourceToken, targetToken/);
 assert.match(main, /function hudMidiDistanceIncludesHeight\(\)/);
 assert.match(main, /optionalRules\?\.distanceIncludesHeight === true/);
