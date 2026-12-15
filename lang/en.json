@@ -137,7 +137,7 @@
       },
       "AllowPlayerResourcePanel": {
         "Name": "Allow players to use the resource panel",
-        "Hint": "Allows players to open the HP/SP adjustment panel for actors they own."
+        "Hint": "Allows players to open the HP/SP adjustment panel for actors they own. Each resource also requires its own permission below; in group mode every affected actor must be owned."
       },
       "DoubleClickPortraitSheet": {
         "Name": "Double-click portrait opens actor sheet",
@@ -145,7 +145,7 @@
       },
       "ActorPickerRecentCount": {
         "Name": "Characters in actor picker",
-        "Hint": "How many recently selected GM actors/NPCs are shown in the GM actor picker. Actors owned by player profiles are excluded."
+        "Hint": "GM-only client preference: how many recently selected actors/NPCs to show in the GM actor picker (1–20). Player-owned actors, groups and blacklisted actors are excluded."
       },
       "ActorPickerBlacklist": {
         "Name": "Actor picker blacklist",
@@ -539,11 +539,11 @@
       },
       "AllowPlayerHpResourceEdit": {
         "Name": "Allow HP changes",
-        "Hint": "Additional HP permission for both existing adjustment gestures."
+        "Hint": "Allows HP changes when the corresponding adjustment panel or direct numeric editing permission is also enabled. Does not grant actor ownership."
       },
       "AllowPlayerSpResourceEdit": {
         "Name": "Allow SP changes",
-        "Hint": "Additional Spell Points permission for both existing adjustment gestures."
+        "Hint": "Allows Spell Points changes when the corresponding adjustment panel or direct numeric editing permission is also enabled. Does not grant actor ownership."
       },
       "AllowPlayerInspirationEdit": {
         "Name": "Allow manual Inspiration changes",
@@ -571,7 +571,7 @@
       },
       "AllowPlayerHpSpEdit": {
         "Name": "Allow players to edit HP and SP",
-        "Hint": "Allows players to directly edit current HP and SP values in the solo HUD for actors they own."
+        "Hint": "Allows direct numeric HP/SP editing in the solo HUD for owned actors. The corresponding HP or SP permission must also be enabled; this does not enable the adjustment panel."
       },
       "AllowPlayerStealthPerceptionEdit": {
         "Name": "Allow players to edit Stealth and Perception",

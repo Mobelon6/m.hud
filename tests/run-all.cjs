@@ -50,6 +50,7 @@ const suites = [
   'dnd5e-summon-import-behavior.cjs',
   'compatibility-regression.cjs',
   'settings-regression.cjs',
+  'main-hud-settings-submit.cjs',
   'combat-carousel-regression.cjs',
   'combat-carousel-scene-behavior.cjs',
   'combat-carousel-address-behavior.cjs',

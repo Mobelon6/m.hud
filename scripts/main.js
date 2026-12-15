@@ -9755,27 +9755,39 @@ function getMainHudSettingsConfigClass() {
     };
 
     static async handleSubmit(_event, form, _formData) {
-      const autoKeys = game.user?.isGM ? ["autoGMScene", "autoGMCombat"] : ["autoPlayer", "autoPlayerCombat"];
+      // A role change or stale form must not reset fields that were not rendered.
+      const gm = Boolean(game.user?.isGM);
+      const autoKeys = gm ? ["autoGMScene", "autoGMCombat"] : ["autoPlayer", "autoPlayerCombat"];
+      const field = key => form?.querySelector?.(`[name="${key}"]`);
+      const saveCheckbox = async (key, world = false) => {
+        const input = field(key);
+        if (!input || input.disabled || (world && !game.user?.isGM)) return;
+        const value = Boolean(input.checked);
+        if (moduleSetting(key, undefined) !== value) await game.settings.set(MODULE_ID, key, value);
+      };
       for (const key of [...autoKeys, "keepLast", "hideOverlap", "doubleClickPortraitSheet"]) {
-        await game.settings.set(MODULE_ID, key, Boolean(form?.querySelector?.(`[name="${key}"]`)?.checked));
+        await saveCheckbox(key);
       }
-      const recentRaw = Number(form?.querySelector?.('[name="actorPickerRecentCount"]')?.value ?? 5);
-      await game.settings.set(MODULE_ID, "actorPickerRecentCount", Math.max(1, Math.min(20, Number.isFinite(recentRaw) ? Math.round(recentRaw) : 5)));
-      if (game.user?.isGM) {
-        await game.settings.set(MODULE_ID, "allowPlayerResourcePanel", Boolean(form?.querySelector?.('[name="allowPlayerResourcePanel"]')?.checked));
-        await game.settings.set(MODULE_ID, "allowPlayerHpSpEdit", Boolean(form?.querySelector?.('[name="allowPlayerHpSpEdit"]')?.checked));
-        await game.settings.set(MODULE_ID, "allowPlayerHpResourceEdit", Boolean(form?.querySelector?.('[name="allowPlayerHpResourceEdit"]')?.checked));
-        await game.settings.set(MODULE_ID, "allowPlayerSpResourceEdit", Boolean(form?.querySelector?.('[name="allowPlayerSpResourceEdit"]')?.checked));
-        await game.settings.set(MODULE_ID, "allowPlayerInspirationEdit", Boolean(form?.querySelector?.('[name="allowPlayerInspirationEdit"]')?.checked));
-        await game.settings.set(MODULE_ID, "allowPlayerChargeEdit", Boolean(form?.querySelector?.('[name="allowPlayerChargeEdit"]')?.checked));
-        await game.settings.set(MODULE_ID, "allowPlayerExhaustionEdit", Boolean(form?.querySelector?.('[name="allowPlayerExhaustionEdit"]')?.checked));
-        await game.settings.set(MODULE_ID, "allowPlayerEffectApply", Boolean(form?.querySelector?.('[name="allowPlayerEffectApply"]')?.checked));
-        await game.settings.set(MODULE_ID, "allowPlayerEffectRemove", Boolean(form?.querySelector?.('[name="allowPlayerEffectRemove"]')?.checked));
-        await game.settings.set(MODULE_ID, "allowPlayerEffectDuration", Boolean(form?.querySelector?.('[name="allowPlayerEffectDuration"]')?.checked));
-        const raw = String(form?.querySelector?.('[name="actorPickerBlacklist"]')?.value ?? "");
-        const names = [...new Set(raw.split(/\r?\n/).map(value => value.trim()).filter(Boolean))];
-        await game.settings.set(MODULE_ID, "actorPickerBlacklist", names);
-        closePlayerActorPicker();
+      if (gm && game.user?.isGM) {
+        const recentInput = field("actorPickerRecentCount");
+        const recentRaw = Number(recentInput?.value);
+        if (recentInput && !recentInput.disabled && String(recentInput.value).trim() && Number.isFinite(recentRaw)) {
+          const value = Math.max(1, Math.min(20, Math.round(recentRaw)));
+          if (moduleSetting("actorPickerRecentCount", 5) !== value) await game.settings.set(MODULE_ID, "actorPickerRecentCount", value);
+        }
+        for (const key of ["allowPlayerResourcePanel", "allowPlayerHpSpEdit", "allowPlayerHpResourceEdit",
+          "allowPlayerSpResourceEdit", "allowPlayerInspirationEdit", "allowPlayerChargeEdit", "allowPlayerExhaustionEdit",
+          "allowPlayerEffectApply", "allowPlayerEffectRemove", "allowPlayerEffectDuration"]) {
+          await saveCheckbox(key, true);
+        }
+        const blacklist = field("actorPickerBlacklist");
+        if (game.user?.isGM && blacklist && !blacklist.disabled) {
+          const names = [...new Set(String(blacklist.value ?? "").split(/\r?\n/).map(value => value.trim()).filter(Boolean))];
+          if (JSON.stringify(moduleSetting("actorPickerBlacklist", ["Group Map"])) !== JSON.stringify(names)) {
+            await game.settings.set(MODULE_ID, "actorPickerBlacklist", names);
+            closePlayerActorPicker();
+          }
+        }
       }
       scheduleRender();
       ui.notifications?.info(localize("DIOHUD.Settings.MainHudMenu.Saved"));
@@ -9795,7 +9807,7 @@ function getMainHudSettingsConfigClass() {
         ${subsystemSettingsCheckboxMarkup("keepLast", "DIOHUD.Settings.KeepLast.Name", "DIOHUD.Settings.KeepLast.Hint", Boolean(moduleSetting("keepLast", false)))}
         ${subsystemSettingsCheckboxMarkup("hideOverlap", "DIOHUD.Settings.HideOverlap.Name", "DIOHUD.Settings.HideOverlap.Hint", Boolean(moduleSetting("hideOverlap", true)))}
         ${subsystemSettingsCheckboxMarkup("doubleClickPortraitSheet", "DIOHUD.Settings.DoubleClickPortraitSheet.Name", "DIOHUD.Settings.DoubleClickPortraitSheet.Hint", Boolean(moduleSetting("doubleClickPortraitSheet", true)))}
-        ${subsystemSettingsNumberMarkup("actorPickerRecentCount", "DIOHUD.Settings.ActorPickerRecentCount.Name", "DIOHUD.Settings.ActorPickerRecentCount.Hint", Number(moduleSetting("actorPickerRecentCount", 5)) || 5, 1, 20, 1)}
+        ${gm ? subsystemSettingsNumberMarkup("actorPickerRecentCount", "DIOHUD.Settings.ActorPickerRecentCount.Name", "DIOHUD.Settings.ActorPickerRecentCount.Hint", Number(moduleSetting("actorPickerRecentCount", 5)) || 5, 1, 20, 1) : ""}
         <fieldset class="dio-subsystem-settings-group"><legend>${escapeHTML(localize("DIOHUD.Settings.MainHudMenu.WorldGroup"))}</legend>
           ${subsystemSettingsCheckboxMarkup("allowPlayerResourcePanel", "DIOHUD.Settings.AllowPlayerResourcePanel.Name", "DIOHUD.Settings.AllowPlayerResourcePanel.Hint", Boolean(moduleSetting("allowPlayerResourcePanel", false)), !gm)}
           ${subsystemSettingsCheckboxMarkup("allowPlayerHpSpEdit", "DIOHUD.Settings.AllowPlayerHpSpEdit.Name", "DIOHUD.Settings.AllowPlayerHpSpEdit.Hint", Boolean(moduleSetting("allowPlayerHpSpEdit", false)), !gm)}
