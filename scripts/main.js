@@ -5047,14 +5047,18 @@ function syncEffectTimerRegistryMembership(effect) {
   if (!registry || !effect) return false;
   // Preserve dnd5e's own enchantment lifecycle; this HUD only owns Actor timers.
   if (isItemEnchantmentEffect(effect)) return false;
-  if (isPersistentItemEffect(effect)) { registry.delete(effect); return true; }
-  if (effect.isExpiryTrackable === false) { registry.delete(effect); return false; }
-  const source = effect?._source?.duration ?? effect?.duration ?? null;
-  const unit = String(source?.units ?? "");
-  const value = Number(source?.value);
-  if (!Object.hasOwn(EFFECT_TIMER_UNITS, unit) || !Number.isFinite(value) || value <= 0) return false;
   try {
-    if (effectTimerUnitWithinBoundary(unit)) registry.add(effect);
+    if (!effectIsCurrentDocument(effect) || isPersistentItemEffect(effect) || effect.isExpiryTrackable === false) {
+      registry.delete(effect);
+      return false;
+    }
+    const source = effect?._source?.duration ?? effect?.duration ?? null;
+    const unit = String(source?.units ?? "");
+    const value = source?.value;
+    // Core.add also unregisters ineligible documents. Do not discard native
+    // event-only effects merely because there is no numeric duration.
+    if (!Object.hasOwn(EFFECT_TIMER_UNITS, unit) || !Number.isFinite(value) || value <= 0
+      || effectTimerUnitWithinBoundary(unit)) registry.add(effect);
     else registry.delete(effect);
     return true;
   } catch (error) {
@@ -5066,7 +5070,7 @@ function syncEffectTimerRegistryMembership(effect) {
 function loadedActiveEffectsForTimerRegistry() {
   const unique = new Map();
   const addEffect = effect => {
-    if (!effect) return;
+    if (!effectIsCurrentDocument(effect)) return;
     const key = String(effect.uuid ?? `${effect.parent?.uuid ?? ""}:${effect.id ?? ""}`);
     if (key && !unique.has(key)) unique.set(key, effect);
   };
@@ -5077,7 +5081,13 @@ function loadedActiveEffectsForTimerRegistry() {
     collectionContents(actor.items).forEach(addItem);
   };
 
-  try { for (const effect of activeEffectDurationRegistry()?.values?.() ?? []) addEffect(effect); } catch (_error) {}
+  try {
+    const registry = activeEffectDurationRegistry();
+    for (const effect of registry?.values?.() ?? []) {
+      if (!effectIsCurrentDocument(effect)) registry.delete(effect);
+      else addEffect(effect);
+    }
+  } catch (_error) {}
   collectionContents(game.actors).forEach(addActor);
   collectionContents(game.items).forEach(addItem);
   for (const scene of collectionContents(game.scenes)) {
@@ -5254,12 +5264,30 @@ function effectMustBeDeletedWhenEnded(effect) {
   return effectIsMaintenanceLifecycle(effect) || effectIsConcentrationLifecycle(effect);
 }
 
+// Deferred writes must target the exact current world document, not a stale
+// embedded instance with a reused ID. Core resolves even synthetic Actor UUIDs.
+function effectIsCurrentDocument(effect) {
+  if (!effect?.uuid || !effect.parent) return false;
+  try { return globalThis.fromUuidSync?.(effect.uuid, { strict: false }) === effect; }
+  catch (_error) { return false; }
+}
+
 function queueDeleteEndedLifecycleEffect(effect, reason = "ended") {
   if (!effect || !effect.parent || effect._dioCombatHudLifecycleDeleteQueued || !lifecycleAuthority(effectActor(effect))) return;
   effect._dioCombatHudLifecycleDeleteQueued = true;
   queueMicrotask(async () => {
     try {
-      if (!effect.parent) return;
+      if (!effectIsCurrentDocument(effect) || !lifecycleAuthority(effectActor(effect))
+        || effect.canUserModify?.(game.user, "delete") === false || isPersistentItemEffect(effect)
+        || isItemEnchantmentEffect(effect)) return;
+      // A newer update may have re-enabled the effect or restarted its timer.
+      if (reason === "disabled") {
+        if (!effect.disabled || !effectMustBeDeletedWhenEnded(effect)) return;
+      } else if (reason === "timed-cast-expiry") {
+        if (!effect.flags?.[MODULE_ID]?.[TIMED_CAST_FLAG] || !effectDurationExpired(effect)) return;
+      } else if (reason === "temporary-item-expiry") {
+        if (!effect.flags?.[MODULE_ID]?.temporaryItemSource || !effectDurationExpired(effect)) return;
+      } else return;
       await effect.delete({ dioCombatHudLifecycleEnded: reason });
     } catch (error) {
       console.warn(`${MODULE_ID} | Failed to delete ended lifecycle ActiveEffect`, effect?.uuid, error);
@@ -5292,13 +5320,19 @@ function isPersistentItemEffect(effect) {
 }
 
 function queueExpiredItemEffectDisable(effect) {
-  if (!isPersistentItemEffect(effect) || !lifecycleAuthority(effectActor(effect))) return;
+  if (!isPersistentItemEffect(effect) || !lifecycleAuthority(effectActor(effect))
+    || effect._dioCombatHudExpiryDisableQueued) return;
+  effect._dioCombatHudExpiryDisableQueued = true;
   queueMicrotask(async () => {
     try {
+      if (!effectIsCurrentDocument(effect) || !isPersistentItemEffect(effect)
+        || !lifecycleAuthority(effectActor(effect)) || !effectDurationExpired(effect)
+        || effect.canUserModify?.(game.user, "update") === false) return;
       await effect.update({ disabled: true, "duration.expired": false,
         start: null,
         [`flags.${MODULE_ID}.${PASSIVE_HUD_DISABLED_FLAG}`]: true }, { [EFFECT_EXPIRY_DISABLE_OPTION]: true });
     } catch (error) { console.warn(`${MODULE_ID} | Failed to preserve Item effect definition`, error); }
+    finally { delete effect._dioCombatHudExpiryDisableQueued; }
   });
 }
 
@@ -5313,7 +5347,11 @@ async function removeTemporaryItemCopy(source) {
   const uuid = source?.flags?.[MODULE_ID]?.temporaryHudCopy;
   if (!uuid) return;
   const copy = await globalThis.fromUuid?.(uuid);
-  if (copy?.flags?.[MODULE_ID]?.temporaryItemSource?.uuid === source.uuid) {
+  if (effectIsCurrentDocument(source) && effectIsCurrentDocument(copy)
+    && source.flags?.[MODULE_ID]?.temporaryHudCopy === uuid
+    && copy.parent === effectActor(source)
+    && copy.flags?.[MODULE_ID]?.temporaryItemSource?.uuid === source.uuid
+    && copy.canUserModify?.(game.user, "delete") !== false) {
     await copy.delete({ dioCombatHudTemporarySourceEnabled: true });
   }
 }
@@ -5322,7 +5360,12 @@ async function finishTemporaryItemEffect(effect) {
   const binding = effect?.flags?.[MODULE_ID]?.temporaryItemSource;
   if (!binding?.uuid || !lifecycleAuthority(effectActor(effect))) return;
   const source = await globalThis.fromUuid?.(binding.uuid);
-  if (!source || source.flags?.[MODULE_ID]?.temporaryHudCopy !== effect.uuid) return;
+  if (!effectIsCurrentDocument(source) || !isPersistentItemEffect(source)
+    || !lifecycleAuthority(effectActor(source)) || effectActor(source) !== effectActor(effect)
+    || source.flags?.[MODULE_ID]?.temporaryHudCopy !== effect.uuid
+    || source.canUserModify?.(game.user, "update") === false) return;
+  // A delete hook may be delayed past a replacement with the same UUID.
+  if (globalThis.fromUuidSync?.(effect.uuid, { strict: false })) return;
   // Ending a HUD-assigned Item timer leaves the reusable definition disabled.
   // A concurrent explicit enable on the Item sheet remains enabled.
   await source.update({ "duration.expired": false, start: null,
@@ -5333,10 +5376,12 @@ async function finishTemporaryItemEffect(effect) {
 
 async function temporaryItemEffect(source) {
   const actor = effectActor(source);
-  if (!actor?.isOwner) return null;
+  if (!actor?.isOwner || !effectIsCurrentDocument(source)) return null;
   const copyUuid = source.flags?.[MODULE_ID]?.temporaryHudCopy;
   const existing = copyUuid ? await globalThis.fromUuid?.(copyUuid, { strict: false }) : null;
-  if (existing?.parent?.uuid === actor.uuid && existing.flags?.[MODULE_ID]?.temporaryItemSource?.uuid === source.uuid) return existing;
+  if (!effectIsCurrentDocument(source) || effectActor(source) !== actor || !actor.isOwner) return null;
+  if (effectIsCurrentDocument(existing) && existing.parent === actor
+    && existing.flags?.[MODULE_ID]?.temporaryItemSource?.uuid === source.uuid) return existing;
   const data = source.toObject();
   delete data._id;
   data.transfer = false;
@@ -5370,6 +5415,9 @@ async function temporaryItemEffect(source) {
     try { if (copy) await copy.delete({ dioCombatHudTemporaryRollback: true }); }
     catch (rollbackError) { console.error(`${MODULE_ID} | Failed to remove temporary Item effect after error`, source.uuid, rollbackError); }
     const restore = { disabled: previous.disabled, start: previous.start };
+    // Never set expired=true on a reusable Item: native expiry can delete it.
+    // Restore only the safe non-expired state and only the still-current source.
+    if (!effectIsCurrentDocument(source)) throw error;
     if (previous.passiveHudDisabled === undefined) restore[`flags.${MODULE_ID}.-=${PASSIVE_HUD_DISABLED_FLAG}`] = null;
     else restore[`flags.${MODULE_ID}.${PASSIVE_HUD_DISABLED_FLAG}`] = previous.passiveHudDisabled;
     try { await source.update(restore, { [EFFECT_EXPIRY_DISABLE_OPTION]: true }); }
@@ -5619,7 +5667,7 @@ async function migrateLegacyV34EffectTimer(effect) {
 }
 
 async function migrateLegacyV34EffectTimers() {
-  if (!game.user?.isGM) return;
+  if (!game.user?.isGM || !game.user?.isActiveGM) return;
   const seen = new Set();
   const effects = [];
   const collectActor = actor => {

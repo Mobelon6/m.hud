@@ -19,6 +19,7 @@ const suites = [
   'compatibility-504-behavior.cjs',
   'effect-source-lifecycle.cjs',
   'effect-duration-facts.cjs',
+  'effect-lifecycle-races.cjs',
   'hud-opening-behavior.cjs',
   'multitoken-focus-behavior.cjs',
   'actor-context-validity.cjs',

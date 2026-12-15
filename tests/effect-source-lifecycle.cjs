@@ -31,7 +31,7 @@ const ctx = vm.createContext({
 ctx.loadedActiveEffectsForTimerRegistry = () => [...documents.values()].filter(e => e.duration);
 ctx.effectDurationSourceConfig = e => e.duration?.value > 0;
 ctx.nativeEffectDurationInfo = e => ({ remaining: e.duration.remaining, unit: e.duration.units, expiry: e.duration.expiry ?? null });
-for (const name of ['lifecycleAuthority','effectActor','isItemEnchantmentEffect','isPersistentItemEffect','activeEffectDurationRegistry',
+for (const name of ['effectIsCurrentDocument','lifecycleAuthority','effectActor','isItemEnchantmentEffect','isPersistentItemEffect','activeEffectDurationRegistry',
   'effectDurationExpired','syncEffectTimerRegistryMembership','queueExpiredItemEffectDisable',
   'protectExpiredItemEffectFromDeletion','removeTemporaryItemCopy','finishTemporaryItemEffect',
   'temporaryItemEffect','writeNativeEffectDuration','expireEffectFromHud','togglePassiveEffectFromHud',
