@@ -8603,22 +8603,33 @@ async function onPlayerActorPickerKeyUp(event) {
 }
 
 async function executeEntry(actor, key, forcedKind = null, event = null) {
+  const unavailable = () => { ui.notifications?.warn(localize("DIOHUD.Unavailable")); return null; };
+  if (!resourceActorCanWrite(actor)) return unavailable();
   const entry = pinnedEntry(actor, key, forcedKind);
-  if (!entry) return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
-  const kind = entry.item?.type === "spell" ? "spell" : `action:${forcedKind ?? entry.kind ?? "use"}`;
+  if (!entry?.item?.isOwner) return unavailable();
+  const item = entry.item;
+  const valid = () => resourceActorCanWrite(actor) && item.isOwner &&
+    actorItemById(actor, item.id) === item;
+  const kind = item.type === "spell" ? "spell" : `action:${forcedKind ?? entry.kind ?? "use"}`;
   // Only an explicitly keyed Activity bypasses the native Item chooser.
-  // forcedKind and entry.activity describe panel placement/preview, not a choice.
-  const explicitActivity = getActivity(entry.item, parseItemKey(key).activityId);
-  if (typeof explicitActivity?.use === "function") {
-    return runHudUse(kind, () => explicitActivity.use({ event, legacy: false }, { event }), { activity: explicitActivity });
-  }
-  if (typeof entry.item?.use === "function") return runHudUse(kind, () => entry.item.use({ event, legacy: false }, { event }));
-  const usable = getActivities(entry.item).filter(activity => activity?.canUse !== false && typeof activity?.use === "function");
-  if (usable.length === 1) {
-    const [activity] = usable;
-    return runHudUse(kind, () => activity.use({ event, legacy: false }, { event }), { activity });
-  }
-  return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
+  // Missing explicit Activities must not fall through to a different action.
+  const activityId = parseItemKey(key).activityId;
+  const runActivity = activity => {
+    const id = activity?.id ?? activity?._id;
+    if (!id || typeof activity.use !== "function") return unavailable();
+    return runHudUse(kind, () => {
+      if (!valid() || getActivity(item, id) !== activity) return unavailable();
+      return activity.use({ event, legacy: false }, { event });
+    }, { activity });
+  };
+  if (activityId) return runActivity(getActivity(item, activityId));
+  if (typeof item.use === "function") return runHudUse(kind, () => {
+    if (!valid() || typeof item.use !== "function") return unavailable();
+    return item.use({ event, legacy: false }, { event });
+  });
+  const usable = getActivities(item).filter(activity => activity?.canUse !== false && typeof activity?.use === "function");
+  if (usable.length === 1) return runActivity(usable[0]);
+  return unavailable();
 }
 
 // The DnD5e Actor dialog eventually calls Actor.rollInitiative with

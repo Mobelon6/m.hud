@@ -18,7 +18,7 @@ const context = vm.createContext({
   ui: { notifications: { warn() {} } },
   game: { i18n: { lang: 'en', localize: key => key }, settings: { get() {} }, user: { id: 'u1' }, actors: new Map() }
 });
-vm.runInContext(`${main}\nrunHudUse = async (kind, callback, options) => { globalThis.activityCalls.push({ kind, activity: options?.activity }); return callback(); };\nglobalThis.testActivity = { executableCandidates, resolvedActionSlots, spellEntries, resourceCandidates, pinnedEntry, renderImageButton, executeEntry, useResourceItem, useEquipmentItem, activationTypeLabel };`, context);
+vm.runInContext(`${main}\nrunHudUse = async (kind, callback, options) => { globalThis.activityCalls.push({ kind, activity: options?.activity }); await globalThis.beforeActivityCallback?.(); return callback(); };\nglobalThis.testActivity = { executableCandidates, resolvedActionSlots, spellEntries, resourceCandidates, pinnedEntry, renderImageButton, executeEntry, useResourceItem, useEquipmentItem, activationTypeLabel };`, context);
 context.activityCalls = calls;
 const hud = context.testActivity;
 
@@ -75,6 +75,27 @@ context.game.actors.set(actor.id, actor);
   await hud.executeEntry(actor, 'minute-spell:cast-minute', 'special');
   assert.equal(calls.at(-1).used, 'cast-minute');
 
+  // A stale exact Activity key is not permission to choose a different use.
+  const staleItem = item('stale-activity', 'feat', 'action', [activity('other-action', 'action')]);
+  staleItem.use = async () => { calls.push({ used: 'unexpected-chooser' }); };
+  actor.items.set(staleItem.id, staleItem);
+  const usesBefore = () => calls.filter(call => call.used).length;
+  let previousUses = usesBefore();
+  await hud.executeEntry(actor, 'stale-activity:removed', 'action');
+  assert.equal(usesBefore(), previousUses);
+  const oldActivity = staleItem.activities.get('other-action');
+  context.beforeActivityCallback = () => staleItem.activities.set('other-action', activity('other-action', 'action'));
+  await hud.executeEntry(actor, 'stale-activity:other-action', 'action');
+  assert.equal(usesBefore(), previousUses, 'replaced Activity during preflight must not execute');
+  staleItem.activities.set('other-action', oldActivity);
+  context.beforeActivityCallback = () => { actor.isOwner = false; };
+  await hud.executeEntry(actor, 'stale-activity', 'action');
+  actor.isOwner = true;
+  assert.equal(usesBefore(), previousUses, 'lost permission during preflight blocks callback');
+  context.beforeActivityCallback = () => { actor.items.delete(staleItem.id); };
+  await hud.executeEntry(actor, 'stale-activity', 'action');
+  assert.equal(usesBefore(), previousUses, 'deleted Item during preflight blocks callback');
+  delete context.beforeActivityCallback;
   await hud.useResourceItem(actor, charge);
   assert.equal(calls.at(-1).used, 'charge', 'resource click runs the selected activity');
   assert.equal(calls.at(-2).activity.id, 'charge', 'resource targeting receives that activity');
