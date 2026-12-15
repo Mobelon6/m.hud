@@ -16,11 +16,11 @@ const highlighting = fs.readFileSync(path.join(root, "scripts", "token-highlight
 
 // Hover and Alt share one infocard presentation layer instead of maintaining
 // two independent card HUD implementations.
-assert.match(cards, /hoveredTokenIds:\s*new Set\(\)/);
+assert.match(cards, /hoveredTokenIds:\s*new Map\(\)/);
 assert.match(cards, /function customAltTokenHudPresentationWanted\(\)/);
 assert.match(cards, /customAltTokenHudState\.active \|\| customAltTokenHudState\.hoveredTokenIds\.size/);
 assert.match(cards, /function customAltTokenHudDesiredTokens\(\)/);
-assert.match(cards, /customAltTokenHudState\.hoveredTokenIds\.add\(id\)/);
+assert.match(cards, /customAltTokenHudState\.hoveredTokenIds\.set\(id, placeable\)/);
 assert.match(cards, /customAltTokenHudState\.hoveredTokenIds\.delete\(id\)/);
 assert.match(cards, /customAltTokenHudStartPresentation\(\{ refreshContent: true \}\)/);
 assert.match(cards, /function endCustomAltTokenHud\(\)[\s\S]*?customAltTokenHudPresentationWanted\(\)[\s\S]*?customAltTokenHudStartPresentation/);

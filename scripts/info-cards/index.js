@@ -57,7 +57,7 @@ export function createInfoCardsSubsystem(deps) {
     // independently so the same infocard layer can replace Foundry's ordinary
     // hover name/resource presentation without requiring Alt.
     active: false,
-    hoveredTokenIds: new Set(),
+    hoveredTokenIds: new Map(),
     root: null,
     svg: null,
     cards: null,
@@ -78,10 +78,12 @@ export function createInfoCardsSubsystem(deps) {
   }
 
   function customAltTokenHudResolvePlaceable(tokenOrDocument) {
-    if (!tokenOrDocument) return null;
-    if (tokenOrDocument.mesh && tokenOrDocument.document) return tokenOrDocument;
-    const id = String(tokenOrDocument.id ?? tokenOrDocument._id ?? "");
-    return id ? (canvas?.tokens?.get?.(id) ?? null) : null;
+    const doc = tokenOrDocument?.document ?? tokenOrDocument;
+    const scene = canvas?.scene;
+    if (!doc?.id || !scene || doc.parent !== scene || scene.tokens?.get?.(doc.id) !== doc) return null;
+    const token = doc.object;
+    if (!token || token.destroyed || (tokenOrDocument.document && token !== tokenOrDocument)) return null;
+    return token;
   }
 
   function customAltTokenHudTokenLayerHighlighted() {
@@ -484,6 +486,7 @@ export function createInfoCardsSubsystem(deps) {
     customAltTokenHudState.svg.appendChild(line);
     const entry = {
       token,
+      actor: token.actor,
       card,
       line,
       visibility: customAltTokenHudVisibilitySnapshot(token),
@@ -508,6 +511,10 @@ export function createInfoCardsSubsystem(deps) {
 
   function customAltTokenHudDesiredTokens() {
     const live = new Map();
+    // Alt does not suspend hover identity validation.
+    for (const [id, token] of customAltTokenHudState.hoveredTokenIds) {
+      if (!customAltTokenHudTokenVisible(token) || token.hover === false) customAltTokenHudState.hoveredTokenIds.delete(id);
+    }
     if (customAltTokenHudState.active) {
       for (const token of canvas.tokens?.placeables ?? []) {
         if (!customAltTokenHudTokenVisible(token)) continue;
@@ -520,14 +527,7 @@ export function createInfoCardsSubsystem(deps) {
     // Outside Alt mode only the actually hovered tokens receive an infocard.
     // Keep this independent from the outline reason so a hover card can survive
     // an Alt release without being torn down and recreated.
-    for (const id of [...customAltTokenHudState.hoveredTokenIds]) {
-      const token = canvas?.tokens?.get?.(id) ?? null;
-      if (!token || !customAltTokenHudTokenVisible(token) || token.hover === false) {
-        customAltTokenHudState.hoveredTokenIds.delete(id);
-        continue;
-      }
-      live.set(id, token);
-    }
+    for (const [id, token] of customAltTokenHudState.hoveredTokenIds) live.set(id, token);
     return live;
   }
 
@@ -541,14 +541,21 @@ export function createInfoCardsSubsystem(deps) {
     }
     for (const [id, token] of live) {
       let entry = customAltTokenHudState.entries.get(id);
+      if (entry && entry.token !== token) {
+        customAltTokenHudDestroyEntry(entry);
+        customAltTokenHudState.entries.delete(id);
+        customAltTokenHudState.layoutSnapshot = null;
+        entry = null;
+      }
       if (!entry) entry = customAltTokenHudCreateEntry(token);
       else {
-        entry.token = token;
+        const actorChanged = entry.actor !== token.actor;
+        entry.actor = token.actor;
         // Re-evaluate the display policy after ownership/settings changes.
         const visibility = customAltTokenHudVisibilitySnapshot(token);
         const policyChanged = customAltTokenHudPolicyChanged(entry.visibility, visibility);
         entry.visibility = visibility;
-        if (refreshContent || policyChanged) customAltTokenHudRenderCard(entry);
+        if (refreshContent || policyChanged || actorChanged) customAltTokenHudRenderCard(entry);
       }
     }
     for (const [id, entry] of [...customAltTokenHudState.entries]) {
@@ -657,11 +664,15 @@ export function createInfoCardsSubsystem(deps) {
     for (const entry of customAltTokenHudState.entries.values()) {
       // Recheck before every presentation update, including camera-only changes.
       if (!customAltTokenHudTokenVisible(entry.token)) {
+        entry.data = null;
+        entry.card.innerHTML = "";
         entry.card.hidden = true; entry.line.style.display = "none";
+        entry.visibility = null;
         continue;
       }
       const visibility = customAltTokenHudVisibilitySnapshot(entry.token);
-      if (customAltTokenHudPolicyChanged(entry.visibility, visibility)) {
+      if (entry.actor !== entry.token.actor || customAltTokenHudPolicyChanged(entry.visibility, visibility)) {
+        entry.actor = entry.token.actor;
         entry.visibility = visibility;
         customAltTokenHudRenderCard(entry);
       }
@@ -794,11 +805,12 @@ export function createInfoCardsSubsystem(deps) {
 
   function onCustomAltTokenHudHover(token, hovered) {
     if (!customAltTokenHudEnabled()) return;
-    const placeable = customAltTokenHudResolvePlaceable(token) ?? token;
+    const placeable = customAltTokenHudResolvePlaceable(token);
     const id = customAltTokenHudTokenId(placeable);
     if (!id) return;
 
     if (!hovered) {
+      if (customAltTokenHudState.hoveredTokenIds.get(id) !== placeable) return;
       customAltTokenHudState.hoveredTokenIds.delete(id);
       if (customAltTokenHudState.active) customAltTokenHudStartPresentation({ refreshContent: true });
       else if (customAltTokenHudPresentationWanted()) customAltTokenHudStartPresentation({ refreshContent: true });
@@ -807,14 +819,23 @@ export function createInfoCardsSubsystem(deps) {
     }
 
     if (!customAltTokenHudTokenVisible(placeable)) return;
-    customAltTokenHudState.hoveredTokenIds.add(id);
+    customAltTokenHudState.hoveredTokenIds.set(id, placeable);
     customAltTokenHudStartPresentation({ refreshContent: true });
   }
 
   function onTokenDeleted(token) {
-    const id = customAltTokenHudTokenId(token);
-    if (id) customAltTokenHudState.hoveredTokenIds.delete(id);
-    scheduleCustomAltTokenHudRefresh({ refreshContent: true });
+    const doc = token?.document ?? token;
+    if (!doc?.id || doc.parent !== canvas?.scene) return;
+    const id = doc.id, hovered = customAltTokenHudState.hoveredTokenIds.get(id);
+    if (hovered?.document === doc) customAltTokenHudState.hoveredTokenIds.delete(id);
+    const entry = customAltTokenHudState.entries.get(id);
+    if (entry?.token?.document === doc) {
+      customAltTokenHudDestroyEntry(entry);
+      customAltTokenHudState.entries.delete(id);
+      customAltTokenHudState.layoutSnapshot = null;
+    }
+    if (customAltTokenHudPresentationWanted()) scheduleCustomAltTokenHudRefresh({ refreshContent: true });
+    else customAltTokenHudStopPresentation();
   }
 
   function onCanvasReady() {

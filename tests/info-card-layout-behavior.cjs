@@ -83,6 +83,45 @@ function model({ width = 1280, height = 800, badge = false, sidebar = null } = {
     pan: (x, y) => { pan = { x, y }; } };
 }
 
+// A same-id replacement must not inherit stale content or hover.
+{
+  const m = model(), old = m.add('same-id');
+  m.api.onHover(old,true);
+  const oldCard=m.cards()[0];
+  const fresh=m.add('same-id');
+  fresh.document.name='replacement';
+  m.canvas.tokens.placeables.splice(0,1);
+  m.api.scheduleRefresh({refreshContent:false});m.tick();
+  assert.equal(m.cards().length,0);
+  m.api.onHover(old.document,true);
+  assert.equal(m.cards().length,0);
+  m.api.onHover(fresh,true);
+  assert.equal(m.cards().length,1);
+  assert.notEqual(m.cards()[0],oldCard);
+  assert.match(m.cards()[0].innerHTML,/replacement/);
+  m.api.onHover(old,false);
+  m.api.onTokenDeleted(old.document);
+  m.tick();
+  assert.equal(m.cards().length,1);
+  m.api.onHighlight(true);
+  const replacement=m.add('same-id');
+  replacement.document.name='new canonical';
+  m.canvas.tokens.placeables.splice(0,1);
+  m.api.scheduleRefresh({refreshContent:false});m.tick();
+  assert.match(m.cards()[0].innerHTML,/new canonical/);
+  assert.doesNotMatch(m.cards()[0].innerHTML,/replacement/);
+  replacement.actor={...replacement.actor,system:{...replacement.actor.system,attributes:{hp:{value:81},ac:{value:17}}}};
+  m.api.scheduleRefresh({refreshContent:false});m.tick();
+  assert.match(m.cards()[0].innerHTML,/width:81%/);
+  m.api.onHighlight(false);
+  assert.equal(m.cards().length,0);
+  m.api.onHover(replacement,true);
+  m.canvas.scene.tokens.delete(replacement.id);
+  m.api.onTokenDeleted(replacement.document);
+  assert.equal(m.cards().length,0);
+  assert.equal(m.frames.size,0);
+}
+
 // Full native display-mode matrix at None/Limited/Observer/Owner, controlled or
 // not, hover or Alt. Prototype defaults and obsolete Dio switches cannot override it.
 let permissionCases = 0;
