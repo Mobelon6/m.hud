@@ -12,7 +12,7 @@ const { loadRuntimeSource } = require('./load-runtime-source.cjs');
 
 const js = loadRuntimeSource();
 
-assert.match(js, /const rolls = await rollSkill\(actor, spec\.skill, event\);\s*await syncTokenHudStealthyAfterSkillRoll\(app, spec, rolls\);/);
+assert.match(js, /const rolls = await rollSkill\(actor, spec\.skill, event\);\s*await syncTokenHudStealthyAfterSkillRoll\(target, spec, rolls\);/);
 assert.match(js, /function tokenHudStealthyExpectedRollValue\(actor, spec, roll\)/);
 assert.match(js, /ignorePassiveFloor/);
 assert.match(js, /async function tokenHudStealthyPerceptionBankValue\(actor, spec, roll\)/);
@@ -22,7 +22,7 @@ assert.match(js, /if \(!tokenHudStealthyBankingEnabled\(runtime, spec\)\)/);
 assert.match(js, /message\?\.system\?\.skill/);
 assert.match(js, /source\?\.system\?\.skill/);
 assert.match(js, /Failed to recover Stealthy .* bank from skill ChatMessage/);
-assert.match(js, /if \(!result\.banked\) \{\s*try \{ await clearTokenHudStealthyRollPrivacy/);
+assert.match(js, /tokenHudStealthyRollPrivacy\(actor, spec\.kind\)\?\.messageId !== message\.id/);
 assert.match(js, /const liveToken = tokenHudCanonicalToken\(token\)/);
 assert.match(js, /const existing = tokenHudStealthyActiveBankState\(runtime, liveToken, spec\);\s*if \(existing && Number\(existing\.value\) === expected\)/);
 assert.match(js, /const verifiedToken = tokenHudCanonicalToken\(liveToken\)/);
@@ -44,8 +44,8 @@ assert.match(js, /Hooks\.on\("updateActiveEffect"[\s\S]*?syncRenderedCoreTokenHu
 assert.match(js, /Hooks\.on\("deleteActiveEffect"[\s\S]*?syncRenderedCoreTokenHudStealthyState\(\)/);
 assert.match(js, /function tokenHudCanonicalToken\(token\)/);
 assert.match(js, /function tokenHudStealthyFieldState\(app, spec\) \{[\s\S]*?const token = tokenHudCanonicalToken\(app\?\.object\)/);
-assert.match(js, /async function syncTokenHudStealthyAfterSkillRoll\(app, spec, rolls\) \{[\s\S]*?const token = tokenHudCanonicalToken\(app\?\.object\)/);
-assert.match(js, /canvas\?\.tokens\?\.get\?\.\(id\) \?\? canvas\?\.scene\?\.tokens\?\.get\?\.\(id\)/);
+assert.match(js, /async function syncTokenHudStealthyAfterSkillRoll\(target, spec, rolls\) \{[\s\S]*?const token = tokenHudCanonicalToken\(target\?\.token\)/);
+assert.match(js, /live\.document !== doc/);
 }
 
 // ---- stealthy-privacy-permissions-regression.cjs ----

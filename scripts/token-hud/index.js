@@ -444,11 +444,19 @@ export function createTokenHudSubsystem(deps) {
     return Boolean(tokenHudStealthySetting("activeSpot", true));
   }
 
+  function tokenHudSameActor(a, b) {
+    return Boolean(a && b && (a === b || (a.uuid && b.uuid && a.uuid === b.uuid)));
+  }
+
   function tokenHudCanonicalToken(token) {
-    if (!token) return null;
-    const id = String(token?.id ?? token?.document?.id ?? "");
-    if (!id) return token;
-    return canvas?.tokens?.get?.(id) ?? canvas?.scene?.tokens?.get?.(id) ?? token;
+    const doc = token?.document ?? token;
+    const scene = canvas?.scene;
+    if (!canvas?.ready || !doc?.id || !scene || doc.parent !== scene) return null;
+    const live = canvas.tokens?.get?.(doc.id);
+    // Never recover a deleted token or a same-ID token on a different scene.
+    // The provider requires a current canvas Token, not a stale document.
+    if (!live || live.destroyed || live.document !== doc) return null;
+    return live;
   }
 
   function tokenHudStealthyActiveBankState(runtime, token, spec) {
@@ -516,7 +524,7 @@ export function createTokenHudSubsystem(deps) {
     if (!tokenHudStealthyBankingEnabled(runtime, spec)) return { banked: false, reason: "disabled" };
 
     const liveToken = tokenHudCanonicalToken(token);
-    if (!liveToken) return { banked: false, reason: "missing-token" };
+    if (!liveToken || !tokenHudSameActor(liveToken.actor, actor)) return { banked: false, reason: "missing-token" };
 
     const expected = tokenHudStealthyExpectedRollValue(actor, spec, roll);
     if (!Number.isFinite(expected)) return { banked: false, reason: "invalid-roll" };
@@ -538,13 +546,17 @@ export function createTokenHudSubsystem(deps) {
       : Number(roll.total);
     if (bankValue === null || bankValue === undefined) return { banked: false, reason: "invalid-bank-value" };
 
+    if (tokenHudCanonicalToken(liveToken) !== liveToken || !tokenHudSameActor(liveToken.actor, actor)) {
+      return { banked: false, reason: "stale-token" };
+    }
     await bank.call(runtime.api, liveToken, bankValue);
 
     // Re-resolve the scene token after the awaited embedded-document update. This
     // avoids reading a stale TokenHUD object/document when Stealthy stores values
     // on the Token rather than on an Actor ActiveEffect.
     const verifiedToken = tokenHudCanonicalToken(liveToken);
-    const verified = tokenHudStealthyActiveBankState(runtime, verifiedToken, spec);
+    const verified = tokenHudSameActor(verifiedToken?.actor, actor)
+      ? tokenHudStealthyActiveBankState(runtime, verifiedToken, spec) : null;
     return {
       banked: Boolean(verified && Number(verified.value) === expected),
       existing: false,
@@ -561,12 +573,13 @@ export function createTokenHudSubsystem(deps) {
     return privacy;
   }
 
-  async function syncTokenHudStealthyAfterSkillRoll(app, spec, rolls) {
+  async function syncTokenHudStealthyAfterSkillRoll(target, spec, rolls) {
     const roll = tokenHudStealthyRollFromResult(rolls);
     const runtime = tokenHudStealthyRuntime();
-    const token = tokenHudCanonicalToken(app?.object);
-    const actor = token?.actor ?? tokenHudSkillActor(app);
-    if (!roll || !runtime || !token || !actor) return false;
+    const token = tokenHudCanonicalToken(target?.token);
+    const actor = target?.actor;
+    if (!roll || !runtime || !token || !tokenHudSameActor(token.actor, actor)) return false;
+    if (!game.user?.isGM && !actor.isOwner) return false;
 
     if (!tokenHudStealthyBankingEnabled(runtime, spec)) {
       await clearTokenHudStealthyRollPrivacy(actor, spec.kind);
@@ -582,8 +595,11 @@ export function createTokenHudSubsystem(deps) {
     }
 
     try {
-      if (result.banked) await setTokenHudStealthyRollPrivacy(actor, spec.kind, tokenHudStealthyPrivacyForRoll(spec, roll));
-      else await clearTokenHudStealthyRollPrivacy(actor, spec.kind);
+      // A failed/obsolete operation cannot justify exposing an existing bank.
+      if (result.banked && tokenHudCanonicalToken(token) === token && tokenHudSameActor(token.actor, actor)
+        && (game.user?.isGM || actor.isOwner)) {
+        await setTokenHudStealthyRollPrivacy(actor, spec.kind, tokenHudStealthyPrivacyForRoll(spec, roll));
+      }
     } catch (error) {
       console.warn(`${MODULE_ID} | Failed to synchronize Stealthy ${spec.kind} roll visibility`, error);
     }
@@ -628,23 +644,36 @@ export function createTokenHudSubsystem(deps) {
   }
 
   function tokenHudActorFromMessage(message) {
+    const speaker = message?.speaker ?? message?.toObject?.()?.speaker ?? {};
+    if (speaker.token) {
+      // An explicit token speaker must not fall back to a world Actor with
+      // the same base ID when the source token cannot be resolved.
+      if (!speaker.scene || String(speaker.scene) !== String(canvas?.scene?.id)) return null;
+      const token = tokenHudCanonicalToken(canvas.tokens?.get?.(String(speaker.token)));
+      if (!token?.actor || (speaker.actor && String(token.actor.id) !== String(speaker.actor))) return null;
+      return token.actor;
+    }
     if (message?.actor) return message.actor;
-    const actorId = String(message?.speaker?.actor ?? message?.toObject?.()?.speaker?.actor ?? "");
-    return actorId ? game.actors?.get?.(actorId) ?? null : null;
+    return speaker.actor ? game.actors?.get?.(String(speaker.actor)) ?? null : null;
   }
 
   function tokenHudTokenFromMessage(message, actor = tokenHudActorFromMessage(message)) {
     const speaker = message?.speaker ?? message?.toObject?.()?.speaker ?? {};
-    const tokenId = String(speaker?.token ?? "");
-    if (tokenId && canvas?.scene && (!speaker?.scene || String(speaker.scene) === String(canvas.scene.id))) {
-      const token = canvas.tokens?.get?.(tokenId);
-      if (token) return token;
+    if (!actor || !canvas?.ready || (speaker.scene && String(speaker.scene) !== String(canvas.scene?.id))) return null;
+    if (speaker.token) {
+      if (!speaker.scene) return null;
+      const token = tokenHudCanonicalToken(canvas.tokens?.get?.(String(speaker.token)));
+      return tokenHudSameActor(token?.actor, actor) ? token : null;
     }
-    return (canvas.tokens?.placeables ?? []).find(token => token?.actor === actor || String(token?.actor?.id ?? "") === String(actor?.id ?? "")) ?? null;
+    // Actor-only messages do not identify a token if several linked tokens
+    // are present. Do not select one arbitrarily or match synthetic base IDs.
+    const candidates = (canvas.tokens?.placeables ?? []).filter(token =>
+      tokenHudCanonicalToken(token) === token && tokenHudSameActor(token.actor, actor));
+    return candidates.length === 1 ? candidates[0] : null;
   }
 
   async function captureTokenHudStealthyPrivacyFromMessage(message) {
-    if (!game.user?.isGM || !message) return;
+    if (!game.user?.isGM || !message || game.users?.activeGM?.id !== game.user.id) return;
     const skill = tokenHudSkillFromMessage(message);
     const spec = TOKEN_HUD_STEALTHY_FIELDS.find(entry => entry.skill === skill);
     const actor = tokenHudActorFromMessage(message);
@@ -673,16 +702,17 @@ export function createTokenHudSubsystem(deps) {
     // The GM can see an actual blind ChatMessage and therefore repairs that missing
     // bank against the specific speaker token without exposing the total to players.
     setTimeout(async () => {
-      let result = { banked: false };
+      if (game.users?.activeGM?.id !== game.user?.id || tokenHudCanonicalToken(token) !== token
+        || !tokenHudSameActor(token.actor, actor)) return;
+      // Do not recover an earlier roll after a later message/reset replaced
+      // its marker. This is a local freshness check, not a transaction.
+      if (!message.id || tokenHudStealthyRollPrivacy(actor, spec.kind)?.messageId !== message.id) return;
       try {
-        result = await bankTokenHudStealthyRoll(runtime, token, actor, spec, roll);
+        await bankTokenHudStealthyRoll(runtime, token, actor, spec, roll);
       } catch (error) {
         console.warn(`${MODULE_ID} | Failed to recover Stealthy ${spec.kind} bank from skill ChatMessage`, error);
       }
-      if (!result.banked) {
-        try { await clearTokenHudStealthyRollPrivacy(actor, spec.kind); }
-        catch (_error) {}
-      }
+      // Never clear privacy of a possibly still-active bank on failed repair.
       syncRenderedCoreTokenHudStealthyState();
     }, 180);
   }
@@ -841,6 +871,8 @@ export function createTokenHudSubsystem(deps) {
     if (!runtime || !token || !actor || !canResetTokenHudStealthy(app)) return false;
 
     await clearTokenHudStealthyBank(runtime, token, actor, spec);
+    if (tokenHudCanonicalToken(token) !== token || !tokenHudSameActor(token.actor, actor)
+      || tokenHudStealthyActiveBankState(runtime, token, spec)) return false;
     await clearTokenHudStealthyRollPrivacy(actor, spec.kind);
 
     // Never write the passive value into Stealthy state. Once the active bank is
@@ -875,14 +907,17 @@ export function createTokenHudSubsystem(deps) {
     const onClick = async event => {
       event.preventDefault();
       event.stopPropagation();
-      const actor = tokenHudSkillActor(app);
-      if (!actor) return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
+      const token = tokenHudCanonicalToken(app?.object);
+      const actor = token?.actor;
+      if (!button.isConnected || !actor || (!game.user?.isGM && !actor.isOwner)) return ui.notifications?.warn(localize("DIOHUD.Unavailable"));
+      const target = { token, actor };
       const rolls = await rollSkill(actor, spec.skill, event);
-      await syncTokenHudStealthyAfterSkillRoll(app, spec, rolls);
+      await syncTokenHudStealthyAfterSkillRoll(target, spec, rolls);
     };
     const onContextMenu = async event => {
       event.preventDefault();
       event.stopPropagation();
+      if (!button.isConnected) return;
       try {
         await resetTokenHudStealthyToPassive(app, spec);
       } catch (error) {

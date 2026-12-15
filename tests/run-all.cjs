@@ -107,6 +107,7 @@ const suites = [
   'info-cards-behavior.cjs',
   'info-card-layout-behavior.cjs',
   'stealthy-regression.cjs',
+  'stealthy-context-behavior.cjs',
   'actor-picker-regression.cjs'
 ];
 
