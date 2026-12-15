@@ -4840,17 +4840,24 @@ function movementRangeBeginMovement(tokenDocument) { return movementRangeSubsyst
 function movementRangeQueueAfterMovement(tokenDocument) { return movementRangeSubsystem.queueAfterMovement(tokenDocument); }
 
 
+function movementCommandCanWrite(tokenDocument) {
+  return Boolean(tokenDocument && canvas?.ready && tokenDocument.parent === canvas.scene
+    && canvas.scene?.tokens?.get?.(tokenDocument.id) === tokenDocument
+    && tokenDocument.isOwner !== false
+    && hudTargetCanExecute({ actor: tokenDocument.actor, tokenDocument }));
+}
+
 async function setMovementType(token, type) {
   const tokenDocument = movementDocument(token);
-  const actor = token?.actor ?? tokenDocument?.actor ?? uiState.actor;
-  const allowed = movementEntries(actor).some(entry => entry.type === type);
-  if (!tokenDocument || !allowed || tokenDocument.isOwner === false) return false;
+  if (!movementCommandCanWrite(tokenDocument)) return false;
+  const allowed = movementEntries(tokenDocument.actor).some(entry => entry.type === type);
+  if (!allowed) return false;
   const coreAction = CONFIG.Token?.movement?.actions?.[type];
   try {
     if (coreAction) await tokenDocument.update({ movementAction: type });
     else if (typeof tokenDocument.setFlag === "function") await tokenDocument.setFlag(MODULE_ID, "movementType", type);
     else return false;
-    uiState.movementMenu = false;
+    if (movementDocument(uiState.token) === tokenDocument && movementCommandCanWrite(tokenDocument)) uiState.movementMenu = false;
     scheduleRender();
     // Native movementAction updates are handled by the shared updateToken hook,
     // which also covers Foundry's own Token HUD. The module-flag fallback has
@@ -4933,9 +4940,11 @@ function movementMatchesPosition(tokenDocument, position) {
 
 async function undoLastMovement(token = uiState.token) {
   const tokenDocument = movementDocument(token);
-  const state = tokenDocument ? movementTurnState(tokenDocument, false) : null;
+  if (!movementCommandCanWrite(tokenDocument)) return false;
+  const turn = activeMovementTurn(tokenDocument);
+  const state = turn ? movementTurnState(tokenDocument, false) : null;
   const entry = state?.history?.at?.(-1) ?? state?.history?.[state.history.length - 1];
-  if (!tokenDocument || !state || !entry || tokenDocument.isOwner === false) return false;
+  if (!turn || !state || !entry) return false;
   const key = movementDocumentKey(tokenDocument);
   if (!key || movementUndoSuppression.has(key) || !movementMatchesPosition(tokenDocument, entry.destination)
     || !["x", "y", "elevation"].every(field => Number.isFinite(entry.origin?.[field]))) return false;
@@ -4961,8 +4970,11 @@ async function undoLastMovement(token = uiState.token) {
     movementUndoSuppression.delete(key);
   }
   if (!restored) return false;
+  const liveTurn = activeMovementTurn(tokenDocument);
   const current = movementTurnState(tokenDocument, false);
-  if (current?.turnKey !== state.turnKey || current.history.at(-1)?.id !== entry.id) {
+  if (!movementCommandCanWrite(tokenDocument) || liveTurn?.key !== turn.key
+    || liveTurn.combat !== turn.combat || liveTurn.combatant !== turn.combatant
+    || current?.turnKey !== state.turnKey || current.history.at(-1) !== entry) {
     scheduleRender();
     return true;
   }
