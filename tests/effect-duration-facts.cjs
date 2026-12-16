@@ -9,7 +9,7 @@ async function run(source, assert) {
   const names=['nativeEffectDurationInfo','effectHasAdjustableDuration','effectDurationExpired','effectDurationDisplayText','adjustEffectDuration','canHudEffectDurationChange','migrateItemSourceTimers'];
   let writes=[],removed=0,rendered=0,allowRemove=true,result=true;
   const effects=[];
-  const env={EFFECT_TIMER_UNITS:{seconds:{},rounds:{}},normalizedEffectTimerUnit:u=>u,effectTimerAbbreviation:()=> 's',
+  const env={hudEffectDurationTasks:new Map(),EFFECT_TIMER_UNITS:{seconds:{},rounds:{}},normalizedEffectTimerUnit:u=>u,effectTimerAbbreviation:()=> 's',
     refreshNativeEffectDuration:e=>e.duration,isPersistentItemEffect:e=>Boolean(e.item),isItemEnchantmentEffect:()=>false,
     effectDurationSourceConfig:e=>e.duration,loadedActiveEffectsForTimerRegistry:()=>effects,
     game:{user:{isGM:true,isActiveGM:true}},MODULE_ID:'dio',EFFECT_EXPIRY_DISABLE_OPTION:'preserve',console:{error(){}},

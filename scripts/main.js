@@ -5781,24 +5781,34 @@ async function togglePassiveEffectFromHud(effect) {
   }
 }
 
+const hudEffectDurationTasks = new Map();
+
 async function adjustEffectDuration(effect, delta) {
   const actor = effectActor(effect);
   if (!effectIsCurrentDocument(effect) || !canHudEffectDurationChange(actor, effect, delta)) return false;
-  const native = nativeEffectDurationInfo(effect);
-  if (!native || native.expired || !Number.isFinite(native.remaining) || !Number.isFinite(delta)) return false;
-  const next = native.remaining + delta;
-  if (next <= 0) {
-    const ended = await expireEffectFromHud(effect);
-    if (ended) scheduleRender();
-    return ended;
-  }
-  // Re-anchor the effect at the current Foundry world/combat time and make the
-  // new remaining value its new native duration. Preserve any existing expiry
-  // event so system-defined semantics continue to work.
-  const validate = () => effectActor(effect) === actor && canHudEffectAction(actor, effect, "duration");
-  const updated = await writeNativeEffectDuration(effect, next, native.unit, { expiry: native.expiry, validate });
-  if (updated) scheduleRender();
-  return updated;
+  // Resolve the relative change only after the previous HUD write completes.
+  // Never redirect a queued click to a different document with the same id.
+  const previous = hudEffectDurationTasks.get(effect) ?? Promise.resolve();
+  const pending = previous.catch(() => {}).then(async () => {
+    if (!effectIsCurrentDocument(effect) || effectActor(effect) !== actor ||
+        !canHudEffectDurationChange(actor, effect, delta)) return false;
+    const native = nativeEffectDurationInfo(effect);
+    if (!native || native.expired || !Number.isFinite(native.remaining) || !Number.isFinite(delta)) return false;
+    const next = native.remaining + delta;
+    if (next <= 0) {
+      const ended = await expireEffectFromHud(effect);
+      if (ended) scheduleRender();
+      return ended;
+    }
+    // Preserve native expiry semantics and re-anchor at the current time.
+    const validate = () => effectActor(effect) === actor && canHudEffectAction(actor, effect, "duration");
+    const updated = await writeNativeEffectDuration(effect, next, native.unit, { expiry: native.expiry, validate });
+    if (updated) scheduleRender();
+    return updated;
+  });
+  hudEffectDurationTasks.set(effect, pending);
+  try { return await pending; }
+  finally { if (hudEffectDurationTasks.get(effect) === pending) hudEffectDurationTasks.delete(effect); }
 }
 
 function actorHudDisabledItemEffects(actor) {
