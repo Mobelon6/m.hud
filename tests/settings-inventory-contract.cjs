@@ -35,7 +35,7 @@ const permissions = ['HpResourceEdit','SpResourceEdit','InspirationEdit','Charge
   'EffectApply','EffectRemove','EffectDuration'].map(s=>'allowPlayer'+s);
 const fields = ['Name','HealthBar','HealthValues','Resources','Identity','AC','Movement','Stealth','Perception','LegendaryActions','LegendaryResistances','Group'];
 const cards = fields.map(s=>'infoCardPermission'+s);
-const actions={rollRevisionEnabled:true,activityRequestsEnabled:true,activityRequestFormat:"window",
+const actions={rollRevisionEnabled:true,rollConfirmation:"automatic",rollAfterConfirmation:"authorGM",activityRequestsEnabled:true,activityRequestFormat:"window",
   activityPolicyCharges:"gm",activityPolicyMaterials:"gm",activityPolicySpellSlots:"gm",
   activityPolicyActionEconomy:"none",activityPolicyPreparation:"warn"};
 for(const [key,value] of Object.entries(actions)){

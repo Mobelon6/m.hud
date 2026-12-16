@@ -43,6 +43,15 @@ assert.equal(c.select("foreign").messageId,"foreign");assert.equal(c.select("hid
 user=p;const death=make("death",90,p,actor,"save");death.system.type="death";assert.equal(category(death,version),"death");assert.equal(c.latest(actor),null);messages.delete("death");
 version="5.3.3";assert.equal(category({getFlag:()=>"skill"},version),"skill");assert.equal(c.latest(actor).messageId,"b");
 h=c.latest(actor);version="6.0.5";assert.equal(c.recheck(h),null);
+const combined=make("midi",100,p,actor,"usage");
+combined.isRoll=false;
+combined.rolls[0].options={"midi-qol":{rollType:"attack"}};
+combined.rolls.push({value:4,options:{"midi-qol":{rollType:"defaultDamage"}}});
+assert.equal(category(combined,version),"attack");
+const mixed=create({currentUser:()=>user,lookupMessage:id=>messages.get(id),listMessages:()=>messages.values(),
+ systemVersion:()=>version,readRoll:r=>r.pool?{pool:r.pool,snapshot:JSON.stringify(r)}:null,verifyContext:()=>provider});
+assert.equal(mixed.recheck(mixed.latest(actor)).roll,combined.rolls[0]);
+messages.delete("midi");
 provider=null;assert.equal(c.latest(actor),null);assert.equal(hiddenReads,0);
 
 console.log('PASS: roll candidate selection, visibility and stale-context guards');

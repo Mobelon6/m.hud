@@ -26,7 +26,7 @@ assert.equal(read({values:[7,16],mode:"advantage",selected:0}),null);
 assert.equal(read({values:[7],mode:"disadvantage",selected:0}),null);
 assert.equal(read({values:[],mode:"normal",selected:0}),null);
 const tie=revise({values:[16,16],mode:"normal",selected:1},adv);assert.equal(tie.pool.selected,1);
-assert.equal(revise(tie.pool,{kind:"select",index:0}),null);
+assert.deepEqual(revise(tie.pool,{kind:"select",index:0}).pool,{values:[16,16],mode:"normal",selected:0});
 assert.equal(Object.isFrozen(r.pool.values),true);
 console.log('PASS: d20 pool preserves results, sequential inspiration and mode selection');
 })().catch(error=>{console.error(error);process.exitCode=1;});

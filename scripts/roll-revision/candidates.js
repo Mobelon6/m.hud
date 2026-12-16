@@ -3,12 +3,16 @@
 const legacyTypes=new Set(["check","skill","tool","save","attack","death","initiative"]);
 const modernTypes=new Set(["check","save","attack","initiative"]);
 export function nativeRollCategory(message,version){
-  if(version==="5.3.3"){
+  if(message.rolls?.some(r=>r?.options?.["midi-qol"]?.rollType==="attack"))return "attack";
+  if(/^5\.3\.\d+$/.test(version)){
     const type=message.getFlag?.("dnd5e","roll.type");
     return legacyTypes.has(type)?type:null;
   }
-  if(version==="6.0.5"){
-    if(!modernTypes.has(message.type))return null;
+  if(/^6\.0\.\d+$/.test(version)){
+    if(!modernTypes.has(message.type)){
+      const type=message.rolls?.[0]?.options?.rollType;
+      return ["check","attack","skill","tool","save"].includes(type)?type:null;
+    }
     if(message.type==="save"&&message.system?.type==="death")return "death";
     return message.type;
   }
@@ -18,12 +22,12 @@ export function createRollRevisionCandidates({currentUser,lookupMessage,listMess
   if([currentUser,lookupMessage,listMessages,systemVersion,readRoll,verifyContext].some(fn=>typeof fn!=="function"))
     throw TypeError("Missing roll candidate adapters");
   const captures=new WeakMap();
-  const speakerOf=message=>message.speakerActor??message.getAssociatedActor?.();
+  const speakerOf=message=>message.getAssociatedActor?.()??message.speakerActor;
   function visible(message,user,actor,ownOnly){
     // Never access a hidden roll's data, speaker, or provider metadata.
     if(!user?.id||!message?.id||lookupMessage(message.id)!==message||
        message.isContentVisible!==true||(ownOnly||user.isGM!==true)&&message.isAuthor!==true||
-       message.canUserModify?.(user,"update")!==true||message.isRoll!==true)return false;
+       message.canUserModify?.(user,"update")!==true||!Array.isArray(message.rolls)||!message.rolls.length)return false;
     return !actor||speakerOf(message)===actor;
   }
   function inspect(message,user,actor,ownOnly){
@@ -33,10 +37,11 @@ export function createRollRevisionCandidates({currentUser,lookupMessage,listMess
     const speaker=speakerOf(message);
     if(!speaker?.uuid||actor&&speaker!==actor||
        ownOnly&&speaker.testUserPermission?.(user,"OWNER")!==true)return null;
-    // Multi-roll and provider-dependent effects are not safe to infer.
-    // These are candidate-stage gates, not a decision to drop functionality.
-    if(!Array.isArray(message.rolls)||message.rolls.length!==1)return null;
-    const roll=message.rolls[0],model=readRoll(roll);
+    // Midi marks its combined cards isRoll=false to suppress duplicate DSN.
+    const attacks=message.rolls.filter(r=>r?.options?.["midi-qol"]?.rollType==="attack");
+    const roll=attacks.length===1?attacks[0]:message.rolls.length===1?message.rolls[0]:null;
+    if(!roll)return null;
+    const model=readRoll(roll);
     if(!model||typeof model.snapshot!=="string")return null;
     const context=verifyContext({message,roll,actor:speaker,user,category});
     if(typeof context!=="string"||!context)return null;
@@ -49,7 +54,7 @@ export function createRollRevisionCandidates({currentUser,lookupMessage,listMess
     let found=null,timestamp=-Infinity,ambiguous=false;
     for(const message of listMessages()){
       if(!visible(message,user,actor,true)||!nativeRollCategory(message,systemVersion()))continue;
-      if(!Number.isFinite(message.timestamp))return null;
+      if(!Number.isFinite(message.timestamp))continue;
       if(message.timestamp>timestamp){found=message;timestamp=message.timestamp;ambiguous=false;}
       else if(message.timestamp===timestamp&&message!==found)ambiguous=true;
     }

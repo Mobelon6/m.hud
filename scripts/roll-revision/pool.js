@@ -27,14 +27,14 @@ export function d20RevisionNeedsDie(pool,command){
   if(command.kind==="inspiration")return true;
   if(command.kind==="mode"&&modes.includes(command.mode))
     return command.mode!=="normal"&&p.values.length===1;
-  if(command.kind==="select"&&p.mode==="normal"&&validIndex(command.index,p.values.length))return false;
+  if(command.kind==="select"&&validIndex(command.index,p.values.length))return false;
   return null;
 }
 export function reviseD20Pool(pool,command,newDie){
   const p=readD20Pool(pool),needs=d20RevisionNeedsDie(p,command);
   if(needs===null||(needs?!validValue(newDie):newDie!==undefined))return null;
   const values=needs?[...p.values,newDie]:[...p.values];
-  const mode=command.kind==="mode"?command.mode:p.mode;
+  const mode=command.kind==="mode"?command.mode:command.kind==="select"?"normal":p.mode;
   // Preserve current die on returning to normal. Manual choice is separate;
   // after inspiration the newly extended normal pool can be shown to the user.
   const selected=command.kind==="select"?command.index:choose(values,mode,p.selected);

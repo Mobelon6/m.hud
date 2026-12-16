@@ -6612,31 +6612,82 @@
 #dio-combat-carousel-root .dio-combat-carousel-economy-editor-remaining { text-align: center; }
 
 /* Original roll card, including a detached chat popout. */
-.dio-roll-revision-controls {
+/* Native compact rows and the separate sections of Midi-QOL usage cards. */
+.dio-result-row { anchor-scope: --dio-attack, --dio-damage; }
+.dio-result-row button.dice-roll .icons { inset-inline-start: 44px; }
+.dio-roll-revision-controls { display: flex; flex-wrap: wrap; gap: 1px; align-items: center; }
+.dio-roll-revision-controls.dio-in-result {
+  position: absolute;
+  left: calc(anchor(left) + 2px);
+  top: anchor(center);
+  transform: translateY(-50%);
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 3px;
-  margin-block-start: 5px;
+  grid-template-rows: repeat(2, 1fr);
+  grid-auto-flow: column;
+  z-index: 1;
 }
-.dio-roll-revision-controls > button {
+.dio-roll-revision-controls > button:not(.dio-revision-die) {
+  display: block;
+  width: 36px;
   min-width: 0;
-  width: 100%;
-  height: auto;
-  min-height: 23px;
-  padding: 2px;
-  font-size: 11px;
-  line-height: 1.15;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  min-height: 0;
+  height: 13px;
+  padding: 0;
+  margin: 0;
+  border: 1px solid #73624780;
+  background: #92897529;
+  border-radius: 2px;
+  color: inherit;
+  font: bold 10px/11px var(--font-primary, sans-serif);
+  white-space: nowrap;
+  text-transform: uppercase;
 }
-.dio-roll-revision-controls > .dio-revision-die {
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-}
-.dio-roll-revision-controls > button[aria-pressed="true"] {
+.dio-roll-revision-controls > button:not(.dio-revision-die):is([aria-pressed="true"],:hover) {
   opacity: 1;
   background: #594526;
   border-color: #bca371;
   color: #fff3d4;
-  font-weight: bold;
+}
+.dice-rolls.dio-replaced-dice { display:none !important; }
+.dice-rolls.dio-dice-pool { list-style:none; padding:0; margin:0; display:flex; flex-flow:row wrap; gap:3px; }
+.dio-dice-pool > li.roll { list-style:none; padding:0; width:22px; height:22px; }
+button.dio-revision-die {
+  display: grid;
+  place-items: center;
+  font: bold 13px/1 var(--font-primary, sans-serif);
+  padding: 0;
+  margin: 0;
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  opacity: .7;
+  color: inherit;
+}
+button.dio-revision-die:is([aria-pressed="true"],:hover,:focus-visible) {
+  box-shadow: inset 0 0 0 2px #b58b3a;
+  border-radius: 45%;
+  background: #f9d17955;
+  opacity: 1;
+}
+.dio-extra-dice { opacity: .45; display: flex; gap: 4px; }
+button.dio-roll-confirm { width:100%; margin-top:3px; min-height:23px; font-size:12px; }
+.monks-tokenbar.savingthrow .token-roll-container .roll-controls .dice-total:has(.result-passed.gm-only) {
+  flex-wrap: nowrap;
+  align-items: center;
+  white-space: nowrap;
+  gap: 2px;
+}
+.monks-tokenbar.savingthrow .roll-controls .dice-total:has(.result-passed.gm-only) > .dice-result {
+  flex: 1 0 max-content;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.monks-tokenbar.savingthrow .roll-controls .dice-total > :is(.result-passed,.result-failed).gm-only {
+  flex: 0 0 16px;
+  margin: 0;
+  padding: 0;
 }

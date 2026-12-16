@@ -28,28 +28,27 @@ export function createNativeRevisionWriters({candidates,revision,readCounter,can
   async function writeRoll({handle,context:ctx,revision:next,spend=false}={}){
     if(!ctx?.user||!ctx.message||!ctx.actor||!next?.roll||!candidates.recheck(handle))return no();
     const before=copy(ctx.message.toObject()),old=revision.read(ctx.roll),model=revision.read(next.roll);
+    const index=ctx.message.rolls.indexOf(ctx.roll);
     if(!old||!model||!same(model.pool,next.pool)||!unchanged(handle,ctx,before)||
-       !Array.isArray(before.rolls)||before.rolls.length!==1||typeof before.flavor!=="string"||
-       typeof next.roll.constructor.toMessage!=="function")return no();
+       !Array.isArray(before.rolls)||index<0||index>=before.rolls.length)return no();
     const suffix=mode=>mode==="advantage"?" ("+localize("DND5E.Advantage")+")":
       mode==="disadvantage"?" ("+localize("DND5E.Disadvantage")+")":"";
+    let flavor=before.flavor;
     const oldSuffix=suffix(old.pool.mode);
-    // Native D20Roll appends localized mode suffix. Strip only the exact
-    // old suffix; do not guess a foreign locale or replace arbitrary HTML.
-    if(old.pool.mode!==model.pool.mode&&oldSuffix&&!before.flavor.endsWith(oldSuffix))return no();
-    let base=before.flavor;
-    if(oldSuffix&&base.endsWith(oldSuffix))base=base.slice(0,-oldSuffix.length);
-    // Native serialization in a transient self-only message. Use ONLY
-    // rolls and the known flavor; never update author/whisper/blind/sound.
-    const prepared=await next.roll.constructor.toMessage([next.roll],{flavor:base},{create:false,rollMode:"selfroll"});
-    const flavor=old.pool.mode===model.pool.mode?before.flavor:base+suffix(model.pool.mode);
-    if(!Array.isArray(prepared?.rolls)||prepared.rolls.length!==1||
-       prepared.flavor!==base+suffix(model.pool.mode)||revision.read(next.roll)?.snapshot!==model.snapshot||
-       !unchanged(handle,ctx,before))return no();
-    const updated=await ctx.message.update({rolls:copy(prepared.rolls),flavor});
+    if(typeof flavor==="string"&&flavor&&!ctx.roll.options?.["midi-qol"]?.rollType&&
+       old.pool.mode!==model.pool.mode&&(!oldSuffix||flavor.endsWith(oldSuffix))){
+      flavor=flavor.slice(0,flavor.length-oldSuffix.length)+suffix(model.pool.mode);
+    }
+    // Update the existing document directly. A transient ChatMessage loses
+    // system type, origin and roll metadata on combined and compact cards.
+    const rolls=copy(before.rolls);
+    rolls[index]=typeof rolls[index]==="string"?JSON.stringify(next.roll.toJSON()):copy(next.roll.toJSON());
+    if(!unchanged(handle,ctx,before))return no();
+    const updated=await ctx.message.update({rolls,flavor});
     const now=current(ctx),after=now&&copy(now.message.toObject());
     if(updated!==ctx.message||!after||!same(unaffected(before),unaffected(after))||
-       after.flavor!==flavor||revision.read(now.roll)?.snapshot!==model.snapshot)return unknown();
+       after.flavor!==flavor||after.rolls.length!==rolls.length||
+       after.rolls.some((r,i)=>i!==index&&!same(r,before.rolls[i]))||revision.read(now.roll)?.snapshot!==model.snapshot)return unknown();
     const receipt=Object.freeze({});
     receipts.set(receipt,{ctx,before,after,oldSnapshot:old.snapshot,newSnapshot:model.snapshot,
       state:spend?"ready":"complete"});

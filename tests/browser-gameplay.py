@@ -41,6 +41,7 @@ def run(root, browser):
         page.goto('https://hud.test/')
         page.add_style_tag(path=str(root/'styles/hud.css'))
         page.evaluate('''async ([code,hands,commands,dice,message,locale])=>{
+          const {createConfirmation}=await import("/scripts/roll-revision/confirmation.js");
           const {createWorldRollRevision}=await import("/scripts/roll-revision/runtime.js");
           const {createTargetingSubsystem}=await import("/scripts/targeting/index.js");
           const {layoutInfoCards}=await import("/scripts/info-cards/layout.js");
@@ -89,8 +90,26 @@ def run(root, browser):
           const inspire=root.querySelector('[data-command="use-inspiration"]');
           inspire.onmouseenter=()=>view.showControlTooltip(root,inspire);
           const chat=document.createElement("div");chat.style.cssText="position:fixed;right:5px;top:270px;width:280px";
-          chat.innerHTML='<div class="message-content"></div>';document.body.append(chat);
-          afterUpdate=()=>worldRollRevision.renderChat(card,chat);afterUpdate();
+          chat.className="chat-message";chat.dataset.messageId=card.id;
+          document.body.append(chat);
+          card.isRoll=false;card.type="save";card.flavor=null;
+          const compact='<section class="icon-row" style="display:flex"><i style="width:24px"></i>'+
+            '<button type="button" class="dice-roll" popovertarget="info" style="flex:1;height:31px">'+
+            '<span class="icons"></span><span class="result"><strong class="total">14</strong></span></button>'+
+            '<div id="info" class="roll-breakdown" popover><section class="tooltip-part"><div class="dice">'+
+            '<ol class="dice-rolls"><li class="roll die d20">10</li></ol></div></section><section>+4</section></div></section>';
+          chat.innerHTML='<div class="message-content"></div>';
+          game.messages.delete(card.id);
+          worldRollRevision.renderChat(card,chat);
+          game.messages.set(card.id,card);
+          chat.firstChild.innerHTML=compact;
+          afterUpdate=()=>worldRollRevision.renderChat(card,chat);afterUpdate();afterUpdate();
+          const monk=document.createElement("div");
+          monk.className="monks-tokenbar savingthrow";
+          monk.innerHTML='<div class="token-roll-container"><div class="roll-controls">'+
+            '<div class="dice-total" style="display:flex;width:80px;font:18px Arial"><div class="dice-result"><span>22</span></div>'+
+            '<a class="result-passed gm-only">✓</a><a class="result-failed gm-only">×</a></div></div></div>';
+          chat.append(monk);
           const strip=document.createElement("div");strip.id=ROOT_ID;document.body.append(strip);
           strip.innerHTML='<div class="dio-combat-carousel-panel"><div class="dio-combat-carousel-viewport"><div class="dio-combat-carousel-strip">'+
             '<div class="dio-combat-carousel-card" style="height:84px"></div>'.repeat(10)+'</div></div></div>';
@@ -104,7 +123,26 @@ def run(root, browser):
           const options={viewport:{left:12,right:1354,top:12,bottom:756},multiple:true,obstacles:entries.map(e=>({id:e.id,rect:e.tokenRect}))};
           const placed=layoutInfoCards(entries,options);
           for(const p of placed)Object.assign(p.item.node.style,{left:p.rect.left+"px",top:p.rect.top+"px"});
-          window.fixture={calls,read:()=>[charge,updates,card.rolls[0].total,game.messages.size],targets:()=>[...user.targets].map(t=>t.id)};
+          const gm={id:"g",active:true,isGM:true},users=new Map([[gm.id,gm],[user.id,user]]);
+          user.active=true;card.author=user;
+          const gmHost={...host,CONFIG:{queries:{}},game:{...game,user:gm,users}};
+          const tr=k=>localize("DIOHUD.RollRevision."+k);
+          const confirm=createConfirmation({host:gmHost,enabled:()=>true,mode:()=>"automatic",tr,report:console.error});
+          card.setFlag=async (ns,k,v)=>{
+            card.flags={[ns]:{confirmed:{[k.split(".")[1]]:v}}};
+            return card;
+          };
+          const start=()=>{
+            window.answer=null;
+            gmHost.CONFIG.queries["dio-combat-hud.confirmRoll"]({
+              id:card.id,stage:"save",rows:[{name:"A",total:10,pool:{mode:"normal",selected:0,values:[10,15]}},{name:"B",total:14}]
+            },{user}).then(r=>window.answer=r);
+          };
+          const after=policy=>{
+            game.settings={get:(_ns,k)=>k==="rollAfterConfirmation"?policy:"automatic"};
+            worldRollRevision.renderChat(card,chat);
+          };
+          window.fixture={calls,start,after,read:()=>[charge,updates,card.rolls[0].total,game.messages.size],targets:()=>[...user.targets].map(t=>t.id)};
         }''',[code,hands,commands,dice,message,locale])
         cards=page.locator('.dio-alt-token-card')
         assert cards.count()==6
@@ -131,11 +169,36 @@ def run(root, browser):
         for charge in [1,0]:
             button.click()
             page.wait_for_function('n=>fixture.read()[0]===n',arg=charge)
+        controls=page.locator('.dio-roll-revision-controls')
+        assert controls.count()==1 and controls.locator('button').count()==2
+        total=page.locator('.icon-row button.dice-roll')
+        x,y=total.bounding_box(),controls.bounding_box()
+        assert 0<=y['x']-x['x']<6 and 0<=y['y']-x['y']<6 and y['height']<=x['height'],(x,y)
+        assert page.locator('.monks-tokenbar .dice-total').evaluate('el=>el.scrollWidth<=el.clientWidth && el.offsetHeight<28')
+        total.click()
         assert page.locator('.dio-revision-die').all_inner_texts()==['10','15','14']
-        for label,total in [('14',18),('Преимущество',19),('Помеха',14),('Обычный',14),('15',19)]:
-            page.locator('.dio-roll-revision-controls').get_by_text(label,exact=True).click()
+        for label,total in [('14',18),('Пре',19),('Пом',14),('10',14),('15',19)]:
+            if label.isdigit():
+                if not page.locator('#info').is_visible(): page.locator('.icon-row button.dice-roll').click()
+                page.locator('#info .dio-dice-pool').get_by_text(label,exact=True).click()
+            else:
+                page.keyboard.press('Escape')
+                controls.get_by_text(label,exact=True).click()
             assert page.evaluate('fixture.read()[2]')==total,(label,page.evaluate('[fixture.read(),fixture.calls]'),errors)
         assert page.evaluate('fixture.read()')==[0,7,19,1]
+        page.keyboard.press('Escape')
+        assert page.locator('.dio-roll-confirm').count()==0
+        page.evaluate('fixture.start()')
+        assert page.locator('.dio-roll-confirm').count()==1
+        page.locator('.dio-confirm-box').get_by_text('Пре',exact=True).click()
+        assert 'A · 15' in page.locator('.dio-confirm-box').inner_text()
+        page.locator('.dio-roll-confirm').click()
+        assert page.evaluate('answer.confirmed && answer.edits[0][0].command.mode==="advantage"')
+        assert page.locator('.dio-roll-confirm').count()==0
+        page.evaluate('fixture.after("onlyGM")')
+        assert controls.count()==0
+        page.evaluate('fixture.after("authorGM")')
+        assert controls.count()==1
         assert not errors,errors
         print('PASS: Chromium resource, hands, exhausted action, tooltip, 10/15/14 on one card, carousel gap, six cards and target toggling/clear')
         b.close()

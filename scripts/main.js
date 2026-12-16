@@ -714,7 +714,6 @@ function renderWorldRevision(message, root) {
 function refreshWorldRollCards() {
   if (!worldRollRevision) return;
   worldRollRevision.refresh();
-  if (!moduleSetting("rollRevisionEnabled", true)) return;
   for (const root of document.querySelectorAll(".chat-message[data-message-id]")) {
     const message = game.messages.get(root.dataset.messageId);
     if (message) renderWorldRevision(message, root);
@@ -729,7 +728,13 @@ function startWorldRollRevision() {
       readCounter: customDnd5eInspirationCounter,
       enabled: () => !rollRevisionAcceptance && moduleSetting("rollRevisionEnabled", true)
     });
-    Hooks.on("renderChatMessageHTML", renderWorldRevision);
+    // The core hook fires before DnD5e replaces .message-content.
+    Hooks.on("dnd5e.renderChatMessage", renderWorldRevision);
+    Hooks.on("renderChatMessageHTML", (message, root) => {
+      requestAnimationFrame(() => {
+        if (!root.querySelector?.(".dio-roll-revision-controls, .dio-confirm-box")) renderWorldRevision(message, root);
+      });
+    });
     Hooks.on("deleteChatMessage", message => worldRollRevision.forget(message));
     refreshWorldRollCards();
   } catch (error) { console.warn(MODULE_ID + " | Roll revision unavailable", error); }
@@ -10711,6 +10716,8 @@ function registerActionSettings() {
   const policies = requestPolicies.map(category => [policyKey(category), ACTIVITY_POLICY_DEFAULTS[category], ["none", "warn", "gm"]]);
   const fields = [
     ["rollRevisionEnabled", true],
+    ["rollConfirmation", "automatic", ["automatic", "allRolls", "conditions"]],
+    ["rollAfterConfirmation", "authorGM", ["authorGM", "onlyGM"]],
     ["activityRequestsEnabled", true],
     ["activityRequestFormat", "window", ["window", "chat", "both"]],
     ...policies
@@ -10721,7 +10728,7 @@ function registerActionSettings() {
       scope: "world", config: false, default: fallback, type: modes ? String : Boolean,
       ...(modes ? { choices: Object.fromEntries(modes.map(mode => [mode, prefix + mode])) } : {}),
       onChange: () => {
-        if (key === "rollRevisionEnabled") { refreshWorldRollCards(); scheduleRender(); }
+        if (key.startsWith("roll")) { refreshWorldRollCards(); scheduleRender(); }
         else worldActivityRequests?.refresh();
       }
     });

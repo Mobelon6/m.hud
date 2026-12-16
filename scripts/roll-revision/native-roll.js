@@ -1,26 +1,28 @@
-// Read-only reconstruction experiment for ordinary additive DnD5e d20 rolls.
+// Read-only reconstruction for ordinary additive DnD5e d20 rolls.
 // Requires real host class identities. No document update or evaluate of old dice.
 import {readD20Pool,reviseD20Pool,d20RevisionNeedsDie} from "./pool.js";
 const copy=v=>JSON.parse(JSON.stringify(v));
-const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const snapshot=v=>JSON.stringify(v,(_key,value)=>value&&typeof value==="object"&&!Array.isArray(value)?
+  Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]])):value);
+const same=(a,b)=>snapshot(a)===snapshot(b);
 const modes={normal:0,advantage:1,disadvantage:-1};
 const marker="dioRevisionPool";
 const special=o=>Boolean(o?.halflingLucky||o?.reliableTalent||
-  o?.minimum!=null||o?.maximum!=null||o?.marginSuccess||o?.marginFailure||
+  o?.minimum>1||o?.maximum<20&&o?.maximum!=null||o?.marginSuccess||o?.marginFailure||
   Object.keys(o?.pending??{}).length);
 export function createNativeD20Revision({Roll,RollTerm,D20Roll,D20Die,NumericTerm,OperatorTerm,Die}={}){
   if([Roll,RollTerm,D20Roll,D20Die,NumericTerm,OperatorTerm,Die].some(c=>typeof c!=="function")||
      typeof Roll.fromData!=="function"||typeof Roll.getFormula!=="function"||typeof RollTerm.fromData!=="function")
     throw TypeError("Missing native Roll adapters");
   function inspect(roll){
-    if(roll?.constructor!==D20Roll||!Number.isFinite(roll.total)||!Array.isArray(roll.terms)||
-       roll.terms.length%2!==1||roll.terms[0]?.constructor!==D20Die)return null;
+    if(!(roll instanceof D20Roll)||!Number.isFinite(roll.total)||!Array.isArray(roll.terms)||
+       roll.terms.length%2!==1||!((roll.d20??roll.terms[0]) instanceof D20Die))return null;
     const die=roll.terms[0],o=roll.options??{},d=die.options??{};
     if(die.faces!==20||special(o)||special(d)||!Array.isArray(die.results)||!Array.isArray(die.modifiers)||
        die.results.length!==die.number||die.results.length>999||
        die.modifiers.length>1||die.modifiers.some(m=>!["adv","adv2","dis","kh","kh1","kl","kl1"].includes(m)))return null;
-    const mode=Object.keys(modes).find(k=>modes[k]===o.advantageMode);
-    if(!mode||d.advantageMode!==o.advantageMode)return null;
+    const mode=Object.keys(modes).find(k=>modes[k]===(o.advantageMode??d.advantageMode??0));
+    if(!mode||d.advantageMode!=null&&d.advantageMode!==modes[mode])return null;
     const mod=die.modifiers[0],elven=o.elvenAccuracy===true;
     if(elven!==(d.elvenAccuracy===true))return null;
     // Native adv2 starts with three results. Retrospective selection only
@@ -52,7 +54,7 @@ export function createNativeD20Revision({Roll,RollTerm,D20Roll,D20Die,NumericTer
   }
   function read(roll){
     const r=inspect(roll);
-    return r?Object.freeze({pool:r.pool,modifier:r.modifier,snapshot:JSON.stringify(r.data)}):null;
+    return r?Object.freeze({pool:r.pool,modifier:r.modifier,snapshot:snapshot(r.data)}):null;
   }
   function requiredDie(original,command){
     if(!original)return null;
@@ -78,7 +80,7 @@ export function createNativeD20Revision({Roll,RollTerm,D20Roll,D20Die,NumericTer
     data.total=original.modifier+p.values[p.selected];
     // Compile from hydrated terms, not string substitution in the original formula.
     const terms=data.terms.map(t=>RollTerm.fromData(copy(t)));
-    if(terms[0]?.constructor!==D20Die||terms[0].total!==p.values[p.selected])return null;
+    if(terms[0]?.total!==p.values[p.selected])return null;
     data.formula=Roll.getFormula(terms);
     const candidate=Roll.fromData(data),verified=inspect(candidate);
     if(!verified||candidate===roll||candidate.total!==data.total||

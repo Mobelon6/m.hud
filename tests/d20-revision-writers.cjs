@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 (async()=>{const dir=path.join(__dirname,'../scripts/roll-revision');const load=file=>'data:text/javascript;base64,'+Buffer.from(fs.readFileSync(path.join(dir,file),'utf8')).toString('base64');const [api,candidateApi]=await Promise.all(['native-writers.js','candidates.js'].map(file=>import(load(file))));
 const {createNativeRevisionWriters:create}=api;
 const {createRollRevisionCandidates}=candidateApi;
-let charge=3,allowed=true,visible=true,provider="native",updates=0,sets=0,mode="ok",setMode="ok",prepareHook=null;
+let charge=3,allowed=true,visible=true,provider="native",updates=0,sets=0,mode="ok",setMode="ok";
 const user={id:"p",isGM:false};
 const actor={uuid:"Actor.a",testUserPermission:()=>true,async setFlag(ns,path,value){
  sets++;assert.equal(ns,"custom-dnd5e");assert.equal(path,"counters.i.value");
@@ -13,9 +13,7 @@ const actor={uuid:"Actor.a",testUserPermission:()=>true,async setFlag(ns,path,va
 class Roll{
  constructor(values,mode="normal",selected=0){this.pool={values,mode,selected};}
  toJSON(){return this.pool;}
- static async toMessage(rolls,data,opts){assert.equal(opts.create,false);assert.equal(opts.rollMode,"selfroll");
- if(prepareHook)await prepareHook();const m=rolls[0].pool.mode;
- return {rolls:rolls.map(r=>r.toJSON()),flavor:data.flavor+(m==="normal"?"":m==="advantage"?" (Advantage)":" (Disadvantage)"),whisper:["p"]};}
+
 }
 const message={id:"m",timestamp:1,type:"check",speakerActor:actor,isAuthor:true,get isContentVisible(){return visible;},isRoll:true,
  canUserModify:()=>true,rolls:[new Roll([7])],flavor:"Ability check",whisper:["p"],blind:false,modified:1,content:"original",
@@ -49,8 +47,8 @@ assert.equal(message.flavor,"Ability check (Advantage)");assert.equal(charge,2);
 a=args();r=await writer.writeRoll(a);assert.equal(r.state,"applied");debit={context:a.context,receipt:r.receipt,counter:readCounter(),nextValue:1};
 setMode="reject";let rejected=false;try{await writer.debitCounter(debit);}catch{rejected=true;}assert.equal(rejected,true);
 assert.equal((await writer.restoreRoll(debit)).state,"not-applied");setMode="ok";
-a=args();prepareHook=()=>{message.content="other";};const u=updates;
-assert.equal((await writer.writeRoll(a)).state,"not-applied");assert.equal(updates,u);prepareHook=null;
+a=args();message.content="other";const u=updates;
+assert.equal((await writer.writeRoll(a)).state,"not-applied");assert.equal(updates,u);
 a=args();mode="ambiguous";assert.equal((await writer.writeRoll(a)).state,"unknown");mode="ok";
 a=args();mode="changed";assert.equal((await writer.writeRoll(a)).state,"unknown");mode="ok";
 a=args();r=await writer.writeRoll(a);assert.equal(r.state,"applied");debit={context:a.context,receipt:r.receipt,counter:readCounter(),nextValue:1};

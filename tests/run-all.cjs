@@ -38,6 +38,8 @@ const suites = [
   'd20-revision-lifecycle.cjs',
   'd20-revision-writers.cjs',
   'd20-revision-service.cjs',
+  'roll-damage.cjs',
+  'roll-midi.cjs',
   'charge-edit-context.cjs',
   'effect-hud-permissions.cjs',
   'status-target-context.cjs',

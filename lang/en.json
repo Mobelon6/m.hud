@@ -10,7 +10,7 @@
       "chat": "Private message",
       "both": "Window and private message",
       "rollRevisionEnabled": {
-        "Name": "Select a d20 on the original card",
+        "Name": "Edit rolls in chat",
         "Hint": "Inspiration adds one d20 to the actor’s latest eligible roll. Pick a die in Normal mode. Advantage selects the highest and disadvantage the lowest. Applied effects and damage stay unchanged."
       },
       "activityRequestsEnabled": {
@@ -40,7 +40,20 @@
       "activityPolicyActionEconomy": {
         "Name": "Counted actions",
         "Hint": "Check legendary, mythic and crew action pools. Normal and bonus actions follow system rules."
-      }
+      },
+      "rollConfirmation": {
+        "Name": "GM confirmation",
+        "Hint": "Pause supported Midi-QOL calculations until GM confirmation. One decision covers a group of saves. Option B includes standalone rolls."
+      },
+      "automatic": "A. Automatic Midi-QOL consequences only",
+      "allRolls": "B. All attacks, saves and damage",
+      "conditions": "C. Conditions only",
+      "rollAfterConfirmation": {
+        "Name": "Editing after confirmation",
+        "Hint": "Changing a past roll does not replay damage or effects."
+      },
+      "authorGM": "Author of the roll and GM",
+      "onlyGM": "GM only"
     },
     "ActivityRequests": {
       "AskGM": "ask GM",
@@ -1022,15 +1035,26 @@
     },
     "Close": "Close",
     "RollRevision": {
-      "Automatic": "Automatic selection. Switch to Normal to choose a die.",
+      "Automatic": "Click a die to choose manually.",
       "Automation": "Roll updated. Check any effects already applied by Midi-QOL with the GM.",
       "Label": "Revise roll",
       "Normal": "Normal",
       "Advantage": "Advantage",
       "Disadvantage": "Disadvantage",
       "ChooseDie": "Choose die",
-      "Unavailable": "Roll revision unavailable or outdated. No automatic retry.",
-      "Uncertain": "Roll revision needs reconciliation. Check the roll and Inspiration before continuing."
+      "Unavailable": "No editable d20 roll for this character or the card has changed.",
+      "Uncertain": "Roll revision needs reconciliation. Check the roll and Inspiration before continuing.",
+      "Adv": "Adv",
+      "Dis": "Dis",
+      "Crit": "Crit",
+      "Base": "Base",
+      "Critical": "Critical damage",
+      "BaseDamage": "Normal damage",
+      "Confirm": "Confirm",
+      "DamageError": "Could not separate critical damage dice.",
+      "Interrupted": "Confirmation interrupted. Midi-QOL calculation stopped.",
+      "Skipped": "Midi-QOL pause unavailable. Check the consequences manually.",
+      "Saves": "Saving throws"
     },
     "InspirationCounter": {
       "Tooltip": "Inspiration ({value}). Click to add one d20 for one charge. Right-click to edit.",

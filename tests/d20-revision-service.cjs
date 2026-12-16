@@ -51,7 +51,7 @@ const service=create({classes:{Roll,RollTerm,D20Roll,D20Die,NumericTerm,Operator
 const root=new Node("li"),content=new Node("div");root.append(content);
 const click=b=>b.click({preventDefault(){},stopPropagation(){}});
 assert.equal(service.renderChat(message,root),true);
-assert.equal(content.children.length,1);assert.equal(content.children[0].children.length,3);
+assert.equal(content.children.length,1);assert.equal(content.children[0].children.length,2);
 assert.equal(service.renderChat(message,root),true);assert.equal(content.children.length,1);
 const otherRoot=new Node("li"),otherContent=new Node("div");otherRoot.append(otherContent);
 assert.equal(service.renderChat(message,otherRoot),true);
@@ -63,14 +63,14 @@ afterUpdate=()=>{
 };
 assert.equal((await service.inspire(actor)).state,"completed");assert.equal(charge,2);assert.equal(draws,1);assert.equal(sets,1);
 assert.equal(during,true);afterUpdate=null;
-assert.equal(otherContent.children[0].children.length,5);
-assert.equal(otherContent.children[0].children[4].disabled,false);
+assert.equal(otherContent.children[0].children.length,4);
+assert.equal(otherContent.children[0].children[3].disabled,false);
 const outcomesBefore=outcomes.length;
 await click(stale);await click(otherStale);assert.equal(outcomes.length,outcomesBefore);assert.equal(draws,1);assert.equal(updates,1);
-let row=content.children[0];assert.equal(row.children.length,5);assert.equal(row.children[4].textContent,"14");
-await click(row.children[4]);assert.equal(message.rolls[0].total,18);assert.equal(charge,2);assert.equal(draws,1);
-row=content.children[0];await click(row.children[2]);assert.equal(message.rolls[0].total,11);assert.equal(charge,2);
-assert.equal(content.children[0].children.length,5);
+let row=content.children[0];assert.equal(row.children.length,4);assert.equal(row.children[3].textContent,"14");
+await click(row.children[3]);assert.equal(message.rolls[0].total,18);assert.equal(charge,2);assert.equal(draws,1);
+row=content.children[0];await click(row.children[1]);assert.equal(message.rolls[0].total,11);assert.equal(charge,2);
+assert.equal(content.children[0].children.length,4);
 assert.equal((await service.inspire(actor)).state,"completed");assert.equal(charge,1);assert.equal(draws,2);
 assert.equal(message.rolls[0].terms[0].results.length,3);assert.equal(message.whisper.join(","),"p");
 message.isContentVisible=false;assert.equal(service.renderChat(message,root),false);assert.equal(content.children.length,0);
@@ -102,11 +102,11 @@ for(const expected of [1,0]){
 }
 assert.equal(sets-priorSets,2);assert.equal(messages.size,1);
 assert.deepEqual(message.rolls[0].terms[0].results.map(r=>r.result),[10,15,14]);
-for(const [button,total] of [[5,18],[1,19],[2,14],[0,14],[4,19],[3,14]]){
+for(const [button,total] of [[4,18],[0,19],[1,14],[2,14],[3,19],[2,14]]){
  await click(content.children[0].children[button]);
  assert.equal(message.rolls[0].total,total);
  assert.equal(message.rolls[0].terms[0].results.filter(r=>r.active).length,1);
- assert.deepEqual(content.children[0].children.slice(3).map(b=>b.textContent),["10","15","14"]);
+ assert.deepEqual(content.children[0].children.slice(2).map(b=>b.textContent),["10","15","14"]);
 }
 assert.equal(sets-priorSets,2);assert.equal(dice.length,0);
 example.forget(message);assert.equal(content.children.length,0);
