@@ -8793,6 +8793,37 @@ function positionPlayerActorTiles(overlay, button) {
   });
   const extent = Math.max(tileSize, ...positions.map(position => position.x + tileSize));
   const rise = Math.max(0, ...positions.map(position => -position.y));
+  const scroll = overlay.querySelector(".dio-hud-player-actor-scroll");
+  const content = scroll?.firstElementChild;
+  const overflow = Boolean(content && rise + tileSize > height - 2 * edge);
+  if (scroll) {
+    // Use a scrollable viewport only when the full honeycomb cannot fit.
+    // The normal picker retains its transparent, non-intercepting overlay.
+    const wasOverflow = scroll.classList.contains("is-overflow");
+    const previousTop = scroll.scrollTop;
+    scroll.classList.toggle("is-overflow", overflow);
+    if (overflow) {
+      // A small inset accommodates the focus glow. Reserve space for the
+      // native scrollbar; never rely on a particular platform scrollbar width.
+      const padding = 6;
+      const scrollWidth = Math.min(width - 2 * edge, Math.ceil(extent) + 2 * padding + 20);
+      const scrollHeight = height - 2 * edge;
+      scroll.style.left = `${Math.round(horizontal(scrollWidth))}px`;
+      scroll.style.top = `${edge}px`;
+      scroll.style.width = `${scrollWidth}px`;
+      scroll.style.height = `${scrollHeight}px`;
+      content.style.width = `${Math.ceil(extent) + 2 * padding}px`;
+      content.style.height = `${rise + tileSize + 2 * padding}px`;
+      for (const { tile, x, y } of positions) {
+        tile.style.left = `${Math.round(padding + x)}px`;
+        tile.style.top = `${Math.round(padding + rise + y)}px`;
+      }
+      // Index zero is at the bottom, as in the ordinary upward-growing grid.
+      // Keep scroll position across geometry refreshes and selection changes.
+      scroll.scrollTop = wasOverflow ? previousTop : scroll.scrollHeight;
+      return;
+    }
+  }
   const baseLeft = horizontal(extent);
   // Retain row alignment when the honeycomb fits; otherwise keep it visible.
   const baseTop = clamp(rect.top + ((rect.height - tileSize) / 2), edge + rise, height - edge - tileSize);
@@ -8832,14 +8863,26 @@ function openPlayerActorPicker(anchor, userId) {
   overlay.className = "dio-hud-player-actor-picker";
   overlay.dataset.userId = userId;
   if (actors.length) {
-    overlay.innerHTML = actors.map((actor, index) => `<span class="dio-hud-player-actor-tile-wrap" data-index="${index}" data-name="${escapeHTML(actor.name)}">
+    overlay.innerHTML = `<div class="dio-hud-player-actor-scroll"><div class="dio-hud-player-actor-content">${actors.map((actor, index) => `<span class="dio-hud-player-actor-tile-wrap" data-index="${index}" data-name="${escapeHTML(actor.name)}">
       <button class="dio-hud-player-actor-tile" type="button" data-actor-id="${escapeHTML(actor.id)}" aria-label="${escapeHTML(actor.name)}" aria-pressed="false">
         <img src="${escapeHTML(actor.img ?? "icons/svg/mystery-man.svg")}" alt="">
       </button>
-    </span>`).join("");
+    </span>`).join("")}</div></div>`;
   } else {
     overlay.innerHTML = `<span class="dio-hud-player-actor-empty">${escapeHTML(localize("DIOHUD.ActorPicker.Empty"))}</span>`;
   }
+
+  overlay.addEventListener("wheel", event => {
+    const scroll = event.target.closest?.(".dio-hud-player-actor-scroll.is-overflow");
+    if (!scroll) return;
+    event.stopPropagation();
+    // Chromium normally turns Shift+wheel into horizontal scrolling. Keep
+    // vertical navigation available while building a multi-Actor selection.
+    if (!event.shiftKey || !event.deltaY) return;
+    event.preventDefault();
+    const unit = event.deltaMode === 1 ? 39 : event.deltaMode === 2 ? scroll.clientHeight : 1;
+    scroll.scrollTop += event.deltaY * unit;
+  }, { passive: false });
 
   overlay.addEventListener("click", async event => {
     const tile = event.target.closest?.(".dio-hud-player-actor-tile[data-actor-id]");

@@ -145,7 +145,8 @@ const suites = [
   'stealthy-edit-behavior.cjs',
   'stealthy-privacy-scope-behavior.cjs',
   'actor-picker-regression.cjs',
-  'actor-picker-geometry-lifecycle.cjs'
+  'actor-picker-geometry-lifecycle.cjs',
+  'picker-overflow-behavior.cjs'
 ];
 
 const failed = [];

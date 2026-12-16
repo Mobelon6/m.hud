@@ -22,13 +22,13 @@ def run(root, executable):
         page.set_content('<button id="outside">Outside</button><div id="anchor" style="position:fixed;left:100px;top:500px;width:180px;height:32px">Player</div>')
         page.add_style_tag(content=css)
         page.evaluate('''code => {
-          const actors = Array.from({length:20}, (_,i)=>({id:String(i), name:'Actor '+i, img:'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E'}));
+          const actors = Array.from({length:120}, (_,i)=>({id:String(i), name:'Actor '+i, img:'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E'}));
           const playerActorPickerState = {userId:null,anchor:null,element:null,selectedActorIds:new Set(),shiftSelecting:false};
           const playersActorButtonsState = {geometryRaf:0};
           const game = {actors:new Map(actors.map(a=>[a.id,a]))};
           const calls = [];
           const stopPlayersActorButtonsFollow = () => {};
-          const playerActorPickerCandidates = id => id==='empty'?[]:actors;
+          const playerActorPickerCandidates = id => id==='empty'?[]:id==='large'?actors:actors.slice(0,20);
           const escapeHTML = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
           const localize = () => 'No actors available';
           const openHudForActor = a => {calls.push([a.id]);return true;};
@@ -36,7 +36,11 @@ def run(root, executable):
           const api = new Function('playerActorPickerState','playersActorButtonsState','game','stopPlayersActorButtonsFollow','playerActorPickerCandidates','escapeHTML','localize','openHudForActor','activateActorPickerGroup',code+';return {openPlayerActorPicker,closePlayerActorPicker,closePlayerActorPickerOnOutsideClick,onPlayerActorPickerKeyUp};')(playerActorPickerState,playersActorButtonsState,game,stopPlayersActorButtonsFollow,playerActorPickerCandidates,escapeHTML,localize,openHudForActor,activateActorPickerGroup);
           document.addEventListener('click',api.closePlayerActorPickerOnOutsideClick,true);
           document.addEventListener('keyup',api.onPlayerActorPickerKeyUp);
-          window.fixture={api,calls,anchor:document.querySelector('#anchor')};
+          window.fixture={api,calls,anchor:document.querySelector('#anchor'),refresh:()=>positionPlayerActorTilesForTest()};
+          function positionPlayerActorTilesForTest() {
+            const position = new Function(code+';return positionPlayerActorTiles;')();
+            position(playerActorPickerState.element,playerActorPickerState.anchor);
+          }
           window.openPicker=(x,y,id='player')=>{fixture.api.closePlayerActorPicker();Object.assign(fixture.anchor.style,{left:x+'px',top:y+'px'});fixture.api.openPlayerActorPicker(fixture.anchor,id);};
         }''', code)
         page.evaluate('openPicker(100,500)')
@@ -73,6 +77,35 @@ def run(root, executable):
         page.evaluate('openPicker(820,12,"empty")')
         box = page.locator('.dio-hud-player-actor-empty').bounding_box()
         assert box['x']>=0 and box['x']+box['width']<=1024 and box['y']>=0 and box['y']+box['height']<=768, box
+        # A long list uses the native scroll container, preserving all actors.
+        # Test wheel scrolling, shift selection across distant rows, refresh,
+        # and a viewport resize while the same picker remains open.
+        page.set_viewport_size({'width': 800, 'height': 600})
+        page.evaluate('openPicker(600,500,"large")')
+        scroll = page.locator('.dio-hud-player-actor-scroll.is-overflow')
+        assert tile.count() == 120 and scroll.count() == 1
+        bounds = scroll.bounding_box()
+        assert bounds['x']>=0 and bounds['y']>=0 and bounds['x']+bounds['width']<=800 and bounds['y']+bounds['height']<=600, bounds
+        assert scroll.evaluate('(e)=>e.scrollTop>0 && e.scrollHeight>e.clientHeight')
+        page.keyboard.down('Shift')
+        tile.first.click()
+        scroll.hover()
+        page.mouse.wheel(0,-2000)
+        page.wait_for_function('document.querySelector(".dio-hud-player-actor-scroll").scrollTop===0', timeout=3000)
+        page.evaluate('fixture.refresh()')
+        assert scroll.evaluate('(e)=>e.scrollTop') == 0
+        tile.last.click()
+        assert tile.first.get_attribute('aria-pressed') == tile.last.get_attribute('aria-pressed') == 'true'
+        page.set_viewport_size({'width': 640, 'height': 480})
+        page.evaluate('fixture.refresh()')
+        assert scroll.bounding_box()['height'] <= 480
+        page.keyboard.up('Shift')
+        assert page.evaluate('fixture.calls')[-1] == ['0','119']
+        assert tile.count() == 0
+        page.evaluate('openPicker(400,200)')
+        assert page.locator('.dio-hud-player-actor-scroll.is-overflow').count() == 0
+        page.locator('#outside').click()
+        assert tile.count() == 0
         assert not errors, errors
         browser.close()
     print('PASS: picker real CSS hit-testing, group/single/outside and viewport edge cases')
