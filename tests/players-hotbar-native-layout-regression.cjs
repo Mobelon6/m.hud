@@ -51,6 +51,24 @@ assert.equal(Number.parseInt(tiles[0].style.top, 10) + 24, 146);
 assert.equal(tiles[4].style.top, '83px');
 assert.equal(tiles[8].style.top, '44px');
 
+// Near the viewport edges preserve the honeycomb spacing but shift the grid
+// as one unit. Test the actual geometry function, not an independent formula.
+const edgeTiles = Array.from({ length: 20 }, (_, index) => ({ dataset: { index }, style: {} }));
+const edgeOverlay = {
+  ownerDocument: { documentElement: { clientWidth: 1024, clientHeight: 768 } },
+  querySelectorAll: () => edgeTiles, querySelector: () => null
+};
+for (const rect of [{ left: 820, right: 1000, top: 500, height: 32 },
+                    { left: 100, right: 280, top: 12, height: 32 },
+                    { left: 820, right: 1000, top: 12, height: 32 }]) {
+  positionTiles(edgeOverlay, { isConnected: true, getBoundingClientRect: () => rect });
+  for (const tile of edgeTiles) {
+    const x = parseInt(tile.style.left, 10), y = parseInt(tile.style.top, 10);
+    assert.ok(x >= 0 && x + 48 <= 1024 && y >= 0 && y + 48 <= 768);
+  }
+  assert.equal(parseInt(edgeTiles[0].style.top, 10) - parseInt(edgeTiles[4].style.top, 10), 39);
+}
+
 // Losing the Dio HUD restores both native applications immediately.
 assert.match(mainHud, /if \(!root\) \{\s*nativeInterfaceDock\.clear\(\);/);
 

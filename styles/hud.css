@@ -3650,7 +3650,7 @@
   z-index: 1;
   width: 48px;
   height: 48px;
-  pointer-events: auto;
+  pointer-events: none;
   overflow: visible;
 }
 #dio-hud-player-actor-picker .dio-hud-player-actor-tile-wrap:hover,
@@ -3699,6 +3699,7 @@
   border: 0 !important;
   background: #6D4B27 !important;
   clip-path: polygon(50% 0%, 93.301% 25%, 93.301% 75%, 50% 100%, 6.699% 75%, 6.699% 25%);
+  pointer-events: auto;
   cursor: pointer;
   filter: drop-shadow(0 2px 3px rgba(0,0,0,.70));
   transition: filter 120ms ease, background 120ms ease;

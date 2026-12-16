@@ -42,7 +42,8 @@ assert.match(js, /activateActorPickerGroup[\s\S]*?\.filter\(actor => actorPicker
 assert.match(js, /const tileSize = 48;/);
 assert.match(js, /const visualHexWidth = tileSize \* \(Math\.sqrt\(3\) \/ 2\);/);
 assert.match(js, /const rowStep = \(tileSize \* 0\.75\) \+ gap;/);
-assert.match(css, /\.dio-hud-player-actor-tile-wrap \{[\s\S]*?width: 48px;[\s\S]*?height: 48px;/);
+assert.match(css, /\.dio-hud-player-actor-tile-wrap \{[^}]*width: 48px;[^}]*height: 48px;[^}]*pointer-events: none;/);
+assert.match(css, /\.dio-hud-player-actor-tile \{[^}]*pointer-events: auto;/);
 assert.match(css, /\.dio-hud-player-actor-tile \{[\s\S]*?width: 48px;[\s\S]*?height: 48px;/);
 assert.match(css, /background: #6D4B27 !important;/);
 assert.match(css, /inset: 3px;[\s\S]*?background: #B8B8B7;/);

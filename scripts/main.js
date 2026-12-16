@@ -8772,21 +8772,38 @@ function positionPlayerActorTiles(overlay, button) {
   const columnStep = visualHexWidth + gap;
   const rowStep = (tileSize * 0.75) + gap;
   const rowSize = 4;
-  const baseLeft = rect.right + 12;
-  // Row zero is the bottom row; align its center with the clicked user row.
-  const baseTop = rect.top + ((rect.height - tileSize) / 2);
-  for (const tile of overlay.querySelectorAll(".dio-hud-player-actor-tile-wrap")) {
+  const tiles = Array.from(overlay.querySelectorAll(".dio-hud-player-actor-tile-wrap"));
+  const viewport = overlay.ownerDocument?.documentElement;
+  const width = viewport?.clientWidth || Infinity;
+  const height = viewport?.clientHeight || Infinity;
+  const edge = 4;
+  const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
+  const horizontal = extent => {
+    const right = rect.right + 12;
+    if (right + extent <= width - edge) return right;
+    const left = rect.left - 12 - extent;
+    if (left >= edge) return left;
+    return clamp(right, edge, width - edge - extent);
+  };
+  const positions = tiles.map(tile => {
     const index = Number(tile.dataset.index ?? 0);
     const row = Math.floor(index / rowSize);
     const column = index % rowSize;
-    const offsetX = row % 2 ? columnStep * 0.5 : 0;
-    tile.style.left = `${Math.round(baseLeft + (column * columnStep) + offsetX)}px`;
-    tile.style.top = `${Math.round(baseTop - (row * rowStep))}px`;
+    return { tile, x: column * columnStep + (row % 2 ? columnStep * 0.5 : 0), y: -row * rowStep };
+  });
+  const extent = Math.max(tileSize, ...positions.map(position => position.x + tileSize));
+  const rise = Math.max(0, ...positions.map(position => -position.y));
+  const baseLeft = horizontal(extent);
+  // Retain row alignment when the honeycomb fits; otherwise keep it visible.
+  const baseTop = clamp(rect.top + ((rect.height - tileSize) / 2), edge + rise, height - edge - tileSize);
+  for (const { tile, x, y } of positions) {
+    tile.style.left = `${Math.round(baseLeft + x)}px`;
+    tile.style.top = `${Math.round(baseTop + y)}px`;
   }
   const empty = overlay.querySelector(".dio-hud-player-actor-empty");
   if (empty) {
-    empty.style.left = `${Math.round(baseLeft)}px`;
-    empty.style.top = `${Math.round(rect.top + ((rect.height - empty.offsetHeight) / 2))}px`;
+    empty.style.left = `${Math.round(horizontal(empty.offsetWidth))}px`;
+    empty.style.top = `${Math.round(clamp(rect.top + ((rect.height - empty.offsetHeight) / 2), edge, height - edge - empty.offsetHeight))}px`;
   }
 }
 
