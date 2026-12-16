@@ -9,6 +9,7 @@ import re
 from pathlib import Path, PurePosixPath
 import subprocess
 import sys
+import tempfile
 import zipfile
 import xml.etree.ElementTree as ET
 
@@ -249,6 +250,7 @@ def check(root):
     entries = runtime_entries(root, manifest)
     check_runtime_references(entries, manifest)
     subprocess.run([sys.executable, 'tests/package-integrity.py'], cwd=root, check=True)
+    subprocess.run(['node', '--experimental-vm-modules', 'tests/module-graph.cjs', str(root)], cwd=root, check=True)
     scripts = sorted((root / 'scripts').rglob('*.js'))
     require(bool(scripts), 'No JS source files')
     tests = sorted((root / 'tests').glob('*.cjs'))
@@ -286,6 +288,14 @@ def package(root, output):
         require(archive.testzip() is None, 'Packaged ZIP CRC failed')
         require(len(archive.namelist()) == len(entries) and set(archive.namelist()) == set(entries), 'Packaged paths differ')
         require(all(archive.read(name) == data for name, data in entries.items()), 'Packaged bytes differ')
+        # Run the existing entry/init model on the isolated installation, not
+        # on the source checkout. A missing runtime dependency cannot resolve
+        # against a development file outside the archive.
+        with tempfile.TemporaryDirectory(prefix='dio-package-') as directory:
+            installed = Path(directory)
+            archive.extractall(installed)
+            subprocess.run(['node', str(root / 'tests/entry-module-load-behavior.cjs'), str(installed)],
+                           cwd=installed, check=True)
     print(f'PASS: package {output}, {len(entries)} runtime files, SHA-256 {digest(output.read_bytes())}')
 
 

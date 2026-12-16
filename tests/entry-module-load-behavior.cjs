@@ -1,11 +1,13 @@
 'use strict';
 
+const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { spawnSync } = require('node:child_process');
 
-const root = path.resolve(__dirname, '..');
-const entries = require('../module.json').esmodules.map(file => pathToFileURL(path.join(root, file)).href);
+const root = path.resolve(process.argv[2] ?? path.join(__dirname, '..'));
+const manifest = JSON.parse(fs.readFileSync(path.join(root, 'module.json'), 'utf8'));
+const entries = manifest.esmodules.map(file => pathToFileURL(path.join(root, file)).href);
 
 const source = String.raw`
 const callbacks = new Map();
