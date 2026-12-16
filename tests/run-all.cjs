@@ -94,6 +94,7 @@ const suites = [
   'native-consumption-probe.cjs',
   'native-invocation.cjs',
   'activity-execution-composition.cjs',
+  'world-activity-requests.cjs',
   'native-consumption-bridge.cjs',
   'activity-execution-probe.cjs',
   'activity-request-lifecycle.cjs',

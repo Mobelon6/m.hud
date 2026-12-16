@@ -1,5 +1,4 @@
-// Explicit composition; no global wrapper, hooks, settings, or production
-// registration. Caller establishes the native/provider and authority contracts.
+// Compose request handling with one native continuation supplied by the caller.
 import {createNativeInvocationTracker} from "./native-invocation.js";
 import {createNativeExceptionBinding} from "./native-binding.js";
 import {nativeConsumptionFacts} from "./native-facts.js";
@@ -22,7 +21,7 @@ export function createActivityExecution({
       if(args.side==="gm"){
         // No workflow or client path assertion in the wire DTO. GM must
         // independently confirm that the environment can support this path.
-        const env=environment();
+        const env=environment(args.activity);
         return env?.systemId==="dnd5e"&&["5.3.3","6.0.5"].includes(env.systemVersion)&&
           env.foundryGeneration===14&&env.spellPointsActive===false&&
           (env.midiActive===false||env.midiActive===true&&env.midiVersion==="14.7.4"&&env.systemVersion==="6.0.5")&&
@@ -54,7 +53,7 @@ export function createActivityExecution({
       const policy=evaluateActivityPolicies({policies:readPolicies(),facts:observation.facts,
         isGM:user?.isGM===true,gmAvailable:Boolean(activeGM())});
       if(policy.warnings.length)notice({kind:"warnings",facts:policy.warnings});
-      if(!policy.approvals.length)return await native();
+      if(!policy.approvals.length)return native();
       if(policy.decision==="unavailable"){
         notice({kind:"unavailable"});return false;
       }

@@ -23,12 +23,9 @@ export function createNativeD20Revision({Roll,RollTerm,D20Roll,D20Die,NumericTer
     if(!mode||d.advantageMode!==o.advantageMode)return null;
     const mod=die.modifiers[0],elven=o.elvenAccuracy===true;
     if(elven!==(d.elvenAccuracy===true))return null;
-    // The native adv2 modifier is a three-result selection, not a second
-    // independent roll. After revision kh/kl preserve the existing pool.
-    // Do not turn an ordinary 1/2-die Elven Accuracy pool into a weakened
-    // advantage roll: the agreed single-die operation cannot supply 3 at once.
-    if(mod==="adv2"&&(!elven||die.results.length!==3)||
-       elven&&mode==="advantage"&&die.results.length<3)return null;
+    // Native adv2 starts with three results. Retrospective selection only
+    // compares the existing pool, including the two-die pool made from one.
+    if(mod==="adv2"&&(!elven||die.results.length!==3))return null;
     if(mode==="advantage"&&!["adv","adv2","kh","kh1"].includes(mod)||
        mode==="disadvantage"&&!["dis","kl","kl1"].includes(mod)||
        mode==="normal"&&(mod||die.results.length>1&&o[marker]!==true))return null;
@@ -51,7 +48,7 @@ export function createNativeD20Revision({Roll,RollTerm,D20Roll,D20Die,NumericTer
     const data=copy(roll.toJSON());
     if(data.evaluated!==true||data.total!==roll.total||!Array.isArray(data.terms)||
        data.terms.length!==roll.terms.length||!same(data.terms[0].results,die.results))return null;
-    return {pool,modifier,data,elven};
+    return {pool,modifier,data};
   }
   function read(roll){
     const r=inspect(roll);
@@ -61,9 +58,8 @@ export function createNativeD20Revision({Roll,RollTerm,D20Roll,D20Die,NumericTer
     if(!original)return null;
     const needs=d20RevisionNeedsDie(original.pool,command);
     if(needs===null)return null;
-    const nextMode=command.kind==="mode"?command.mode:original.pool.mode;
     const size=original.pool.values.length+Number(needs);
-    if(size>999||original.elven&&nextMode==="advantage"&&size<3)return null;
+    if(size>999)return null;
     return needs;
   }
   function needsDie(roll,command){return requiredDie(inspect(roll),command);}

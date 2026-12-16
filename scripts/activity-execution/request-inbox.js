@@ -1,5 +1,4 @@
-// Isolated GM inbox and User.query routing. No registration or production
-// permission grant. Context.user must be established by the host transport.
+// GM inbox and User.query routing. Only the authenticated host context identifies the sender.
 export const ACTIVITY_REQUEST_QUERY = "dio-combat-hud.activityRequest";
 const modes = ["native", "skip-deficit", "remaining"];
 const string = (v, max=512) => typeof v === "string" && v.trim().length > 0 && v.length <= max;
@@ -22,7 +21,7 @@ function requestData(raw) {
 }
 const rejected = () => ({status:"rejected"});
 
-export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, resolveUuid, inspect, sendDecision, sendTerminal = null, beginHold = null, endHold = null, onChange = () => {}, onError = () => {} } = {}) {
+export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, resolveUuid, inspect, waitMs, schedule, unschedule, sendDecision, sendTerminal = null, beginHold = null, endHold = null, onChange = () => {}, onError = () => {} } = {}) {
   if ([currentUser,activeGM,lookupUser,resolveUuid,inspect,sendDecision].some(fn=>typeof fn !== "function")) throw new TypeError("Missing request authority adapters");
   if ((beginHold != null || endHold != null) &&
       (typeof beginHold !== "function" || typeof endHold !== "function"))
@@ -40,6 +39,10 @@ export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, 
     try { endHold(hold); } catch(e) { report(e); }
   }
   const terminal = (record,state) => {
+    if (record.deadline != null) {
+      unschedule(record.deadline);
+      record.deadline=null;
+    }
     releaseHold(record);
     record.state=state;
     // Keep only session-local replay identity and status, not game data.
@@ -86,6 +89,10 @@ export function createActivityRequestInbox({ currentUser, activeGM, lookupUser, 
       if (record.state !== "validating") return rejected();
       if (!result) { terminal(record,"stale"); return rejected(); }
       record.review=result; record.state="pending";
+      // A disconnected requester cannot be relied on to deliver cancel.
+      if (schedule && unschedule && waitMs) record.deadline=schedule(()=>{
+        if (["pending","rechecking"].includes(record.state)) terminal(record,"expired");
+      },waitMs);
       if (beginHold) {
         try {
           const hold=beginHold({request,sender,actor:result.actor});

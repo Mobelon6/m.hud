@@ -36,14 +36,14 @@ export function inspectNativeException(activity,config,{
   const targets=activity.consumption?.targets,liveTargets=liveActivity.consumption?.targets;
   if(!Array.isArray(targets)||!Array.isArray(liveTargets)||targets.length!==liveTargets.length)return null;
   const selection=selectionOf(config,targets.length);
-  if(!selection||selection.action||selection.spellSlot!==Boolean(activity.requiresSpellSlot&&activity.consumption?.spellSlot)||
+  const counted=activationTypes?.[activity.activation?.type]?.consume;
+  if(!selection||selection.action!==Boolean(counted && counted.canConsume?.(activity)!==false)||selection.spellSlot!==Boolean(activity.requiresSpellSlot&&activity.consumption?.spellSlot)||
      activity.requiresSpellSlot!==liveActivity.requiresSpellSlot||
      activity.consumption?.spellSlot!==liveActivity.consumption?.spellSlot)return null;
   if(selection.resources.length!==targets.length||
      selection.resources.some((index,n)=>index!==n)||
      activity.activation?.type!==liveActivity.activation?.type||
-     activity.activation?.value!==liveActivity.activation?.value||
-     activationTypes?.[activity.activation?.type]?.consume)return null;
+     activity.activation?.value!==liveActivity.activation?.value)return null;
   const signatures=selection.resources.map(index=>signature(targets[index]));
   if(signatures.some(s=>!s)||selection.resources.some((index,n)=>JSON.stringify(signature(liveTargets[index]))!==JSON.stringify(signatures[n])))return null;
   if(selection.spellSlot){
@@ -52,36 +52,36 @@ export function inspectNativeException(activity,config,{
        item.system.level!==live.system?.level||item.system.method!==live.system?.method||
        pool?.level!==item.system.level)return null;
   }
-  // A preparation change must never be smuggled into this consumption-only exception.
+  // Both ends must see the same preparation state and policy.
   if(item.type!==live.type)return null;
   const observation=nativeConsumptionFacts(activity,config,{nativePath:true,activationTypes,initialConsume,includeCosts:true});
-  if(observation.unresolved.length||observation.facts.some(f=>f.state==="unknown"||
-    (f.category==="preparation"&&f.state!=="clear")))return null;
+  if(observation.unresolved.length||observation.facts.some(f=>f.state==="unknown"))return null;
   const rows=observation.costs;
-  if(rows.length!==selection.resources.length+Number(selection.spellSlot)||
+  if(rows.length!==selection.resources.length+Number(selection.spellSlot)+Number(selection.action)||
      rows.some(r=>!integer(r.required)||!integer(r.available)||r.selector===null)||
      new Set(rows.map(r=>r.subject)).size!==rows.length)return null;
   const policy=evaluateActivityPolicies({policies,facts:observation.facts,gmAvailable:true});
   if(policy.decision!=="request"||!policy.approvals.length)return null;
   const deficits=rows.filter(r=>r.required>r.available);
-  const approved=new Set(policy.approvals.map(key));
+  const approved=new Set(policy.approvals.filter(f=>f.category!=="preparation").map(key));
   if(deficits.length!==approved.size||deficits.some(r=>!approved.has(key({...r,code:"insufficient"}))))return null;
   const skip=new Set(deficits.map(r=>r.selector));
-  const consume={action:selection.action,spellSlot:selection.spellSlot&&!skip.has("spellSlot"),
+  const consume={action:selection.action&&!skip.has("action"),spellSlot:selection.spellSlot&&!skip.has("spellSlot"),
     resources:selection.resources.filter(i=>!skip.has(i))};
   // A positive remainder is meaningful only on fixed divisible targets.
   // Empty slots and empty pools are still skipped; all sufficient costs stay.
   const partial=deficits.filter(r=>Number.isSafeInteger(r.selector)&&r.available>0);
   const remaining=allowRemaining===true&&partial.length?Object.freeze({
-    consume:Object.freeze({action:false,spellSlot:consume.spellSlot,
+    consume:Object.freeze({action:consume.action,spellSlot:consume.spellSlot,
       resources:Object.freeze(selection.resources.filter(i=>!skip.has(i)||partial.some(r=>r.selector===i)))}),
     costs:Object.freeze(partial.map(r=>Object.freeze({index:r.selector,from:r.required,to:r.available})))
   }):null;
   // Scope is a canonical comparison, not a secret or a grant.
-  const scope=JSON.stringify(["native-fixed-v3",Boolean(remaining),actor.uuid,item.uuid,activity.uuid,selection,signatures,activity.activation?.type??null,activity.activation?.value??null,
+  const scope=JSON.stringify(["native-fixed-v4",Boolean(remaining),policy.approvals.map(key),observation.facts.find(f=>f.category==="preparation")?.state,actor.uuid,item.uuid,activity.uuid,selection,signatures,activity.activation?.type??null,activity.activation?.value??null,
     rows.map(r=>[r.category,r.subject,r.required,r.available,r.selector])]);
   if(scope.length>4096)return null;
-  return Object.freeze({scope,spendModes:Object.freeze(remaining?["skip-deficit","remaining"]:["skip-deficit"]),remaining,
+  const spendModes=remaining?["skip-deficit","remaining"]:deficits.length?["skip-deficit"]:["native"];
+  return Object.freeze({scope,spendModes:Object.freeze(spendModes),remaining,
     approvals:Object.freeze(policy.approvals.map(Object.freeze)),
     selection:Object.freeze({...selection,resources:Object.freeze(selection.resources)}),
     consume:Object.freeze({...consume,resources:Object.freeze(consume.resources)})});
@@ -91,7 +91,7 @@ export function createNativeExceptionContinuation({inspect,consume,consumeRemain
   if(typeof inspect!=="function"||typeof consume!=="function")throw TypeError("Missing native continuation");
   let claimed=false;
   return async function resume(expectedScope,choice){
-    if(claimed||choice?.kind!=="approve"||!["skip-deficit","remaining"].includes(choice.spend))return false;
+    if(claimed||choice?.kind!=="approve"||!["native","skip-deficit","remaining"].includes(choice.spend))return false;
     const plan=inspect();
     if(!plan||plan.scope!==expectedScope||!plan.spendModes.includes(choice.spend))return false;
     if(choice.spend==="remaining"){

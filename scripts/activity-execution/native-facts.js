@@ -122,7 +122,7 @@ export function nativeConsumptionFacts(activity, config, { nativePath = false, a
       const count = activity.activation?.value ?? 1;
       // Native rejects current.value < 1 even when activation.value is 0.
       add("actionEconomy", actor.uuid + "." + property, whole(count) ? Math.max(1, count) : null,
-        poolValue(current));
+        poolValue(current), "action");
     }
   }
   const selection = consume === true ? true : consume.resources;

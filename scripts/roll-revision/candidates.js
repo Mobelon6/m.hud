@@ -18,18 +18,19 @@ export function createRollRevisionCandidates({currentUser,lookupMessage,listMess
   if([currentUser,lookupMessage,listMessages,systemVersion,readRoll,verifyContext].some(fn=>typeof fn!=="function"))
     throw TypeError("Missing roll candidate adapters");
   const captures=new WeakMap();
+  const speakerOf=message=>message.speakerActor??message.getAssociatedActor?.();
   function visible(message,user,actor,ownOnly){
     // Never access a hidden roll's data, speaker, or provider metadata.
     if(!user?.id||!message?.id||lookupMessage(message.id)!==message||
        message.isContentVisible!==true||(ownOnly||user.isGM!==true)&&message.isAuthor!==true||
        message.canUserModify?.(user,"update")!==true||message.isRoll!==true)return false;
-    return !actor||message.speakerActor===actor;
+    return !actor||speakerOf(message)===actor;
   }
   function inspect(message,user,actor,ownOnly){
     if(!visible(message,user,actor,ownOnly))return null;
     const version=systemVersion(),category=nativeRollCategory(message,version);
     if(!category)return null;
-    const speaker=message.speakerActor;
+    const speaker=speakerOf(message);
     if(!speaker?.uuid||actor&&speaker!==actor||
        ownOnly&&speaker.testUserPermission?.(user,"OWNER")!==true)return null;
     // Multi-roll and provider-dependent effects are not safe to infer.

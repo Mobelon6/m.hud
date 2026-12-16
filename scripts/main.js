@@ -1,3 +1,5 @@
+import { installWorldActivityRequests, requestPolicies, policyKey } from "./activity-execution/runtime.js";
+import { ACTIVITY_POLICY_DEFAULTS } from "./activity-execution/policy.js";
 import { createInfoCardsSubsystem, INFO_CARD_COLOR_LAYOUT_KEYS, INFO_CARD_LAYOUT_DEFAULTS, INFO_CARD_STRING_LAYOUT_KEYS } from "./info-cards/index.js";
 import { TURN_INDICATOR_DEFAULTS, TURN_INDICATOR_SETTINGS, createTurnIndicatorOverlay } from "./scene-overlay/turn-indicators.js";
 import { MOVEMENT_RULER_DEFAULTS, MOVEMENT_RULER_SETTINGS, createMovementRulerSubsystem } from "./movement-ruler/index.js";
@@ -7,6 +9,7 @@ import { createTokenHighlightingSubsystem } from "./token-highlighting/index.js"
 import { createTokenHudSubsystem } from "./token-hud/index.js";
 import { createMainHudSubsystem } from "./main-hud/index.js";
 import { createMainHudState } from "./main-hud/state.js";
+import { createWorldRollRevision } from "./roll-revision/runtime.js";
 import { createRollRevisionService } from "./roll-revision/service.js";
 import { createCombatCarouselSubsystem } from "./combat-carousel/index.js";
 import { createTargetingSubsystem, TARGETING_DEFAULTS, TARGETING_SETTINGS } from "./targeting/index.js";
@@ -678,18 +681,14 @@ function customDnd5eInspirationCounter(actor) {
   };
 }
 
-async function changeCustomDnd5eInspiration(actor, delta, spend = false) {
+async function changeCustomDnd5eInspiration(actor, delta) {
   const captured = customDnd5eInspirationCounter(actor);
-  if (!resourceActorCanWrite(actor) || !(spend ? captured?.canSpend : captured?.canEdit)) return false;
+  if (!resourceActorCanWrite(actor) || !captured?.canEdit) return false;
   return queueActorLayoutOperation(actor, async () => {
     if (!resourceActorCanWrite(actor)) return false;
     const counter = customDnd5eInspirationCounter(actor);
-    if (counter?.property !== captured.property || !(spend ? counter?.canSpend : counter?.canEdit)) return false;
+    if (counter?.property !== captured.property || !counter?.canEdit) return false;
     const current = Math.max(0, Math.trunc(Number(counter.value) || 0));
-    if (spend && current <= 0) {
-      ui.notifications?.info(localize("DIOHUD.InspirationCounter.Empty"));
-      return false;
-    }
     const next = Math.max(0, Math.min(INSPIRATION_COUNTER_MAX, current + Math.sign(delta)));
     if (next === current) return false;
     await actor.setFlag(CUSTOM_DND5E_ID, counter.property, next);
@@ -704,6 +703,37 @@ async function adjustCustomDnd5eInspiration(actor, delta) {
 }
 
 let rollRevisionAcceptance = null;
+let worldRollRevision = null;
+
+function renderWorldRevision(message, root) {
+  if (!worldRollRevision || rollRevisionAcceptance) return;
+  try { worldRollRevision.renderChat(message, root); }
+  catch (error) { console.warn(MODULE_ID + " | Roll card", error); }
+}
+
+function refreshWorldRollCards() {
+  if (!worldRollRevision) return;
+  worldRollRevision.refresh();
+  if (!moduleSetting("rollRevisionEnabled", true)) return;
+  for (const root of document.querySelectorAll(".chat-message[data-message-id]")) {
+    const message = game.messages.get(root.dataset.messageId);
+    if (message) renderWorldRevision(message, root);
+  }
+}
+
+function startWorldRollRevision() {
+  if (worldRollRevision) return;
+  try {
+    worldRollRevision = createWorldRollRevision(globalThis, {
+      queueActor: queueActorLayoutOperation, canWriteActor: resourceActorCanWrite,
+      readCounter: customDnd5eInspirationCounter,
+      enabled: () => !rollRevisionAcceptance && moduleSetting("rollRevisionEnabled", true)
+    });
+    Hooks.on("renderChatMessageHTML", renderWorldRevision);
+    Hooks.on("deleteChatMessage", message => worldRollRevision.forget(message));
+    refreshWorldRollCards();
+  } catch (error) { console.warn(MODULE_ID + " | Roll revision unavailable", error); }
+}
 
 // Explicit, temporary acceptance entry. Never called by ready or init.
 // Only the designated owned Actor in a disposable, native-check test world.
@@ -737,28 +767,37 @@ function installRollRevisionAcceptance(actor, { disposableWorld = false } = {}) 
   const hook = Hooks.on("renderChatMessageHTML", (message, html) => { service.renderChat(message, html); });
   const entry = { actor, service };
   rollRevisionAcceptance = entry;
+  worldRollRevision?.refresh();
   return Object.freeze({ dispose() {
     if (rollRevisionAcceptance !== entry || !service.dispose()) return false;
     Hooks.off("renderChatMessageHTML", hook);
     rollRevisionAcceptance = null;
+    refreshWorldRollCards();
     scheduleRender();
     return true;
   } });
 }
 
 async function useCustomDnd5eInspiration(actor) {
-  if (rollRevisionAcceptance?.actor === actor) {
-    const service = rollRevisionAcceptance.service;
-    if (service.busy()) return false;
-    uiState.inspirationBusyActorId = actor.id;
-    scheduleRender();
-    try { return (await service.inspire(actor)).state === "completed"; }
-    finally {
-      if (uiState.inspirationBusyActorId === actor.id) uiState.inspirationBusyActorId = null;
-      scheduleRender();
-    }
+  const counter = customDnd5eInspirationCounter(actor);
+  if (!resourceActorCanWrite(actor) || !counter?.canSpend) return false;
+  const service = rollRevisionAcceptance?.actor === actor ? rollRevisionAcceptance.service : worldRollRevision;
+  if (!service) {
+    ui.notifications?.warn(localize("DIOHUD.RollRevision.Unavailable"));
+    return false;
   }
-  return changeCustomDnd5eInspiration(actor, -1, true);
+  if (counter.value <= 0) {
+    ui.notifications?.info(localize("DIOHUD.InspirationCounter.Empty"));
+    return false;
+  }
+  if (service.busy()) return false;
+  uiState.inspirationBusyActorId = actor.id;
+  scheduleRender();
+  try { return (await service.inspire(actor)).state === "completed"; }
+  finally {
+    if (uiState.inspirationBusyActorId === actor.id) uiState.inspirationBusyActorId = null;
+    scheduleRender();
+  }
 }
 
 function renderCustomDnd5eInspiration(actor) {
@@ -768,7 +807,7 @@ function renderCustomDnd5eInspiration(actor) {
   const open = uiState.inspirationControlsActorId === actor.id;
   const busy = uiState.inspirationBusyActorId === actor.id;
   const editable = counter.canEdit && !busy;
-  const spendable = counter.canSpend && !busy;
+  const spendable = counter.canSpend && !busy && (rollRevisionAcceptance?.actor === actor || moduleSetting("rollRevisionEnabled", true));
   const tooltip = game.i18n.format("DIOHUD.InspirationCounter.Tooltip", { value });
   const hoverLabel = localize("DIOHUD.InspirationCounter.Label");
   return `<div class="dio-hud-inspiration${open ? " is-adjusting" : ""}${editable ? "" : " is-readonly"}" data-inspiration-counter data-counter-key="${escapeHTML(counter.key)}">
@@ -10665,6 +10704,60 @@ async function migrateSubsystemSettingsV398() {
   return true;
 }
 
+let worldActivityRequests = null;
+
+function registerActionSettings() {
+  const prefix = "DIOHUD.ActionSettings.";
+  const policies = requestPolicies.map(category => [policyKey(category), ACTIVITY_POLICY_DEFAULTS[category], ["none", "warn", "gm"]]);
+  const fields = [
+    ["rollRevisionEnabled", true],
+    ["activityRequestsEnabled", true],
+    ["activityRequestFormat", "window", ["window", "chat", "both"]],
+    ...policies
+  ];
+  for (const [key, fallback, modes] of fields) {
+    game.settings.register(MODULE_ID, key, {
+      name: prefix + key + ".Name", hint: prefix + key + ".Hint",
+      scope: "world", config: false, default: fallback, type: modes ? String : Boolean,
+      ...(modes ? { choices: Object.fromEntries(modes.map(mode => [mode, prefix + mode])) } : {}),
+      onChange: () => {
+        if (key === "rollRevisionEnabled") { refreshWorldRollCards(); scheduleRender(); }
+        else worldActivityRequests?.refresh();
+      }
+    });
+  }
+  class ActionSettings extends foundry.applications.api.ApplicationV2 {
+    static DEFAULT_OPTIONS = {
+      id: "dio-hud-action-settings", tag: "form", classes: ["dio-hud-token-hud-settings-config"],
+      position: { width: 650 }, window: { title: prefix + "Name", icon: "fa-solid fa-dice-d20" },
+      form: { closeOnSubmit: false, submitOnChange: false, handler: this.handleSubmit }
+    };
+    static async handleSubmit(_event, form) {
+      if (!game.user?.isGM) return;
+      for (const [key, , modes] of fields) {
+        await saveWorldSettingField(form, key, input => !modes ? Boolean(input.checked)
+          : modes.includes(input.value) ? input.value : undefined);
+      }
+      if (game.user?.isGM) ui.notifications?.info(localize("DIOHUD.Settings.LifecycleMenu.Saved"));
+    }
+    async _renderHTML() {
+      const element = document.createElement("div");
+      element.className = "dio-token-hud-settings-content";
+      element.innerHTML = fields.map(([key, fallback, modes]) => {
+        const name = prefix + key + ".Name", hint = prefix + key + ".Hint", value = moduleSetting(key, fallback);
+        return modes ? subsystemSettingsSelectMarkup(key, name, hint, value,
+          modes.map(mode => ({value:mode, label:prefix + mode}))) : subsystemSettingsCheckboxMarkup(key, name, hint, value);
+      }).join("") + subsystemSettingsFooterMarkup();
+      return element;
+    }
+    _replaceHTML(result, content) { content.replaceChildren(result); }
+  }
+  game.settings.registerMenu(MODULE_ID, "actionSettingsMenu", {
+    name: prefix + "Name", label: prefix + "Name", hint: prefix + "Hint",
+    icon: "fa-solid fa-dice-d20", type: ActionSettings, restricted: true
+  });
+}
+
 function registerSettings() {
   const rerender = () => {
     scheduleRender();
@@ -11275,6 +11368,7 @@ Hooks.once("init", () => {
     }
   });
   registerSettings();
+  registerActionSettings();
   // Foundry v14 owns effect countdown; expiry policy is configured by Core/DAE.
   // Core/DAE retain their configured global expiry policy.
   registerAmbidextrousCharacterFlag();
@@ -11322,9 +11416,13 @@ Hooks.once("ready", async () => {
     ui.notifications?.error("Dio Combat HUD requires the dnd5e system.");
     return;
   }
+  startWorldRollRevision();
   combatCarousel.ready();
   timedCastCompatibility.install();
   installDioActivityTargetBridge();
+  try {
+    worldActivityRequests = installWorldActivityRequests(globalThis, {setting:moduleSetting, carousel:combatCarousel});
+  } catch (error) { console.warn(MODULE_ID + " | Activity requests unavailable", error); }
   if (game.user?.isGM) {
     await ensureLayoutPresets();
     await migrateSubsystemSettingsV398();

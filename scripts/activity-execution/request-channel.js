@@ -1,4 +1,4 @@
-// Public Foundry User.query adapter, intentionally not registered by main.js.
+// Public Foundry User.query adapter. Registration is owned by the request service.
 // The live host must establish context.user; no payload identity or socket fallback.
 export function createActivityRequestChannel({
   queries, queryName, currentUser, activeGM, lookupUser, handler, timeoutMs

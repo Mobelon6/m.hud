@@ -17,6 +17,7 @@ export function createActivityRequests({
   const report=e=>{try{onError(e);}catch{}};
   const lifecycle=createActivityRequestLifecycle({activeGM,lookupUser,sessionId,onError});
   const inbox=createActivityRequestInbox({currentUser,activeGM,lookupUser,resolveUuid,inspect,beginHold,endHold,onError,
+    waitMs,schedule,unschedule,
     onChange:refresh,sendDecision:(u,d)=>channel.query(u,d),sendTerminal:(u,d)=>channel.query(u,d)});
   channel=createActivityRequestChannel({queries,queryName,currentUser,activeGM,lookupUser,
     handler:createActivityRequestQueryHandler({inbox,lifecycle}),timeoutMs});

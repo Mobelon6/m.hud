@@ -21,12 +21,12 @@ export function createNativeInvocationTracker({environment,verifyNative,verifyMi
   if(typeof environment!=="function"||typeof verifyNative!=="function")throw TypeError("Missing invocation adapters");
   const uses=new WeakMap();
   function path(activity,config,message){
-    const env=environment();
+    const env=environment(activity);
     if(!env||env.systemId!=="dnd5e"||!nativeVersions.includes(env.systemVersion)||
       env.foundryGeneration!==14||env.spellPointsActive!==false||config?.cause||config?.dioTimedCastStage||
       config?.consume?.spellPoints||config?.consume?.canUseSpellpoints||config?.spellPointsItem)return null;
     if(env.midiActive===false){
-      if(config?.workflow||config?.midiOptions||verifyNative({activity,config,message})!==true)return null;
+      if(config?.workflow||verifyNative({activity,config,message})!==true)return null;
       return "native";
     }
     // Older v14.0.17 matches simultaneous uses by UUID in its consumption

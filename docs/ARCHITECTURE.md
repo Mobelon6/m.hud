@@ -67,3 +67,9 @@
 5D: native-writers.js uses native transient toMessage and ChatMessage.update(rolls,flavor), Custom D&D counter setFlag, local readback and opaque receipt; conditional restore only confirmed no-debit with exact current source. No server CAS or production registration.
 
 5D: service.js composes Roll Revision components and local chat controls with rendered snapshot; main explicit disposable acceptance API uses existing HUD counter/queue only for designated Actor, no automatic initialization. Provider integration and production activation remain gated.
+
+## Подключение в 0.2.526
+Ниже приведено актуальное состояние этапов 4 и 5 взамен исторических пометок об изолированных компонентах выше.
+
+- В ready модуль activity-execution/runtime.js регистрирует канал User.query и подменяет consume только на рабочей копии Activity конкретного применения в preUseActivity. Прототип и документ не меняются. Запрос приостанавливает исходный вызов. Перед продолжением обе стороны проверяют права, выбор и текущую стоимость. Источником решения остаётся GM, показ в чате не выдаёт прав. GM самостоятельно снимает удержание таймера по истечении двух минут при потере отмены.
+- roll-revision/runtime.js связывает чат, Custom D&D5e, очередь конкретного Actor и добровольную интеграцию Dice So Nice. Запись проходит через ChatMessage.update и последующую сверку. Списание производится только после подтверждения изменения карточки. Нет общей серверной транзакции. При неоднозначной записи повтор блокируется до сверки. Ручной стенд остаётся отдельно.

@@ -1,6 +1,50 @@
 {
   "DIOHUD": {
+    "ActionSettings": {
+      "Name": "Actions and rolls",
+      "Hint": "Configure d20 selection in chat and GM requests for insufficient resources.",
+      "none": "System rules only",
+      "warn": "Warn without blocking",
+      "gm": "Ask the GM for permission",
+      "window": "Non-blocking window",
+      "chat": "Private message",
+      "both": "Window and private message",
+      "rollRevisionEnabled": {
+        "Name": "Select a d20 on the original card",
+        "Hint": "Inspiration adds one d20 to the actor’s latest eligible roll. Pick a die in Normal mode. Advantage selects the highest and disadvantage the lowest. Applied effects and damage stay unchanged."
+      },
+      "activityRequestsEnabled": {
+        "Name": "Check action use",
+        "Hint": "Players wait up to two minutes for a GM decision. GMs receive warnings. Supports fixed costs in DnD5e 5.3.3 and 6.0.5 without Midi-QOL or 6.0.5 with Midi-QOL 14.7.4. Spells with Spell Points active and timed casts use system rules."
+      },
+      "activityRequestFormat": {
+        "Name": "Request display",
+        "Hint": "Private chat includes the GM and requester. A window appears for the GM if chat controls are unavailable."
+      },
+      "activityPolicySpellSlots": {
+        "Name": "Spell slots",
+        "Hint": "The GM can waive a missing base-level spell slot."
+      },
+      "activityPolicyCharges": {
+        "Name": "Charges and uses",
+        "Hint": "The GM can skip the insufficient cost or spend the available remainder when supported."
+      },
+      "activityPolicyMaterials": {
+        "Name": "Materials",
+        "Hint": "Check consumable quantities. Other available costs are paid normally."
+      },
+      "activityPolicyPreparation": {
+        "Name": "Spell preparation",
+        "Hint": "Check unprepared spells. Permission does not change preparation on the sheet."
+      },
+      "activityPolicyActionEconomy": {
+        "Name": "Counted actions",
+        "Hint": "Check legendary, mythic and crew action pools. Normal and bonus actions follow system rules."
+      }
+    },
     "ActivityRequests": {
+      "AskGM": "ask GM",
+      "Unsupported": "This cost cannot be overridden safely. Consumption cancelled.",
       "ChatPlaceholder": "GM request. Controls are available in the responsible GM's current session.",
       "Title": "GM requests",
       "Actor": "Actor",
@@ -978,6 +1022,8 @@
     },
     "Close": "Close",
     "RollRevision": {
+      "Automatic": "Automatic selection. Switch to Normal to choose a die.",
+      "Automation": "Roll updated. Check any effects already applied by Midi-QOL with the GM.",
       "Label": "Revise roll",
       "Normal": "Normal",
       "Advantage": "Advantage",
@@ -987,7 +1033,7 @@
       "Uncertain": "Roll revision needs reconciliation. Check the roll and Inspiration before continuing."
     },
     "InspirationCounter": {
-      "Tooltip": "Inspiration: {value}. Left click: spend 1; right click: adjust.",
+      "Tooltip": "Inspiration ({value}). Click to add one d20 for one charge. Right-click to edit.",
       "Increase": "Add 1 Inspiration",
       "Decrease": "Remove 1 Inspiration",
       "Empty": "No Inspiration points are available.",

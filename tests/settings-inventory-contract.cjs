@@ -35,9 +35,17 @@ const permissions = ['HpResourceEdit','SpResourceEdit','InspirationEdit','Charge
   'EffectApply','EffectRemove','EffectDuration'].map(s=>'allowPlayer'+s);
 const fields = ['Name','HealthBar','HealthValues','Resources','Identity','AC','Movement','Stealth','Perception','LegendaryActions','LegendaryResistances','Group'];
 const cards = fields.map(s=>'infoCardPermission'+s);
-const added = [...auto,...permissions,...cards,'diagnosticsExtended','diagnosticsDirectory'];
+const actions={rollRevisionEnabled:true,activityRequestsEnabled:true,activityRequestFormat:"window",
+  activityPolicyCharges:"gm",activityPolicyMaterials:"gm",activityPolicySpellSlots:"gm",
+  activityPolicyActionEconomy:"none",activityPolicyPreparation:"warn"};
+for(const [key,value] of Object.entries(actions)){
+  assert.equal(after.get(key).scope,"world");
+  assert.equal(after.get(key).default,value);
+}
+assert.equal(afterMenus.get("actionSettingsMenu").restricted,true);
+const added = [...Object.keys(actions),...auto,...permissions,...cards,'diagnosticsExtended','diagnosticsDirectory'];
 assert.deepEqual([...after.keys()].filter(k=>!before.has(k)).sort(),added.sort());
-assert.deepEqual([...afterMenus.keys()].filter(k=>!beforeMenus.has(k)),['diagnosticsLocalMenu']);
+assert.deepEqual([...afterMenus.keys()].filter(k=>!beforeMenus.has(k)),['diagnosticsLocalMenu','actionSettingsMenu']);
 for (const key of auto) {
   assert.equal(after.get(key).scope,'client'); assert.equal(after.get(key).default,false);
 }

@@ -70,7 +70,7 @@ await click(stale);await click(otherStale);assert.equal(outcomes.length,outcomes
 let row=content.children[0];assert.equal(row.children.length,5);assert.equal(row.children[4].textContent,"14");
 await click(row.children[4]);assert.equal(message.rolls[0].total,18);assert.equal(charge,2);assert.equal(draws,1);
 row=content.children[0];await click(row.children[2]);assert.equal(message.rolls[0].total,11);assert.equal(charge,2);
-assert.equal(content.children[0].children.length,3);
+assert.equal(content.children[0].children.length,5);
 assert.equal((await service.inspire(actor)).state,"completed");assert.equal(charge,1);assert.equal(draws,2);
 assert.equal(message.rolls[0].terms[0].results.length,3);assert.equal(message.whisper.join(","),"p");
 message.isContentVisible=false;assert.equal(service.renderChat(message,root),false);assert.equal(content.children.length,0);
@@ -86,5 +86,29 @@ assert.equal(service.renderChat(message,root),true);assert.equal(service.dispose
 assert.equal(service.renderChat(message,root),false);assert.equal((await service.inspire(actor)).state,"unavailable");
 assert.equal(errors,0);
 
+// Single chat document, two independent spends, manual pick and automatic modes.
+message.rolls=[new D20Roll({...original.toJSON(),total:14,terms:original.toJSON().terms.map((t,i)=>i?t:{...t,results:[{result:10,active:true}]})})];
+message.flavor="Ability check";charge=2;drawHook=null;afterUpdate=null;
+const dice=[15,14],priorSets=sets;
+const example=create({classes:{Roll,RollTerm,D20Roll,D20Die,NumericTerm,OperatorTerm,Die},currentUser:()=>user,
+ lookupMessage:id=>messages.get(id),listMessages:()=>messages.values(),systemVersion:()=>"6.0.5",
+ verifyContext:()=>"native-check",queueActor:(_a,fn)=>fn(),
+ readCounter:()=>({property:"counters.i.value",value:charge,canSpend:true}),canWriteActor:()=>true,
+ drawDie:async()=>{const result=dice.shift();assert.ok(result);return {total:result,terms:[{number:1,faces:20,modifiers:[],results:[{result,active:true}]}]};},
+ localize:k=>k.split(".").at(-1),document:{createElement:t=>new Node(t)}});
+example.renderChat(message,root);
+for(const expected of [1,0]){
+ assert.equal((await example.inspire(actor)).state,"completed");assert.equal(charge,expected);
+}
+assert.equal(sets-priorSets,2);assert.equal(messages.size,1);
+assert.deepEqual(message.rolls[0].terms[0].results.map(r=>r.result),[10,15,14]);
+for(const [button,total] of [[5,18],[1,19],[2,14],[0,14],[4,19],[3,14]]){
+ await click(content.children[0].children[button]);
+ assert.equal(message.rolls[0].total,total);
+ assert.equal(message.rolls[0].terms[0].results.filter(r=>r.active).length,1);
+ assert.deepEqual(content.children[0].children.slice(3).map(b=>b.textContent),["10","15","14"]);
+}
+assert.equal(sets-priorSets,2);assert.equal(dice.length,0);
+example.forget(message);assert.equal(content.children.length,0);
 console.log('PASS: complete revision composition and stale rendered controls');
 })().catch(error=>{console.error(error);process.exitCode=1;});

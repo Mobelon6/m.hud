@@ -6,9 +6,9 @@ import {remainingCloneTargets,consumeRemainingOnClone} from "./native-remaining.
 const owner=(document,user)=>document?.testUserPermission?.(user,"OWNER")===true;
 function canonical(activity,activationTypes){
   const targets=activity?.consumption?.targets;
-  if(!Array.isArray(targets)||targets.some(t=>t?.combatOnly)||
-     activationTypes?.[activity.activation?.type]?.consume)return null;
-  return {action:false,spellSlot:Boolean(activity.requiresSpellSlot&&activity.consumption?.spellSlot),
+  if(!Array.isArray(targets)||targets.some(t=>t?.combatOnly))return null;
+  const counted=activationTypes?.[activity.activation?.type]?.consume;
+  return {action:Boolean(counted && counted.canConsume?.(activity)!==false),spellSlot:Boolean(activity.requiresSpellSlot&&activity.consumption?.spellSlot),
     resources:targets.map((_,i)=>i)};
 }
 function authorized(actor,activity,user,lookupUser){

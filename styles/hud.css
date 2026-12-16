@@ -6610,3 +6610,33 @@
   text-align: center;
 }
 #dio-combat-carousel-root .dio-combat-carousel-economy-editor-remaining { text-align: center; }
+
+/* Original roll card, including a detached chat popout. */
+.dio-roll-revision-controls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  margin-block-start: 5px;
+}
+.dio-roll-revision-controls > button {
+  min-width: 0;
+  width: 100%;
+  height: auto;
+  min-height: 23px;
+  padding: 2px;
+  font-size: 11px;
+  line-height: 1.15;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.dio-roll-revision-controls > .dio-revision-die {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.dio-roll-revision-controls > button[aria-pressed="true"] {
+  opacity: 1;
+  background: #594526;
+  border-color: #bca371;
+  color: #fff3d4;
+  font-weight: bold;
+}
