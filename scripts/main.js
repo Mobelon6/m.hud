@@ -6092,11 +6092,11 @@ function renderStatusControl(actor, multiTokens = [], options = {}) {
       </div>
       <div class="dio-hud-status-duration-fields">
         <input type="number" name="duration-value" min="0.01" step="any" inputmode="decimal"
-          value="${escapeHTML(uiState.statusDurationValue || "1")}" aria-label="${escapeHTML(localize("DIOHUD.Status.Duration.Value"))}">
-        <select name="duration-unit" aria-label="${escapeHTML(localize("DIOHUD.Status.Duration.Unit"))}">
+          value="${escapeHTML(uiState.statusDurationValue ?? "1")}"${uiState.statusDurationEditor?.pending ? " disabled" : ""} aria-label="${escapeHTML(localize("DIOHUD.Status.Duration.Value"))}">
+        <select name="duration-unit"${uiState.statusDurationEditor?.pending ? " disabled" : ""} aria-label="${escapeHTML(localize("DIOHUD.Status.Duration.Unit"))}">
           ${Object.entries(EFFECT_TIMER_UNITS).filter(([, data]) => data.selectable !== false).map(([unit, data]) => `<option value="${unit}"${uiState.statusDurationUnit === unit ? " selected" : ""}>${escapeHTML(localize(data.label))}</option>`).join("")}
         </select>
-        <button class="dio-hud-status-duration-apply" type="submit" title="${escapeHTML(localize("DIOHUD.Status.Duration.Apply"))}" aria-label="${escapeHTML(localize("DIOHUD.Status.Duration.Apply"))}"><i class="fa-solid fa-check"></i></button>
+        <button class="dio-hud-status-duration-apply" type="submit"${uiState.statusDurationEditor?.pending ? " disabled" : ""} title="${escapeHTML(localize("DIOHUD.Status.Duration.Apply"))}" aria-label="${escapeHTML(localize("DIOHUD.Status.Duration.Apply"))}"><i class="fa-solid fa-check"></i></button>
         <button class="dio-hud-status-duration-cancel" type="button" data-command="close-status-duration" title="${escapeHTML(localize("DIOHUD.Close"))}" aria-label="${escapeHTML(localize("DIOHUD.Close"))}"><i class="fa-solid fa-xmark"></i></button>
       </div>
     </form>` : "";
@@ -6392,7 +6392,7 @@ async function setSelectedStatus(actor, statusId, active) {
 }
 
 async function setSelectedStatusWithDuration(actor, statusId, value, unit) {
-  if (!actor || !statusId || !hudEffectPermission("apply") || !hudEffectPermission("duration")) return;
+  if (!actor || !statusId || !hudEffectPermission("apply") || !hudEffectPermission("duration")) return false;
   const amount = Number(value);
   if (!Number.isFinite(amount) || amount <= 0) throw new Error("Duration must be greater than zero.");
   const normalizedUnit = normalizedEffectTimerUnit(unit);
@@ -6409,10 +6409,8 @@ async function setSelectedStatusWithDuration(actor, statusId, value, unit) {
       effect.isOwner && !effect.isConcealed && effectActor(effect) === target.actor;
     await setEffectTimer(effect, amount, normalizedUnit, validate);
   }
-  uiState.statusDurationValue = String(amount);
-  uiState.statusDurationUnit = normalizedUnit;
-  uiState.statusDurationEditor = null;
   scheduleRender();
+  return true;
 }
 
 const EDGE_SEGMENT_CENTER = Object.freeze({ x: 220, y: 220 });

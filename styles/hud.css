@@ -3583,8 +3583,12 @@
   background: transparent;
   color: var(--dio-hud-text);
 }
-#dio-combat-hud-root .dio-hud-status-duration button:hover,
-#dio-combat-hud-root .dio-hud-status-duration button:focus-visible {
+#dio-combat-hud-root .dio-hud-status-duration :is(input, select, button):disabled {
+  opacity: .5;
+  cursor: default;
+}
+#dio-combat-hud-root .dio-hud-status-duration button:hover:not(:disabled),
+#dio-combat-hud-root .dio-hud-status-duration button:focus-visible:not(:disabled) {
   border-color: var(--dio-hud-accent);
   color: var(--dio-hud-accent);
   outline: none;

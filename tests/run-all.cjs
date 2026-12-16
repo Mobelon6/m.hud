@@ -147,7 +147,8 @@ const suites = [
   'actor-picker-regression.cjs',
   'actor-picker-geometry-lifecycle.cjs',
   'picker-overflow-behavior.cjs',
-  'status-menu-geometry.cjs'
+  'status-menu-geometry.cjs',
+  'status-editor-interaction.cjs'
 ];
 
 const failed = [];

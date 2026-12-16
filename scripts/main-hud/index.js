@@ -40,6 +40,7 @@ export function createMainHudSubsystem(deps) {
   const obscuredElements = new Map();
   const combatRounds = new Map();
   const resourceInputContexts = new WeakMap();
+  const statusMenuContexts = new WeakMap();
   const nativeInterfaceDock = createNativeInterfaceDock({ coreUIScale, syncPlayersActorButtonsGeometry });
 
   function renderRightPanelsToggle() {
@@ -1145,6 +1146,98 @@ export function createMainHudSubsystem(deps) {
     return true;
   }
   
+  function statusEditorMatchesContext(editor) {
+    return Boolean(editor && editor.actor === uiState.actor && editor.token === uiState.token &&
+      editor.focus === uiState.multiFocusTokenId);
+  }
+
+  function currentStatusMenuContext(root) {
+    const context = statusMenuContexts.get(root);
+    return uiState.statusMenu && context && context.actor === uiState.actor && context.token === uiState.token &&
+      context.focus === uiState.multiFocusTokenId && context.anchor === uiState.statusMenuAnchor ? context : null;
+  }
+
+  function captureStatusMenuInteraction(root) {
+    const context = root && currentStatusMenuContext(root);
+    if (!context) return null;
+    const grid = root.querySelector(".dio-hud-status-grid");
+    const active = root.ownerDocument.activeElement;
+    const editor = uiState.statusDurationEditor;
+    const field = editor && editor === context.editor && !editor.pending && context.form?.contains(active) &&
+      ["duration-value", "duration-unit"].includes(active.name) ? active.name : null;
+    return { scrollTop: grid?.scrollTop ?? 0, field, editor };
+  }
+
+  function restoreStatusMenuInteraction(root, snapshot) {
+    const menu = root.querySelector(".dio-hud-status-menu");
+    if (!uiState.statusMenu || !menu) {
+      statusMenuContexts.delete(root);
+      return;
+    }
+    const form = menu.querySelector("[data-status-duration-form]");
+    const editor = uiState.statusDurationEditor;
+    statusMenuContexts.set(root, { actor: uiState.actor, token: uiState.token, focus: uiState.multiFocusTokenId,
+      anchor: uiState.statusMenuAnchor, editor, form });
+    if (!snapshot) return;
+    const grid = menu.querySelector(".dio-hud-status-grid");
+    if (grid) grid.scrollTop = snapshot.scrollTop;
+    if (snapshot.field && editor && snapshot.editor === editor && !editor.pending) {
+      form?.querySelector(`[name="${snapshot.field}"]`)?.focus({ preventScroll: true });
+    }
+  }
+
+  function currentStatusDurationForm(root, form) {
+    const context = currentStatusMenuContext(root);
+    const editor = uiState.statusDurationEditor;
+    return form?.isConnected && context?.form === form && context.editor === editor &&
+      statusEditorMatchesContext(editor) && String(editor.statusId) === String(form.dataset.statusId) ? editor : null;
+  }
+
+  async function submitStatusDuration(event) {
+    const form = event.target.closest?.("[data-status-duration-form]");
+    if (!form) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const root = event.currentTarget;
+    const editor = currentStatusDurationForm(root, form);
+    if (!editor || editor.pending || !hudEffectPermission("apply") || !hudEffectPermission("duration")) return;
+    const valueInput = form.querySelector('[name="duration-value"]');
+    const unitInput = form.querySelector('[name="duration-unit"]');
+    const amount = Number(valueInput?.value);
+    const unit = normalizedEffectTimerUnit(unitInput?.value);
+    if (!Number.isFinite(amount) || amount <= 0 || (valueInput?.validity && !valueInput.validity.valid)) {
+      valueInput?.focus?.();
+      return;
+    }
+    uiState.statusDurationValue = String(amount);
+    uiState.statusDurationUnit = unit;
+    editor.pending = true;
+    for (const control of form.querySelectorAll('input, select, button[type="submit"]')) control.disabled = true;
+    try {
+      const applied = await setSelectedStatusWithDuration(editor.actor, editor.statusId, amount, unit);
+      // A late completion belongs to this editor only, even when the new
+      // editor happens to have the same status id or Actor.
+      if (applied && uiState.statusDurationEditor === editor && statusEditorMatchesContext(editor)) {
+        uiState.statusDurationEditor = null;
+      }
+    } catch (error) {
+      console.error(`${MODULE_ID} | Failed to apply timed status`, editor.statusId, error);
+      ui.notifications?.error(localize("DIOHUD.Error"));
+    } finally {
+      editor.pending = false;
+      scheduleRender();
+    }
+  }
+
+  function updateStatusDurationDraft(event) {
+    const form = event.target.closest?.("[data-status-duration-form]");
+    if (!form) return;
+    const editor = currentStatusDurationForm(event.currentTarget, form);
+    if (!editor || editor.pending) return;
+    if (event.target.matches?.('[name="duration-value"]')) uiState.statusDurationValue = event.target.value;
+    if (event.target.matches?.('[name="duration-unit"]')) uiState.statusDurationUnit = normalizedEffectTimerUnit(event.target.value);
+  }
+
   function renderHUD() {
     uiState.renderQueued = false;
     removeEntryPreview(true);
@@ -1199,6 +1292,8 @@ export function createMainHudSubsystem(deps) {
     }
     const uiScale = coreUIScale();
     const existing = document.getElementById(ROOT_ID);
+    if (uiState.statusDurationEditor && !statusEditorMatchesContext(uiState.statusDurationEditor)) uiState.statusDurationEditor = null;
+    const statusInteraction = captureStatusMenuInteraction(existing);
     if (uiState.equipmentMenu && existing) {
       const equipmentList = existing.querySelector?.(".dio-hud-equipment-list");
       if (equipmentList && Number.isFinite(equipmentList.scrollTop)) uiState.equipmentMenuScrollTop = equipmentList.scrollTop;
@@ -1268,6 +1363,7 @@ export function createMainHudSubsystem(deps) {
     syncEffectGeometry(root);
     syncRollPopoverGeometry(root);
     syncStatusMenuGeometry(root);
+    restoreStatusMenuInteraction(root, statusInteraction);
     fitIdentityName(root);
     requestAnimationFrame(() => {
       syncMovementGeometry(root);
@@ -2081,35 +2177,8 @@ export function createMainHudSubsystem(deps) {
       scheduleRender();
     });
   
-    root.addEventListener("submit", async event => {
-      const form = event.target.closest?.("[data-status-duration-form]");
-      if (!form) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const valueInput = form.querySelector('[name="duration-value"]');
-      const unitInput = form.querySelector('[name="duration-unit"]');
-      const amount = Number(valueInput?.value);
-      const unit = normalizedEffectTimerUnit(unitInput?.value);
-      if (!Number.isFinite(amount) || amount <= 0) {
-        valueInput?.focus?.();
-        return;
-      }
-      uiState.statusDurationValue = String(amount);
-      uiState.statusDurationUnit = unit;
-      try {
-        await setSelectedStatusWithDuration(uiState.actor, form.dataset.statusId, amount, unit);
-      } catch (error) {
-        console.error(`${MODULE_ID} | Failed to apply timed status`, form.dataset.statusId, error);
-        ui.notifications?.error(localize("DIOHUD.Error"));
-      }
-    });
-  
-    root.addEventListener("input", event => {
-      const form = event.target.closest?.("[data-status-duration-form]");
-      if (!form) return;
-      if (event.target.matches?.('[name="duration-value"]')) uiState.statusDurationValue = event.target.value;
-      if (event.target.matches?.('[name="duration-unit"]')) uiState.statusDurationUnit = normalizedEffectTimerUnit(event.target.value);
-    });
+    root.addEventListener("submit", submitStatusDuration);
+    root.addEventListener("input", updateStatusDurationDraft);
   
     root.addEventListener("dblclick", async event => {
       const groupSourceSegment = event.target.closest?.(".dio-hud-group-token-source-hit[data-multi-token-id]");
@@ -2161,7 +2230,10 @@ export function createMainHudSubsystem(deps) {
         event.stopPropagation();
         if (event.shiftKey) {
           if (!hudEffectPermission("apply") || !hudEffectPermission("duration")) return;
-          uiState.statusDurationEditor = { statusId: statusOption.dataset.statusId };
+          if (uiState.statusDurationEditor?.pending && statusEditorMatchesContext(uiState.statusDurationEditor) &&
+              uiState.statusDurationEditor.statusId === statusOption.dataset.statusId) return;
+          uiState.statusDurationEditor = { statusId: statusOption.dataset.statusId, actor,
+            token: uiState.token, focus: uiState.multiFocusTokenId };
           scheduleRender();
           return;
         }
