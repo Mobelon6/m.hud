@@ -2469,6 +2469,8 @@
    This rule intentionally comes after the generic popover geometry. */
 #dio-combat-hud-root .dio-hud-popover.dio-hud-status-menu {
   position: absolute;
+  display: flex;
+  flex-direction: column;
   z-index: 100060;
   left: var(--dio-status-menu-x, 220px);
   top: var(--dio-status-menu-y, 18px);
@@ -2491,12 +2493,15 @@
   background: var(--dio-hud-panel);
 }
 #dio-combat-hud-root .dio-hud-popover.dio-hud-status-menu > header {
+  flex: 0 0 auto;
   min-height: 33px;
   padding: 5px 10px;
   border-bottom: 1px solid var(--dio-hud-line-soft);
   background: transparent;
 }
 #dio-combat-hud-root .dio-hud-popover.dio-hud-status-menu .dio-hud-status-grid {
+  flex: 0 1 auto;
+  min-height: 0;
   background: transparent;
 }
 #dio-combat-hud-root .dio-hud-popover > header button { border: 0; background: transparent; color: var(--dio-hud-muted); }
@@ -3514,6 +3519,7 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dio-hud-accent) 45%, transparent);
 }
 #dio-combat-hud-root .dio-hud-status-duration {
+  flex: 0 0 auto;
   display: grid;
   gap: 6px;
   padding: 7px 9px 9px;

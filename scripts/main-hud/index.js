@@ -32,7 +32,7 @@ export function createMainHudSubsystem(deps) {
     setCharacterIdentityTooltipVisible, setHudResourceValue, setMovementType, setSelectedStatus, setSelectedStatusWithDuration,
     selectedTokenTargets,
     slotChooserType, slotContextAction, spellEntries, spellLevel, statAdjusterMarkup, stickyCanvasGroupEntries,
-    syncEffectGeometry, syncMovementGeometry, syncPlayersActorButtonsGeometry, syncRollPopoverGeometry, toggleCandidate, toggleEquipmentItemState,
+    syncEffectGeometry, syncMovementGeometry, syncPlayersActorButtonsGeometry, syncRollPopoverGeometry, syncStatusMenuGeometry, toggleCandidate, toggleEquipmentItemState,
     togglePassiveEffectFromHud, togglePortraitSceneTokenSelection, uiState, undoLastMovement, updateActorLayout,
     useCustomDnd5eInspiration, useEquipmentItem, useHandSlot, useResourceItem, chargeEditSpec, editResourceCharges, walletContainerForActor
   } = deps;
@@ -1267,11 +1267,13 @@ export function createMainHudSubsystem(deps) {
     syncMovementGeometry(root);
     syncEffectGeometry(root);
     syncRollPopoverGeometry(root);
+    syncStatusMenuGeometry(root);
     fitIdentityName(root);
     requestAnimationFrame(() => {
       syncMovementGeometry(root);
       syncEffectGeometry(root);
       syncRollPopoverGeometry(root);
+      syncStatusMenuGeometry(root);
       fitIdentityName(root);
       syncItemScrollbar(root);
       applyInterfaceCollision();

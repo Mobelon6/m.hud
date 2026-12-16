@@ -6891,6 +6891,34 @@ function rollPopoverAnchorGeometry(buttonRect, layoutRect, scaleX, scaleY, panel
   };
 }
 
+// Preserve the status-button corner anchor when it fits. The scaled HUD
+// uses local coordinates, while viewport bounds are measured in CSS pixels.
+function syncStatusMenuGeometry(root = document.getElementById(ROOT_ID)) {
+  const menu = root?.querySelector?.(".dio-hud-status-menu");
+  const parent = menu?.offsetParent;
+  if (!parent || !parent.offsetWidth || !parent.offsetHeight) return;
+  const rect = parent.getBoundingClientRect();
+  const sx = rect.width / parent.offsetWidth, sy = rect.height / parent.offsetHeight;
+  if (!(sx > 0) || !(sy > 0)) return;
+  const viewport = menu.ownerDocument.documentElement;
+  const edge = 4;
+  const maxHeight = Math.max(0, Math.min(360, (viewport.clientHeight - 2 * edge) / sy));
+  const set = (key, value) => { if (menu.style[key] !== value) menu.style[key] = value; };
+  set("maxHeight", `${maxHeight}px`);
+  const anchor = statusMenuAnchorPoint();
+  // The rendered custom properties include the centered fallback for groups.
+  const style = getComputedStyle(menu);
+  const x = Number.parseFloat(style.getPropertyValue("--dio-status-menu-x"));
+  const y = Number.parseFloat(style.getPropertyValue("--dio-status-menu-y"));
+  const wantedX = rect.left + (Number.isFinite(x) ? x : anchor.x) * sx;
+  const wantedY = rect.top + (Number.isFinite(y) ? y : anchor.y) * sy;
+  const box = menu.getBoundingClientRect();
+  const left = Math.max(edge, Math.min(wantedX, viewport.clientWidth - edge - box.width));
+  const bottom = Math.max(edge + box.height, Math.min(wantedY, viewport.clientHeight - edge));
+  set("left", `${(left - rect.left) / sx}px`);
+  set("top", `${(bottom - rect.top) / sy}px`);
+}
+
 function syncRollPopoverGeometry(root = document.getElementById(ROOT_ID)) {
   const panel = root?.querySelector?.(".dio-hud-roll-popover");
   const layout = root?.querySelector?.(".dio-hud-layout");
@@ -9431,7 +9459,7 @@ const mainHudSubsystem = createMainHudSubsystem({
     setCharacterIdentityTooltipVisible, setHudResourceValue, setMovementType, setSelectedStatus, setSelectedStatusWithDuration,
     selectedTokenTargets,
     slotChooserType, slotContextAction, spellEntries, spellLevel, statAdjusterMarkup, stickyCanvasGroupEntries,
-    syncEffectGeometry, syncMovementGeometry, syncPlayersActorButtonsGeometry, syncRollPopoverGeometry, toggleCandidate, toggleEquipmentItemState,
+    syncEffectGeometry, syncMovementGeometry, syncPlayersActorButtonsGeometry, syncRollPopoverGeometry, syncStatusMenuGeometry, toggleCandidate, toggleEquipmentItemState,
     togglePassiveEffectFromHud, togglePortraitSceneTokenSelection, uiState, undoLastMovement, updateActorLayout,
     useCustomDnd5eInspiration, useEquipmentItem, useHandSlot, useResourceItem, chargeEditSpec, editResourceCharges, walletContainerForActor,
 });
@@ -11941,6 +11969,7 @@ window.addEventListener("resize", () => requestAnimationFrame(() => {
   if (root) {
     syncEffectGeometry(root);
     syncRollPopoverGeometry(root);
+    syncStatusMenuGeometry(root);
   }
   applyInterfaceCollision();
   infoCardsSubsystem.onWindowResize();
