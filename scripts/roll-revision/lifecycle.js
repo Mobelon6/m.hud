@@ -33,22 +33,24 @@ export function createRollRevisionLifecycle({candidates,revision,queueActor,read
     report(stage,Error("Revision requires reconciliation; no automatic retry"));
     return result("uncertain");
   }
-  async function execute(handle,command,spend,expectedActor){
+  async function execute(handle,command,spend,expectedActor,gift){
+    const payer=gift?.donor??expectedActor;
+    if(gift&&!gift.valid())return result("stale");
     let ctx=candidates.recheck(handle);
     if(!ctx||ctx.actor!==expectedActor)return result("stale");
-    if(uncertainActors.has(ctx.actor)||uncertainMessages.has(ctx.message))return result("blocked");
+    if(uncertainActors.has(payer)||uncertainActors.has(ctx.actor)||uncertainMessages.has(ctx.message))return result("blocked");
     const needs=revision.needsDie(ctx.roll,command);
     if(needs!==true&&needs!==false||spend&&needs!==true)return result("unsupported");
     let counter;
     if(spend){
-      const c=readCounter(ctx.actor);
+      const c=readCounter(payer);
       if(!validCounter(c))return result("unavailable");
       counter=Object.freeze({property:c.property,value:c.value,canSpend:true});
     }
     let extraRoll,value,next;
     try{
       if(needs){
-        extraRoll=await drawDie(ctx);
+        extraRoll=gift?gift.roll:await drawDie(ctx);
         value=singleD20(extraRoll);
         if(value===null)return result("invalid-die");
       }
@@ -56,7 +58,7 @@ export function createRollRevisionLifecycle({candidates,revision,queueActor,read
       // provider, audience or counter changes. Recheck before any write.
       ctx=candidates.recheck(handle);
       if(!ctx||ctx.actor!==expectedActor||
-         spend&&!sameCounter(counter,readCounter(expectedActor)))return result("stale");
+         gift&&!gift.valid()||spend&&!sameCounter(counter,readCounter(payer)))return result("stale");
       next=revision.reconstruct(ctx.roll,command,value);
       if(!next)return result("unsupported");
     }catch(error){report("prepare",error);return result("failed");}
@@ -71,7 +73,7 @@ export function createRollRevisionLifecycle({candidates,revision,queueActor,read
       // The debit adapter must verify the exact receipt and current rights,
       // and use the exact captured property and value (not a fresh decrement).
       const debit=await write("counter",()=>debitCounter({context:ctx,receipt:rollWrite.receipt,
-        counter,nextValue:counter.value-1}));
+        counter,nextValue:counter.value-1,gift}));
       if(debit.state==="unknown")return uncertain(ctx,"counter");
       if(debit.state==="not-applied"){
         // Only a proven no-debit can justify restoring this roll. Restore
@@ -83,13 +85,14 @@ export function createRollRevisionLifecycle({candidates,revision,queueActor,read
     }
     return Object.freeze({state:"completed",revision:next,extraRoll,message:ctx.message});
   }
-  async function run(handle,command,spend,actor){
+  async function run(handle,command,spend,actor,gift){
     if(!handle||!actor)return result("unavailable");
     // All operations share the pre-existing per-Actor queue (including
     // manual +/-); a queued stale handle is rejected, never redirected.
     let outcome;
-    try{outcome=await queueActor(actor,()=>execute(handle,command,spend,actor));}
+    try{outcome=await queueActor(gift?.donor??actor,()=>execute(handle,command,spend,actor,gift));}
     catch(error){report("queue",error);return result("failed");}
+    if(gift&&outcome?.state==="uncertain")uncertainActors.add(gift.donor);
     if(!outcome?.state)return result("unavailable");
     if(outcome.state==="completed"&&outcome.extraRoll){
       try{await animate({message:outcome.message,extraRoll:outcome.extraRoll,revision:outcome.revision,committed:true});}
@@ -105,5 +108,6 @@ export function createRollRevisionLifecycle({candidates,revision,queueActor,read
     return run(handle,Object.freeze({...command}),false,ctx.actor);
   }
   function revise(messageId,command){return reviseCaptured(candidates.select(messageId),command);}
-  return Object.freeze({inspire,revise,reviseCaptured});
+  return Object.freeze({inspire,revise,reviseCaptured,
+    approve:(handle,target,gift)=>run(handle,{kind:"inspiration"},true,target,gift)});
 }

@@ -107,5 +107,12 @@ export function createRollRevisionService({classes,currentUser,lookupMessage,lis
     const ctx=handle&&candidates.recheck(handle);
     return ctx&&revision.needsDie(ctx.roll,{kind:"inspiration"})===true?handle:null;
   },
+  prepareGift(id){
+    if(disposed||active||!currentUser()?.isGM)return null;
+    const handle=candidates.select(id),ctx=handle&&candidates.recheck(handle);
+    if(!ctx||revision.needsDie(ctx.roll,{kind:"inspiration"})!==true)return null;
+    return {target:ctx.actor,current:()=>Boolean(candidates.recheck(handle)),
+      approve:gift=>run(()=>lifecycle.approve(handle,ctx.actor,gift))};
+  },
   inspire:(actor,handle)=>run(()=>lifecycle.inspire(actor,handle)),renderChat,forget,refresh:refreshMounted,dispose,busy:()=>active>0});
 }

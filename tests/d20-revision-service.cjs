@@ -130,5 +130,53 @@ for(const [button,total] of [[4,18],[0,19],[1,14],[2,14],[3,19],[2,14]]){
 }
 assert.equal(sets-priorSets,2);assert.equal(dice.length,0);
 example.forget(message);assert.equal(content.children.length,0);
+// B offers a die on A's card. Only the GM owns the pending roll and writes.
+const {createGifts}=await import(load('gifts.js'));
+const gm={id:"gm",isGM:true,active:true},sender={id:"b",active:true};
+const users=new Map([[gm.id,gm],[sender.id,sender]]);users.activeGM=gm;
+let owned=true,balance=2,rolled=0,animations=0;
+const donor={uuid:"Actor.b",img:"portrait.png",name:"B",testUserPermission:u=>owned&&u===sender,
+ async setFlag(ns,k,v){assert.equal(k,"counters.i.value");balance=v;return this;}};
+const readCounter=a=>({canSpend:a===donor,property:"counters.i.value",value:a===donor?balance:0});
+message.rolls=[original];message.isAuthor=false;message.author={id:"a"};message.whisper=[];actor.name="A";
+const originalSets=sets;
+const gmService=create({classes:{Roll,RollTerm,D20Roll,D20Die,NumericTerm,OperatorTerm,Die},currentUser:()=>gm,
+ lookupMessage:id=>messages.get(id),listMessages:()=>messages.values(),systemVersion:()=>"6.1.2",
+ verifyContext:()=>"native-check",queueActor:(a,fn)=>{assert.equal(a,donor);return fn();},
+ readCounter,canWriteActor:a=>a===donor,drawDie:()=>{throw Error("unexpected reroll");},
+ animate:({extraRoll})=>{assert.equal(extraRoll.total,19);animations++;},
+ localize:k=>k,document:{createElement:t=>new Node(t)}});
+const card=new Node("li"),body=new Node("div");card.append(body);card.dataset={messageId:"m"};
+card.querySelectorAll=()=>[...body.children];
+class Extra{async evaluate(){rolled++;return {total:19,terms:[{number:1,faces:20,modifiers:[],results:[{result:19,active:true}]}]};}}
+const host={game:{user:gm,users,messages,system:{version:"6.1.2"}},CONFIG:{queries:{}},foundry:{dice:{Roll:Extra}},
+ fromUuidSync:id=>id===donor.uuid?donor:null,document:{createElement:t=>new Node(t),querySelectorAll:()=>[card]},
+ ui:{notifications:{info(){},warn(){}}}};
+const adapters={service:gmService,readCounter,canWriteActor:a=>a===donor,supported:()=>true,
+ revision:{needsDie:()=>true},tr:k=>k,report:e=>{throw e;}};
+createGifts(host,adapters);
+const player=createGifts({...host,game:{...host.game,user:sender},CONFIG:{queries:{}}},{...adapters,service:{pick:()=>null}});
+const query=host.CONFIG.queries["dio-combat-hud.giftD20"];
+gm.query=(k,data)=>query(data,{user:sender});
+const ask=()=>player.inspire(donor,player.pick(donor,"m"));
+const show=async()=>{await new Promise(r=>setImmediate(r));const row=body.children[0];assert.ok(row);assert.equal(row.children[1].textContent,"B");assert.equal(row.children[3].textContent,"19");return row;};
+const event={preventDefault(){},stopPropagation(){}};
+const request={id:"m",donor:donor.uuid,stamp:1,value:20};
+assert.equal(await query(request,{user:{...sender}}),"Unavailable");
+message.whisper=["a"];assert.equal(player.pick(donor,"m"),null);message.whisper=[];
+let waiting=ask(),line=await show();
+assert.equal(balance,2);assert.equal(message.rolls[0].total,11);
+assert.equal(await query(request,{user:sender}),"GiftBusy");
+line.children[5].click(event);assert.equal((await waiting).state,"GiftDeclined");assert.equal(balance,2);
+assert.equal(body.children.length,0);
+waiting=ask();line=await show();owned=false;line.children[4].click(event);
+assert.equal((await waiting).state,"Unavailable");assert.equal(balance,2);owned=true;
+waiting=ask();line=await show();message.modified++;line.children[4].click(event);
+assert.equal((await waiting).state,"Unavailable");assert.equal(balance,2);
+waiting=ask();line=await show();line.children[4].click(event);line.children[4].click(event);
+assert.equal((await waiting).state,"completed");assert.equal(balance,1);assert.equal(sets,originalSets);
+assert.equal(rolled,4);assert.equal(animations,1);assert.equal(body.children.length,0);
+assert.deepEqual(message.rolls[0].terms[0].results.map(r=>r.result),[7,19]);
+console.log("PASS GM gift row, reject, stale, permission loss, double click and exact payer");
 console.log('PASS: complete revision composition and stale rendered controls');
 })().catch(error=>{console.error(error);process.exitCode=1;});

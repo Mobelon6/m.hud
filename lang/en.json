@@ -11,7 +11,7 @@
       "both": "Window and private message",
       "rollRevisionEnabled": {
         "Name": "Edit rolls in chat",
-        "Hint": "Inspiration adds one d20 to the actor’s selected roll in chat. Pick a die in Normal mode. Advantage selects the highest and disadvantage the lowest. Applied effects and damage stay unchanged."
+        "Hint": "Inspiration adds one d20 to a selected roll in chat. Helping another character requires GM approval. Pick a die in Normal mode. Advantage selects the highest and disadvantage the lowest. Applied effects and damage stay unchanged."
       },
       "activityRequestsEnabled": {
         "Name": "Check action use",
@@ -1035,6 +1035,14 @@
     },
     "Close": "Close",
     "RollRevision": {
+      "GiftAccept": "Add d20 and spend inspiration",
+      "GiftReject": "Decline without spending",
+      "GiftNoGM": "An active GM is required to share inspiration.",
+      "GiftSent": "Inspiration request sent to the GM.",
+      "GiftDeclined": "Request closed. Inspiration retained.",
+      "GiftApproved": "Die added. One inspiration spent.",
+      "GiftPending": "offers inspiration to",
+      "GiftBusy": "A request for this roll or donor is pending.",
       "Automatic": "Click a die to choose manually.",
       "Automation": "Roll updated. Check any effects already applied by Midi-QOL with the GM.",
       "Label": "Revise roll",

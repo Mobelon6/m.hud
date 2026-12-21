@@ -61,20 +61,21 @@ export function createNativeRevisionWriters({candidates,revision,readCounter,can
     return now&&same(now.message.toObject(),record.after)&&
       revision.read(now.roll)?.snapshot===record.newSnapshot?now:null;
   }
-  async function debitCounter({context,receipt,counter,nextValue}={}){
+  async function debitCounter({context,receipt,counter,nextValue,gift}={}){
+    const payer=gift?.donor??context.actor;
     const record=receipts.get(receipt);
     if(!record||record.ctx!==context||record.state!=="ready")return unknown();
-    const valid=()=>{const c=readCounter(context.actor);return canWriteActor(context.actor)===true&&
+    const valid=()=>{const c=readCounter(payer);return (!gift||gift.valid())&&canWriteActor(payer)===true&&
       c?.canSpend===true&&c.property===counter?.property&&c.value===counter?.value;};
     if(!Number.isSafeInteger(counter?.value)||counter.value<1||counter.value>5||
        nextValue!==counter.value-1||typeof counter.property!=="string"||
-       !/^counters\.[^.]+\.value$/.test(counter.property)||!match(context,record,true)||!valid()){
+       !/^counters\.[^.]+\.value$/.test(counter.property)||!match(context,record,!gift)||!valid()){
       record.state="no-debit";return no();
     }
     record.state="debit-in-flight";
-    const updated=await context.actor.setFlag("custom-dnd5e",counter.property,nextValue);
-    const now=readCounter(context.actor);
-    if(updated!==context.actor||!match(context,record,true)||canWriteActor(context.actor)!==true||
+    const updated=await payer.setFlag("custom-dnd5e",counter.property,nextValue);
+    const now=readCounter(payer);
+    if(updated!==payer||!match(context,record,!gift)||canWriteActor(payer)!==true||
        now?.canSpend!==true||now.property!==counter.property||now.value!==nextValue)return unknown();
     record.state="complete";return {state:"applied"};
   }

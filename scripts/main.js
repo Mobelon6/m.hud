@@ -635,7 +635,7 @@ function customDnd5eActorCounterDefinitions(actor) {
   return [...definitions.values()];
 }
 
-function customDnd5eInspirationCounter(actor) {
+function customDnd5eInspirationCounter(actor, spender = game.user) {
   if (!hudActorCanRead(actor) || !customDnd5eIsActive()) return null;
   const aliases = new Set(["inspiration", "вдохновение"]);
   const candidates = customDnd5eActorCounterDefinitions(actor)
@@ -662,7 +662,7 @@ function customDnd5eInspirationCounter(actor) {
     match = { key: INSPIRATION_COUNTER_KEY, definition: {}, source: "direct", score: 100 };
   }
 
-  const role = Number(game.user?.role ?? 0);
+  const role = Number(spender?.role ?? 0);
   if (role < Number(match.definition?.viewRole ?? 1)) return null;
   const property = `counters.${match.key}.value`;
   const rawValue = actor.getFlag?.(CUSTOM_DND5E_ID, property) ?? 0;

@@ -1,3 +1,4 @@
+import {createGifts} from "./gifts.js";
 import {createRollRevisionService} from "./service.js";
 import {createRevisionAnimation} from "./animation.js";
 import {createNativeD20Revision} from "./native-roll.js";
@@ -90,8 +91,9 @@ export function createWorldRollRevision(host,{queueActor,readCounter,canWriteAct
       if(!installed)report("Unsupported Midi-QOL Workflow "+midi.version,game.user.isGM&&supported()?"Skipped":null);
     }catch(error){report(error,"Skipped");}
   }
-  const picker=createInspirationPicker(host,service,localize);
-  return {...service,pickCard:picker.choose,cancelPick:picker.cancel,renderChat(message,root){
+  const gifts=createGifts(host,{service,revision,readCounter,canWriteActor,supported,tr,report});
+  const picker=createInspirationPicker(host,gifts,localize);
+  return {...service,inspire:gifts.inspire,pickCard:picker.choose,cancelPick:picker.cancel,renderChat(message,root){
     if(!root?.querySelector)return;
     // Older Midi stores static HTML alongside the rolls. Reflect edits in
     // already-visible numeric totals without exposing hidden results.
@@ -109,7 +111,8 @@ export function createWorldRollRevision(host,{queueActor,readCounter,canWriteAct
     service.renderChat(message,root);
     damage(message,root);
     confirmation.render(message,root);
-  },forget(message){service.forget(message);confirmation.forget(message);}};
+    gifts.render(message,root);
+  },forget(message){gifts.forget(message);service.forget(message);confirmation.forget(message);}};
 }
 
 // Transient update option, never a persisted flag. Core may replace the card
