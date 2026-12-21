@@ -97,7 +97,7 @@ export function createRollRevisionLifecycle({candidates,revision,queueActor,read
     }
     return outcome;
   }
-  function inspire(actor){return run(candidates.latest(actor),{kind:"inspiration"},true,actor);}
+  function inspire(actor,handle=candidates.latest(actor)){return run(handle,{kind:"inspiration"},true,actor);}
   function reviseCaptured(handle,command){
     if(!command||!["mode","select"].includes(command.kind))return Promise.resolve(result("unsupported"));
     const ctx=handle&&candidates.recheck(handle);

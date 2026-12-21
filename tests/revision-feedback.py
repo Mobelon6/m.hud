@@ -3,7 +3,7 @@ from pathlib import Path
 import os
 from playwright.sync_api import sync_playwright
 source=Path('scripts/roll-revision/runtime.js').read_text()
-flash=source[source.index('export function createResultFlash'):].replace('export function','function',1)
+flash=source[source.index('export function createResultFlash'):source.index('export function createInspirationPicker')].replace('export function','function',1)
 with sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path=os.getenv("CHROMIUM"),args=['--no-sandbox'])
     for visible in [True,True,False]:

@@ -6,7 +6,7 @@ import {createNativeRevisionWriters} from "./native-writers.js";
 import {createRollRevisionLifecycle} from "./lifecycle.js";
 export function createRollRevisionService({classes,currentUser,lookupMessage,listMessages,systemVersion,
   verifyContext,queueActor,readCounter,canWriteActor,drawDie,localize,document,
-  animate=()=>{},onError=()=>{},onOutcome=()=>{}}={}){
+  onRepeat=()=>{},animate=()=>{},onError=()=>{},onOutcome=()=>{}}={}){
   if(!document||[localize,onError,onOutcome].some(fn=>typeof fn!=="function"))throw TypeError("Missing presentation adapters");
   const revision=createNativeD20Revision(classes);
   const candidates=createRollRevisionCandidates({currentUser,lookupMessage,listMessages,systemVersion,readRoll:revision.read,verifyContext});
@@ -68,13 +68,17 @@ export function createRollRevisionService({classes,currentUser,lookupMessage,lis
     function button(label,command,pressed){
       const b=document.createElement("button");b.type="button";b.textContent=label;
       b.setAttribute("aria-pressed",String(pressed));
-      const unavailable=(pressed&&(command.kind==="mode"||ctx.pool.mode==="normal"))||revision.needsDie(ctx.roll,command)===null;
+      const unavailable=(pressed&&command.kind==="select"&&ctx.pool.mode==="normal")||revision.needsDie(ctx.roll,command)===null;
       if(b.dataset)b.dataset.revisionDisabled=String(unavailable);
       b.disabled=active>0||unavailable;
       b.addEventListener("click",async event=>{
         event.preventDefault();event.stopPropagation();
         // Exact rendered snapshot, not a new lookup of a changed pool.
         if(disposed||active||mounted.get(root)!==record||node.isConnected===false||b.disabled)return;
+        if(pressed&&command.kind==="mode"){
+          if(candidates.recheck(handle))onRepeat(message);
+          return;
+        }
         await run(()=>lifecycle.reviseCaptured(handle,command));
       });
       buttons.push(b);return b;
@@ -97,5 +101,11 @@ export function createRollRevisionService({classes,currentUser,lookupMessage,lis
     disposed=true;for(const root of mounted.keys())remove(root);
     return true;
   }
-  return Object.freeze({revise:(id,command)=>run(()=>lifecycle.revise(id,command)),inspire:actor=>run(()=>lifecycle.inspire(actor)),renderChat,forget,refresh:refreshMounted,dispose,busy:()=>active>0});
+  return Object.freeze({revise:(id,command)=>run(()=>lifecycle.revise(id,command)),pick:(actor,id)=>{
+    if(disposed||active||!canWriteActor(actor))return null;
+    const handle=candidates.pick(actor,id);
+    const ctx=handle&&candidates.recheck(handle);
+    return ctx&&revision.needsDie(ctx.roll,{kind:"inspiration"})===true?handle:null;
+  },
+  inspire:(actor,handle)=>run(()=>lifecycle.inspire(actor,handle)),renderChat,forget,refresh:refreshMounted,dispose,busy:()=>active>0});
 }

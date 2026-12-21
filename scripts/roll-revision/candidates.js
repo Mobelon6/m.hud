@@ -8,7 +8,7 @@ export function nativeRollCategory(message,version){
     const type=message.getFlag?.("dnd5e","roll.type");
     return legacyTypes.has(type)?type:null;
   }
-  if(/^6\.0\.\d+$/.test(version)){
+  if(/^6\.0\.\d+$/.test(version)||version==="6.1.2"){
     if(!modernTypes.has(message.type)){
       const type=message.rolls?.[0]?.options?.rollType;
       return ["check","attack","skill","tool","save"].includes(type)?type:null;
@@ -72,6 +72,10 @@ export function createRollRevisionCandidates({currentUser,lookupMessage,listMess
     const user=currentUser();
     return capture(lookupMessage(messageId),user,null,false,false);
   }
+  function pick(actor,messageId){
+    if(!actor||!messageId)return null;
+    return capture(lookupMessage(messageId),currentUser(),actor,true,false);
+  }
   function latest(actor){
     const user=currentUser();
     return capture(newest(user,actor),user,actor,true,true);
@@ -82,7 +86,7 @@ export function createRollRevisionCandidates({currentUser,lookupMessage,listMess
     const r=inspect(lookupMessage(old.message.id),user,old.actor,old.ownOnly);
     if(!r||r.message!==old.message||r.version!==old.version||r.category!==old.category||
        r.context!==old.context||r.source!==old.source||r.model.snapshot!==old.model.snapshot)return null;
-    return Object.freeze({message:r.message,actor:r.actor,roll:r.roll,pool:r.model.pool,user:r.user,providerContext:r.context});
+    return Object.freeze({message:r.message,actor:r.actor,roll:r.roll,pool:r.model.pool,user:r.user,providerContext:r.context,picked:old.ownOnly&&!old.latest});
   }
-  return Object.freeze({select,latest,recheck});
+  return Object.freeze({select,latest,recheck,pick});
 }

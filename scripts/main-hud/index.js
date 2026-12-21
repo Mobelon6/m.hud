@@ -1321,6 +1321,7 @@ export function createMainHudSubsystem(deps) {
     }
     uiState.actor = actor;
     uiState.lastActor = actor;
+    deps.cancelInspirationPick?.(actor);
     ensureActorHandEquipmentBootstrap(actor);
     const layout = actorLayout(actor);
     const settings = layoutSettings();
@@ -1818,6 +1819,7 @@ export function createMainHudSubsystem(deps) {
   }
   
   function removeHUD({manual = true} = {}) {
+    deps.cancelInspirationPick?.();
     viewportAnchor.clear();
     document.getElementById(ROOT_ID)?.remove();
     removeEntryPreview(true);
@@ -2453,7 +2455,7 @@ export function createMainHudSubsystem(deps) {
         if (command === "use-inspiration") {
           event.preventDefault();
           event.stopPropagation();
-          return await useCustomDnd5eInspiration(actor);
+          return await useCustomDnd5eInspiration(actor, event);
         }
         if (command === "adjust-inspiration") {
           event.preventDefault();

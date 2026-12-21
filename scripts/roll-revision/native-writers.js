@@ -15,7 +15,8 @@ export function createNativeRevisionWriters({candidates,revision,readCounter,can
     .some(fn=>typeof fn!=="function"))throw TypeError("Missing native revision writer adapters");
   const receipts=new WeakMap();
   function current(ctx,latest=false){
-    const h=latest?candidates.latest(ctx.actor):candidates.select(ctx.message.id);
+    const h=ctx.picked?candidates.pick(ctx.actor,ctx.message.id):
+      latest?candidates.latest(ctx.actor):candidates.select(ctx.message.id);
     const now=h&&candidates.recheck(h);
     return now?.message===ctx.message&&now.actor===ctx.actor&&now.user===ctx.user&&
       now.providerContext===ctx.providerContext?now:null;
@@ -44,7 +45,7 @@ export function createNativeRevisionWriters({candidates,revision,readCounter,can
     const rolls=copy(before.rolls);
     rolls[index]=typeof rolls[index]==="string"?JSON.stringify(next.roll.toJSON()):copy(next.roll.toJSON());
     if(!unchanged(handle,ctx,before))return no();
-    const updated=await ctx.message.update({rolls,flavor},Number.isInteger(next.added)?{dioNewD20:index}:{});
+    const updated=await ctx.message.update({rolls,flavor},Number.isInteger(next.added)||["advantage","disadvantage"].includes(model.pool.mode)?{dioFlashD20:index}:{});
     const now=current(ctx),after=now&&copy(now.message.toObject());
     if(updated!==ctx.message||!after||!same(unaffected(before),unaffected(after))||
        after.flavor!==flavor||after.rolls.length!==rolls.length||

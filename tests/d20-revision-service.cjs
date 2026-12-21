@@ -30,7 +30,7 @@ class Node{
  get lastElementChild(){return this.children.at(-1);}
  querySelector(s){return s===".message-content"?this.children[0]:null;}
 }
-let charge=3,draws=0,updates=0,sets=0,allowed=true,errors=0,afterUpdate=null;
+let repeats=0,charge=3,draws=0,updates=0,sets=0,allowed=true,errors=0,afterUpdate=null;
 const outcomes=[],user={id:"p",isGM:false};
 const actor={uuid:"Actor.a",testUserPermission:()=>allowed,async setFlag(ns,path,v){sets++;charge=v;return this;}};
 const original=new D20Roll({formula:"1d20 + 4",total:11,options:{configured:true,advantageMode:0},
@@ -42,7 +42,7 @@ const message={id:"m",timestamp:1,type:"check",speakerActor:actor,isAuthor:true,
  async update(patch){updates++;this.rolls=patch.rolls.map(Roll.fromData);this.flavor=patch.flavor;this.modified++;if(afterUpdate)afterUpdate();return this;}};
 const messages=new Map([[message.id,message]]);
 let tail=Promise.resolve(),drawHook=null;
-const service=create({classes:{Roll,RollTerm,D20Roll,D20Die,NumericTerm,OperatorTerm,Die},currentUser:()=>user,
+const service=create({onRepeat:m=>{assert.equal(m,message);repeats++;},classes:{Roll,RollTerm,D20Roll,D20Die,NumericTerm,OperatorTerm,Die},currentUser:()=>user,
  lookupMessage:id=>messages.get(id),listMessages:()=>messages.values(),systemVersion:()=>"6.0.5",
  verifyContext:()=>allowed?"native-check":null,queueActor:(_a,fn)=>{const t=tail.then(fn);tail=t.catch(()=>{});return t;},
  readCounter:()=>({property:"counters.i.value",value:charge,canSpend:allowed}),canWriteActor:()=>allowed,
@@ -61,7 +61,19 @@ afterUpdate=()=>{
  assert.equal(service.renderChat(message,otherRoot),true);
  during=otherContent.children[0].children.every(b=>b.disabled);
 };
-assert.equal((await service.inspire(actor)).state,"completed");assert.equal(charge,2);assert.equal(draws,1);assert.equal(sets,1);
+const newer={...message,id:"newer",timestamp:2};
+messages.set(newer.id,newer);
+assert.equal(service.pick({...actor},message.id),null);
+assert.equal(service.pick(actor,"missing"),null);
+const picked=service.pick(actor,message.id);
+assert.equal(picked.messageId,message.id);
+assert.equal(draws,0);assert.equal(sets,0);
+messages.set("third",{...newer,id:"third",timestamp:3});
+assert.equal((await service.inspire(actor,picked)).state,"completed");
+assert.equal(newer.rolls[0].terms[0].results.length,1);
+assert.equal((await service.inspire(actor,picked)).state,"stale");
+messages.delete("newer");messages.delete("third");
+assert.equal(charge,2);assert.equal(draws,1);assert.equal(sets,1);
 assert.equal(during,true);afterUpdate=null;
 assert.equal(otherContent.children[0].children.length,4);
 assert.equal(otherContent.children[0].children[3].disabled,false);
@@ -71,6 +83,9 @@ let row=content.children[0];assert.equal(row.children.length,4);assert.equal(row
 await click(row.children[3]);assert.equal(message.rolls[0].total,18);assert.equal(charge,2);assert.equal(draws,1);
 row=content.children[0];await click(row.children[1]);assert.equal(message.rolls[0].total,11);assert.equal(charge,2);
 assert.equal(content.children[0].children.length,4);
+const writes=updates;
+await click(content.children[0].children[1]);
+assert.equal(repeats,1);assert.equal(draws,1);assert.equal(updates,writes);assert.equal(charge,2);
 assert.equal((await service.inspire(actor)).state,"completed");assert.equal(charge,1);assert.equal(draws,2);
 assert.equal(message.rolls[0].terms[0].results.length,3);assert.equal(message.whisper.join(","),"p");
 message.isContentVisible=false;assert.equal(service.renderChat(message,root),false);assert.equal(content.children.length,0);

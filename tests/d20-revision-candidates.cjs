@@ -43,6 +43,11 @@ assert.equal(c.select("foreign").messageId,"foreign");assert.equal(c.select("hid
 user=p;const death=make("death",90,p,actor,"save");death.system.type="death";assert.equal(category(death,version),"death");assert.equal(c.latest(actor),null);messages.delete("death");
 version="5.3.3";assert.equal(category({getFlag:()=>"skill"},version),"skill");assert.equal(c.latest(actor).messageId,"b");
 h=c.latest(actor);version="6.0.5";assert.equal(c.recheck(h),null);
+version="6.1.2";
+assert.equal(c.pick(actor,"b").messageId,"b");
+assert.equal(c.pick(actor,"foreign"),null);
+assert.equal(c.pick(actor,"hidden"),null);
+version="6.0.5";
 const combined=make("midi",100,p,actor,"usage");
 combined.isRoll=false;
 combined.rolls[0].options={"midi-qol":{rollType:"attack"}};

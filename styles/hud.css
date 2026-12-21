@@ -6686,3 +6686,31 @@ button.dio-roll-confirm { width:100%; margin-top:3px; min-height:23px; font-size
   margin: 0;
   padding: 0;
 }
+
+.dio-inspiration-cursor {
+  position: fixed;
+  z-index: 2147483647;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border: 1px solid #bc9657;
+  border-radius: 6px;
+  background: #17130ef2;
+  color: #fff0cb;
+  font: 13px/1.3 var(--font-sans, sans-serif);
+  white-space: nowrap;
+}
+.dio-inspiration-cursor.to-left { transform: translateX(calc(-100% - 32px)); flex-direction: row-reverse; }
+.dio-inspiration-cursor i {
+  color: #ffda79;
+  font-size: 23px;
+  text-shadow: 0 0 6px #ffae32, 0 0 14px #f69524;
+}
+[data-message-id] .dio-inspiration-target {
+  cursor: pointer;
+  outline: 2px solid #ffd67b;
+  outline-offset: 1px;
+  box-shadow: inset 0 0 14px #ffbf464d, 0 0 9px #ffa72b99;
+}

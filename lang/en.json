@@ -11,7 +11,7 @@
       "both": "Window and private message",
       "rollRevisionEnabled": {
         "Name": "Edit rolls in chat",
-        "Hint": "Inspiration adds one d20 to the actor’s latest eligible roll. Pick a die in Normal mode. Advantage selects the highest and disadvantage the lowest. Applied effects and damage stay unchanged."
+        "Hint": "Inspiration adds one d20 to the actor’s selected roll in chat. Pick a die in Normal mode. Advantage selects the highest and disadvantage the lowest. Applied effects and damage stay unchanged."
       },
       "activityRequestsEnabled": {
         "Name": "Check action use",
@@ -1057,7 +1057,8 @@
       "Saves": "Saving throws"
     },
     "InspirationCounter": {
-      "Tooltip": "Inspiration ({value}). Click to add one d20 for one charge. Right-click to edit.",
+      "Tooltip": "Inspiration ({value}). Click to select a roll in chat for one charge. Right-click to edit.",
+      "Pick": "Select a roll in chat · Esc to cancel",
       "Increase": "Add 1 Inspiration",
       "Decrease": "Remove 1 Inspiration",
       "Empty": "No Inspiration points are available.",

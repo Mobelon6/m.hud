@@ -783,7 +783,7 @@ function installRollRevisionAcceptance(actor, { disposableWorld = false } = {}) 
   } });
 }
 
-async function useCustomDnd5eInspiration(actor) {
+async function useCustomDnd5eInspiration(actor, event) {
   const counter = customDnd5eInspirationCounter(actor);
   if (!resourceActorCanWrite(actor) || !counter?.canSpend) return false;
   const service = rollRevisionAcceptance?.actor === actor ? rollRevisionAcceptance.service : worldRollRevision;
@@ -796,9 +796,11 @@ async function useCustomDnd5eInspiration(actor) {
     return false;
   }
   if (service.busy()) return false;
+  const picked = service.pickCard ? await service.pickCard(actor, event) : undefined;
+  if (service.pickCard && !picked) return false;
   uiState.inspirationBusyActorId = actor.id;
   scheduleRender();
-  try { return (await service.inspire(actor)).state === "completed"; }
+  try { return (await service.inspire(actor, picked)).state === "completed"; }
   finally {
     if (uiState.inspirationBusyActorId === actor.id) uiState.inspirationBusyActorId = null;
     scheduleRender();
@@ -9513,7 +9515,7 @@ const mainHudSubsystem = createMainHudSubsystem({
     slotChooserType, slotContextAction, spellEntries, spellLevel, statAdjusterMarkup, stickyCanvasGroupEntries,
     syncEffectGeometry, syncMovementGeometry, syncPlayersActorButtonsGeometry, syncRollPopoverGeometry, syncStatusMenuGeometry, toggleCandidate, toggleEquipmentItemState,
     togglePassiveEffectFromHud, togglePortraitSceneTokenSelection, uiState, undoLastMovement, updateActorLayout,
-    useCustomDnd5eInspiration, useEquipmentItem, useHandSlot, useResourceItem, chargeEditSpec, editResourceCharges, walletContainerForActor,
+    cancelInspirationPick: actor => worldRollRevision?.cancelPick(actor), useCustomDnd5eInspiration, useEquipmentItem, useHandSlot, useResourceItem, chargeEditSpec, editResourceCharges, walletContainerForActor,
 });
 
 // Compatibility facade: existing hook routing and domain code keep their original

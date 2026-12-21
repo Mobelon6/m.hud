@@ -43,7 +43,7 @@ export function createWorldRollRevision(host,{queueActor,readCounter,canWriteAct
       ?category+(game.modules.get("midi-qol")?.active?":midi":":native"):null,
     queueActor,canWriteActor,readCounter:actor=>canWriteActor(actor)?readCounter(actor):null,
     drawDie:()=>new Roll("1d20").evaluate({allowInteractive:false}),
-    animate,localize,document,onError:({stage,error})=>report({stage,error}),
+    onRepeat:repeatFlash,animate,localize,document,onError:({stage,error})=>report({stage,error}),
     onOutcome:state=>{
       if(state!=="completed")ui.notifications?.warn(tr(["uncertain","blocked"].includes(state)?"Uncertain":"Unavailable"));
     }
@@ -55,8 +55,28 @@ export function createWorldRollRevision(host,{queueActor,readCounter,canWriteAct
     if(supported())try{rememberDamage(rolls,config);}catch(error){report(error);}
   });
   const flash=createResultFlash(host);
+  // An already active mode has no document change. Send a visual cue only,
+  // with no result, no chat write and no instruction to roll.
+  const cue=moduleId+".repeatD20";
+  if(CONFIG.queries)CONFIG.queries[cue]=({id}={},context)=>{
+    const sender=context?.user;
+    const message=typeof id==="string"&&lookupMessage(id);
+    if(sender?.active&&message?.isContentVisible&&
+       (sender.isGM||message.author?.id===sender.id))flash.start(message);
+    return true;
+  };
+  function repeatFlash(message){
+    flash.start(message);
+    if(!CONFIG.queries?.[cue]||!Array.isArray(message.whisper))return;
+    for(const user of game.users){
+      if(!user.active||user.id===game.user.id||typeof user.query!=="function")continue;
+      if((message.blind||message.whisper.length)&&!message.whisper.includes(user.id)&&
+          (message.blind||user.id!==message.author?.id))continue;
+      void user.query(cue,{id:message.id},{timeout:3000}).catch(error=>report(error));
+    }
+  }
   host.Hooks?.on("updateChatMessage",(message,change,options)=>{
-    const index=options?.dioNewD20;
+    const index=options?.dioFlashD20;
     if(Number.isSafeInteger(index)&&index>=0&&change?.rolls&&message.rolls?.[index]?.options?.dioRevisionPool===true)
       flash.start(message);
     if(!change.flags?.[moduleId]?.confirmed?.save||game.user.isGM)return;
@@ -70,7 +90,8 @@ export function createWorldRollRevision(host,{queueActor,readCounter,canWriteAct
       if(!installed)report("Unsupported Midi-QOL Workflow "+midi.version,game.user.isGM&&supported()?"Skipped":null);
     }catch(error){report(error,"Skipped");}
   }
-  return {...service,renderChat(message,root){
+  const picker=createInspirationPicker(host,service,localize);
+  return {...service,pickCard:picker.choose,cancelPick:picker.cancel,renderChat(message,root){
     if(!root?.querySelector)return;
     // Older Midi stores static HTML alongside the rolls. Reflect edits in
     // already-visible numeric totals without exposing hidden results.
@@ -124,4 +145,80 @@ export function createResultFlash({document,requestAnimationFrame}) {
   return {start,render(message,root){
     if(active.has(message))requestAnimationFrame(()=>render(message,root));
   }};
+}
+
+// Selection is local. Capture the precise document on hover and let the
+// existing transaction recheck it before drawing, writing and debiting.
+export function createInspirationPicker(host,service,localize){
+  let pending=null;
+  function cancel(keepActor){
+    if(pending&&pending.actor!==keepActor)pending.finish(null);
+  }
+  function choose(actor,event){
+    if(pending){cancel();return null;}
+    const doc=host.document;
+    const cursor=doc.createElement("div");
+    cursor.className="dio-inspiration-cursor";
+    cursor.setAttribute("role","status");
+    const icon=doc.createElement("i");
+    icon.className="fa-solid fa-dice-d20";
+    cursor.append(icon,localize("DIOHUD.InspirationCounter.Pick"));
+    doc.body.append(cursor);
+    const controller=new AbortController();
+    const options={capture:true,signal:controller.signal};
+    return new Promise(resolve=>{
+      let target,handle,card,x=0,y=0,frame=0;
+      function clear(){
+        target?.classList.remove("dio-inspiration-target");
+        target=handle=card=null;
+      }
+      function finish(value){
+        controller.abort();
+        if(frame)host.cancelAnimationFrame(frame);
+        clear();cursor.remove();pending=null;resolve(value);
+      }
+      pending={actor,finish};
+      function hover(el){
+        const row=el?.closest?.("[data-message-id]");
+        if(!row||el.closest(".dio-roll-revision-controls, .dio-confirm-box, .message-header, a, input, button:not(.dice-roll)")){
+          clear();return;
+        }
+        const attack=row.querySelector(".midi-attack-roll");
+        if(attack&&!attack.contains(el)){clear();return;}
+        const anchor=(attack??row).querySelector("button.dice-roll, .dice-total");
+        if(!anchor||!anchor.getClientRects().length){clear();return;}
+        if(card===row&&anchor===target&&handle?.messageId===row.dataset.messageId)return;
+        clear();
+        const picked=service.pick(actor,row.dataset.messageId);
+        if(!picked)return;
+        target=anchor;card=row;handle=picked;
+        target.classList.add("dio-inspiration-target");
+      }
+      function move(e){
+        x=e.clientX;y=e.clientY;
+        cursor.style.left=(x+16)+"px";
+        cursor.style.top=(y+(y>host.innerHeight-54?-43:16))+"px";
+        cursor.classList.toggle("to-left",x>host.innerWidth-310);
+        hover(e.target);
+      }
+      function stop(e){e.preventDefault();e.stopImmediatePropagation();}
+      host.addEventListener("pointermove",move,options);
+      host.addEventListener("scroll",()=>{
+        if(!frame)frame=host.requestAnimationFrame(()=>{frame=0;hover(doc.elementFromPoint(x,y));});
+      },options);
+      host.addEventListener("click",e=>{
+        if(e.button!==0||!e.target.closest?.("[data-message-id]"))return;
+        stop(e);
+        hover(e.target);
+        if(handle)finish(handle);
+      },options);
+      host.addEventListener("keydown",e=>{
+        if(e.key==="Escape"){stop(e);finish(null);}
+      },options);
+      host.addEventListener("contextmenu",e=>{stop(e);finish(null);},options);
+      host.addEventListener("blur",()=>finish(null),{signal:controller.signal});
+      if(event)move(event);
+    });
+  }
+  return {choose,cancel};
 }
