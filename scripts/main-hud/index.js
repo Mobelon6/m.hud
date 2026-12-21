@@ -1,5 +1,72 @@
 import { createNativeInterfaceDock } from "./native-interface-dock.js";
 
+// Fixed HUD lives on body. Core offsets are already in viewport CSS pixels.
+// Observe local layout only while open. Do not re-render or reset open menus.
+function createViewportAnchor(onMove) {
+  let root, resize, mutations, frame = 0, x = 0, y = 0;
+  let watched = null;
+  function measure() {
+    const area = document.getElementById("interface");
+    const board = document.getElementById("board");
+    const camera = document.getElementById("camera-views") ?? document.getElementById("camera-dock");
+    const nodes = [area, board, camera].filter(Boolean);
+    if (!watched || nodes.length !== watched.length || nodes.some((n,i) => n !== watched[i])) {
+      watched = nodes;
+      resize?.disconnect();
+      mutations?.disconnect();
+      for (const node of new Set([document.body, ...nodes, ...nodes.map(n => n.parentElement)].filter(Boolean))) {
+        mutations?.observe(node, {childList:true, attributes:true, attributeFilter:["class","style","hidden"]});
+      }
+      for (const node of nodes) resize?.observe(node);
+    }
+    let left = 0, bottom = 0;
+    const w = window.innerWidth, h = window.innerHeight;
+    for (const node of [area, board]) {
+      const r = node?.getBoundingClientRect();
+      if (!r?.width || !r.height) continue;
+      left = Math.max(left, r.left);
+      bottom = Math.max(bottom, h - r.bottom);
+    }
+    // Some layouts leave the canvas full screen beneath the dock.
+    const r = camera?.getBoundingClientRect();
+    if (r?.width && r.height && getComputedStyle(camera).visibility === "visible") {
+      if (r.left <= 1 && r.height >= h - 2 && r.width < w / 2) left = Math.max(left, r.right);
+      if (r.bottom >= h - 1 && r.width >= w - 2 && r.height < h / 2) bottom = Math.max(bottom, h - r.top);
+    }
+    const l = (left + x) + "px", b = (bottom + y) + "px";
+    if (root.style.left === l && root.style.bottom === b) return false;
+    root.style.left = l;
+    root.style.bottom = b;
+    return true;
+  }
+  function queue() {
+    if (!root || frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      if (root?.isConnected && measure()) onMove();
+    });
+  }
+  function clear() {
+    resize?.disconnect();
+    mutations?.disconnect();
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+    watched = null;
+    root = resize = mutations = null;
+  }
+  return {clear, update(element, offsetX, offsetY) {
+    if (root !== element) {
+      clear();
+      root = element;
+      if (typeof ResizeObserver === "function") resize = new ResizeObserver(queue);
+      if (typeof MutationObserver === "function") mutations = new MutationObserver(queue);
+    }
+    x = offsetX;
+    y = offsetY;
+    measure();
+  }};
+}
+
 // Main Combat HUD subsystem: rendered portrait/panels, popovers, interaction
 // listeners, tooltips, and HUD-local lifecycle. Extracted mechanically from
 // main.js. Foundry hook routing and domain/system integrations remain owned by main.js.
@@ -41,6 +108,7 @@ export function createMainHudSubsystem(deps) {
   const combatRounds = new Map();
   const resourceInputContexts = new WeakMap();
   const statusMenuContexts = new WeakMap();
+  const viewportAnchor = createViewportAnchor(applyInterfaceCollision);
   const nativeInterfaceDock = createNativeInterfaceDock({ coreUIScale, syncPlayersActorButtonsGeometry });
 
   function renderRightPanelsToggle() {
@@ -1305,8 +1373,7 @@ export function createMainHudSubsystem(deps) {
     const root = existing ?? document.createElement("div");
     root.id = ROOT_ID;
     root.dataset.theme = currentTheme();
-    root.style.left = `${settings.generalOffsetX * uiScale}px`;
-    root.style.bottom = `${settings.generalOffsetY * uiScale}px`;
+    viewportAnchor.update(root, settings.generalOffsetX * uiScale, settings.generalOffsetY * uiScale);
     root.style.setProperty("--dio-hud-scale", String((settings.generalSize / 100) * uiScale));
     root.style.setProperty("--dio-canvas-width", `${CANVAS.width}px`);
     root.style.setProperty("--dio-canvas-height", `${CANVAS.height}px`);
@@ -1751,6 +1818,7 @@ export function createMainHudSubsystem(deps) {
   }
   
   function removeHUD({manual = true} = {}) {
+    viewportAnchor.clear();
     document.getElementById(ROOT_ID)?.remove();
     removeEntryPreview(true);
     hideHandTooltip(true);

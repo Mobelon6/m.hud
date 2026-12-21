@@ -22,7 +22,7 @@ const dnd5e = manifest.relationships.systems.find(system => system.id === "dnd5e
 assert.ok(dnd5e, "DnD5e relationship must remain declared");
 assert.strictEqual(dnd5e.compatibility.minimum, "5.3.3");
 assert.strictEqual(dnd5e.compatibility.verified, "6.0.5");
-assert.strictEqual(dnd5e.compatibility.maximum, "6.0.5");
+assert.strictEqual(dnd5e.compatibility.maximum, "6.1.2");
 
 // Preserve the DnD5e 5.3.3 exhaustion contract used by the 0.2.399 baseline.
 assert.match(main, /await actor\.update\(\{ "system\.attributes\.exhaustion": safeLevel \}\)/);

@@ -1,7 +1,7 @@
 // Explicit, opt-in observation of the working configuration of one Activity.use.
 // The caller installs hooks/wrappers only after verifying the live contracts.
 // No registration or provider mutation here.
-const nativeVersions=["5.3.3","6.0.5"];
+const nativeVersions=["5.3.3","6.0.5","6.1.2"];
 function selection(c){
   if(!c||typeof c!=="object"||Array.isArray(c)||(c.action!=null&&typeof c.action!=="boolean")||
     typeof c.spellSlot!=="boolean"||!Array.isArray(c.resources)||
@@ -31,7 +31,7 @@ export function createNativeInvocationTracker({environment,verifyNative,verifyMi
     }
     // Older v14.0.17 matches simultaneous uses by UUID in its consumption
     // hooks. Do not treat it as the verified identity-scoped candidate.
-    if(env.midiActive===true&&env.midiVersion==="14.7.4"&&env.systemVersion==="6.0.5"&&
+    if(env.midiActive===true&&env.midiVersion==="14.7.4"&&["6.0.5","6.1.2"].includes(env.systemVersion)&&
       config?.workflow&&typeof config.workflow==="object"&&
       typeof verifyMidi==="function"&&verifyMidi({activity,config,message,workflow:config.workflow})===true)
       return "midi-14.7.4";

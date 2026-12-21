@@ -22,9 +22,9 @@ export function createActivityExecution({
         // No workflow or client path assertion in the wire DTO. GM must
         // independently confirm that the environment can support this path.
         const env=environment(args.activity);
-        return env?.systemId==="dnd5e"&&["5.3.3","6.0.5"].includes(env.systemVersion)&&
+        return env?.systemId==="dnd5e"&&["5.3.3","6.0.5","6.1.2"].includes(env.systemVersion)&&
           env.foundryGeneration===14&&env.spellPointsActive===false&&
-          (env.midiActive===false||env.midiActive===true&&env.midiVersion==="14.7.4"&&env.systemVersion==="6.0.5")&&
+          (env.midiActive===false||env.midiActive===true&&env.midiVersion==="14.7.4"&&["6.0.5","6.1.2"].includes(env.systemVersion))&&
           verifyGMPath(args)===true;
       }
       const c=claims.get(args.config);

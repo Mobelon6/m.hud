@@ -1,8 +1,8 @@
 {
   "id": "dio-combat-hud",
   "title": "Dio Combat HUD",
-  "description": "A compact actor action HUD for Foundry VTT 14.368 and DnD5e 6.0.5, with legacy 5.3.3 support.",
-  "version": "0.2.527",
+  "description": "A compact actor action HUD for Foundry VTT 14 and DnD5e 6.0.5–6.1.2, with legacy 5.3.3 support.",
+  "version": "0.2.528",
   "compatibility": {
     "minimum": "14",
     "verified": "14.368"
@@ -15,7 +15,7 @@
         "compatibility": {
           "minimum": "5.3.3",
           "verified": "6.0.5",
-          "maximum": "6.0.5"
+          "maximum": "6.1.2"
         }
       }
     ]

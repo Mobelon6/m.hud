@@ -72,6 +72,8 @@ class Element {
   [...gm.timers][0]();assert.equal(holds,0);[...p.timers][0]();assert.equal(await pending,false);
   for(const c of clients.values()){
     c.game.modules.set("dnd5e-spellpoints",{active:true});
+    c.game.system.version="6.1.2";
+    c.game.modules.set("dae",{active:true,version:"14.6.13"});
     c.game.modules.set("midi-qol",{active:true,version:"14.7.4"});
   }
   pending=p.fresh().run();await click(0);assert.ok(await pending);assert.deepEqual(costs.pop(),[[],"2",false,false]);

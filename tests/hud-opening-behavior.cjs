@@ -43,7 +43,7 @@ const context = vm.createContext({
     i18n: { lang: 'ru', localize: key => key, format: key => key },
     settings: { get: (_module, key) => key === 'doubleClickPortraitSheet' ? doubleClick : hudSettings.get(key) }
   },
-  CONST: {}, ui: {notifications:{}}, MutationObserver: class {observe() {}}, ResizeObserver: class {observe() {}}, CONFIG: { DND5E: {}, statusEffects: [] },
+  CONST: {}, ui: {notifications:{}}, MutationObserver: class {observe() {} disconnect() {}}, ResizeObserver: class {observe() {} disconnect() {}}, CONFIG: { DND5E: {}, statusEffects: [] },
   canvas: { ready: false, tokens: { controlled: [], placeables: [] } },
   foundry: { applications: { api: {ApplicationV2: class {}} }, utils: { deepClone: structuredClone, getProperty: (obj, key) => key.split('.').reduce((v, k) => v?.[k], obj) } }
 });
