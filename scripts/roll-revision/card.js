@@ -17,33 +17,59 @@ export function mountControls(target,node,kind) {
   node.classList.add("dio-in-result");
   parent.classList.add("dio-result-row");
   parent.append(node);
-  return {details,remove(){
+  return {details,compact:compact?anchor:null,remove(){
     node.remove();
     anchor.style.removeProperty("anchor-name");
     if(!parent.querySelector(".dio-in-result"))parent.classList.remove("dio-result-row");
   }};
 }
 
-export function mountPool(details,node,pool,button,tr,document) {
+export function mountPool(details,node,pool,button,tr,document,compact){
   const list=details?.querySelector(".dice-rolls");
-  const holder=list?document.createElement("ol"):node;
-  if(list){
+  const original=compact?.querySelector(".d20die");
+  const strip=original?document.createElement("ol"):null;
+  const holder=list?document.createElement("ol"):null;
+  if(holder){
     holder.className="dice-rolls dio-dice-pool";
     list.before(holder);
     list.classList.add("dio-replaced-dice");
   }
-  pool.values.forEach((value,index)=>{
-    const selected=pool.selected===index;
-    const die=button(String(value),{kind:"select",index},selected);
+  if(strip){
+    // Sibling overlay keeps native popover adjacency and avoids nested buttons.
+    strip.className="dice-rolls dio-dice-pool dio-inline-pool";
+    compact.parentElement.append(strip);
+    original.classList.add("dio-replaced-dice");
+  }
+  function add(parent,value,index){
+    const die=button(String(value),{kind:"select",index},pool.selected===index);
     die.className="dio-revision-die";
     die.setAttribute("aria-label",tr("ChooseDie")+" "+(index+1)+": "+value);
     die.title=tr("ChooseDie");
-    if(!list)node.append(die);
-    else{
-      const li=document.createElement("li");
-      li.className="roll die d20";
-      li.append(die);holder.append(li);
-    }
+    if(parent===node){node.append(die);return;}
+    const li=document.createElement("li");
+    li.className="roll die d20";
+    li.append(die);parent.append(li);
+  }
+  pool.values.forEach((value,index)=>{
+    if(holder)add(holder,value,index);
+    if(strip)add(strip,value,index);
+    if(!strip&&!holder)add(node,value,index);
   });
-  return ()=>{if(list){holder.remove();list.classList.remove("dio-replaced-dice");}};
+  let observer;
+  if(strip&&typeof ResizeObserver==="function"){
+    // Scroll only the strip, never the chat history or the page.
+    observer=new ResizeObserver(()=>{
+      const chosen=strip.children[pool.selected];
+      if(!chosen||!strip.clientWidth)return;
+      const left=chosen.offsetLeft,right=left+chosen.offsetWidth;
+      if(left<strip.scrollLeft)strip.scrollLeft=left;
+      else if(right>strip.scrollLeft+strip.clientWidth)strip.scrollLeft=right-strip.clientWidth;
+    });
+    observer.observe(strip);
+  }
+  return ()=>{
+    observer?.disconnect();
+    strip?.remove();original?.classList.remove("dio-replaced-dice");
+    holder?.remove();list?.classList.remove("dio-replaced-dice");
+  };
 }

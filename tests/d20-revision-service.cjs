@@ -39,7 +39,7 @@ const original=new D20Roll({formula:"1d20 + 4",total:11,options:{configured:true
 const message={id:"m",timestamp:1,type:"check",speakerActor:actor,isAuthor:true,isContentVisible:true,isRoll:true,
  canUserModify:()=>true,rolls:[original],flavor:"Ability check",whisper:["p"],blind:false,modified:1,
  toObject(){return {id:this.id,rolls:this.rolls.map(r=>r.toJSON()),flavor:this.flavor,whisper:this.whisper,blind:this.blind,_stats:{modifiedTime:this.modified}};},
- async update(patch){updates++;this.rolls=patch.rolls.map(Roll.fromData);this.flavor=patch.flavor;this.modified++;if(afterUpdate)afterUpdate();return this;}};
+ async update(patch,options){this.lastCue=options?.dioFlashD20;updates++;this.rolls=patch.rolls.map(Roll.fromData);this.flavor=patch.flavor;this.modified++;if(afterUpdate)afterUpdate();return this;}};
 const messages=new Map([[message.id,message]]);
 let tail=Promise.resolve(),drawHook=null;
 const service=create({onRepeat:m=>{assert.equal(m,message);repeats++;},classes:{Roll,RollTerm,D20Roll,D20Die,NumericTerm,OperatorTerm,Die},currentUser:()=>user,
@@ -80,12 +80,17 @@ assert.equal(otherContent.children[0].children[3].disabled,false);
 const outcomesBefore=outcomes.length;
 await click(stale);await click(otherStale);assert.equal(outcomes.length,outcomesBefore);assert.equal(draws,1);assert.equal(updates,1);
 let row=content.children[0];assert.equal(row.children.length,4);assert.equal(row.children[3].textContent,"14");
-await click(row.children[3]);assert.equal(message.rolls[0].total,18);assert.equal(charge,2);assert.equal(draws,1);
+message.lastCue=null;
+await click(row.children[3]);assert.equal(message.lastCue,0,"manual selection flashes the primary roll");
+const beforeRepeat=updates;
+await click(content.children[0].children[3]);
+assert.equal(repeats,1);assert.equal(updates,beforeRepeat);
+assert.equal(message.rolls[0].total,18);assert.equal(charge,2);assert.equal(draws,1);
 row=content.children[0];await click(row.children[1]);assert.equal(message.rolls[0].total,11);assert.equal(charge,2);
 assert.equal(content.children[0].children.length,4);
 const writes=updates;
 await click(content.children[0].children[1]);
-assert.equal(repeats,1);assert.equal(draws,1);assert.equal(updates,writes);assert.equal(charge,2);
+assert.equal(repeats,2);assert.equal(draws,1);assert.equal(updates,writes);assert.equal(charge,2);
 assert.equal((await service.inspire(actor)).state,"completed");assert.equal(charge,1);assert.equal(draws,2);
 assert.equal(message.rolls[0].terms[0].results.length,3);assert.equal(message.whisper.join(","),"p");
 message.isContentVisible=false;assert.equal(service.renderChat(message,root),false);assert.equal(content.children.length,0);

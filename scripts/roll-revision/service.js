@@ -68,14 +68,14 @@ export function createRollRevisionService({classes,currentUser,lookupMessage,lis
     function button(label,command,pressed){
       const b=document.createElement("button");b.type="button";b.textContent=label;
       b.setAttribute("aria-pressed",String(pressed));
-      const unavailable=(pressed&&command.kind==="select"&&ctx.pool.mode==="normal")||revision.needsDie(ctx.roll,command)===null;
+      const unavailable=revision.needsDie(ctx.roll,command)===null;
       if(b.dataset)b.dataset.revisionDisabled=String(unavailable);
       b.disabled=active>0||unavailable;
       b.addEventListener("click",async event=>{
         event.preventDefault();event.stopPropagation();
         // Exact rendered snapshot, not a new lookup of a changed pool.
         if(disposed||active||mounted.get(root)!==record||node.isConnected===false||b.disabled)return;
-        if(pressed&&command.kind==="mode"){
+        if(pressed&&(command.kind==="mode"||ctx.pool.mode==="normal")){
           if(candidates.recheck(handle))onRepeat(message);
           return;
         }
@@ -89,7 +89,7 @@ export function createRollRevisionService({classes,currentUser,lookupMessage,lis
       b.setAttribute("aria-label",b.title);node.append(b);
     }
     const row=mountControls(target,node,"attack");
-    const cleanup=ctx.pool.values.length>1?mountPool(row.details,node,ctx.pool,button,tr,document):null;
+    const cleanup=ctx.pool.values.length>1?mountPool(row.details,node,ctx.pool,button,tr,document,row.compact):null;
     record.remove=()=>{cleanup?.();row.remove();};
     return true;
   }
