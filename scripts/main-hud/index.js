@@ -330,8 +330,8 @@ export function createMainHudSubsystem(deps) {
             <path class="dio-hud-resource-hit dio-hud-resource-hit-sp${spAdjustable ? " is-stat-editable" : ""}${uiState.statEditor === "sp" ? " is-active" : ""}" d="M375.6391835756 331.0542120064 L237.2680273735 411.9096466462" ${spAdjustable ? 'data-stat-control="sp" tabindex="0"' : ""} aria-label="${escapeHTML(fullMultiMode ? localize("DIOHUD.SP") : `${magic.label}: ${magic.value}/${magic.max}`)}"></path>
             <path class="dio-hud-resource-hover dio-hud-resource-hover-sp${uiState.statEditor === "sp" ? " is-active" : ""}" d="M375.6391835756 331.0542120064 L237.2680273735 411.9096466462" aria-hidden="true"></path>` : ""}
           </svg>
-          ${statAdjusterMarkup(actor, uiState.statEditor)}
         </div>
+        ${statAdjusterMarkup(actor, uiState.statEditor)}
   
         ${fullMultiMode
           ? renderSymmetricCornerConeFronts(null, null, false, settings, [2, 3, 4], "dio-hud-multi-lower-cones")

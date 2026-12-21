@@ -44,7 +44,7 @@ export function createNativeRevisionWriters({candidates,revision,readCounter,can
     const rolls=copy(before.rolls);
     rolls[index]=typeof rolls[index]==="string"?JSON.stringify(next.roll.toJSON()):copy(next.roll.toJSON());
     if(!unchanged(handle,ctx,before))return no();
-    const updated=await ctx.message.update({rolls,flavor});
+    const updated=await ctx.message.update({rolls,flavor},Number.isInteger(next.added)?{dioNewD20:index}:{});
     const now=current(ctx),after=now&&copy(now.message.toObject());
     if(updated!==ctx.message||!after||!same(unaffected(before),unaffected(after))||
        after.flavor!==flavor||after.rolls.length!==rolls.length||

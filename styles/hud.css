@@ -763,17 +763,12 @@
 #dio-combat-hud-root .dio-hud-resource-hover.is-active {
   opacity: 1;
 }
-#dio-combat-hud-root .dio-hud-resource-bars:has(.dio-hud-stat-adjuster) {
-  /* While the HP/SP popup is open, lift the whole resource layer above every
-     portrait/facet/status/cone control inside the hex. */
-  z-index: 100050;
-}
 #dio-combat-hud-root .dio-hud-portrait-panel:has(.dio-hud-stat-adjuster) {
   /* The portrait panel is an isolated stacking context. Lift that context too
      so the editor cannot be covered by neighbouring HUD panels. */
   z-index: 100050;
 }
-#dio-combat-hud-root .dio-hud-resource-bars .dio-hud-stat-adjuster {
+#dio-combat-hud-root .dio-hud-portrait-panel > .dio-hud-stat-adjuster {
   /* Centre the popup on the same anchor point used by the actor name. */
   left: 220px;
   top: 325px;

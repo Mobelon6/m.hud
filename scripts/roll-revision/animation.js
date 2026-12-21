@@ -10,7 +10,7 @@ export function createRevisionAnimation({currentUser,lookupMessage,dice3d,verify
        attempted.has(extraRoll)||lookupMessage(message.id)!==message||
        message.isContentVisible!==true)return false;
     const user=currentUser(),api=dice3d();
-    if(!user?.id||typeof api?.animateRoll!=="function"||
+    if(!user?.id||(typeof api?.showForRoll!=="function"&&typeof api?.animateRoll!=="function")||
        (user.isGM!==true&&message.isAuthor!==true))return false;
     const values=revision?.pool?.values,index=revision?.added;
     const terms=extraRoll.terms,die=terms?.[0],result=die?.results?.[0];
@@ -25,7 +25,18 @@ export function createRevisionAnimation({currentUser,lookupMessage,dice3d,verify
     // existing message update will not also trigger DSN.
     if(verifyAudience({message,user,extraRoll,revision,api})!==true)return false;
     attempted.add(extraRoll);
-    try{return await api.animateRoll(extraRoll,message)===true;}
+    try{
+      // The original ChatMessage is already in chat. Do not bind the new
+      // animation to its ID or ask DSN to redisplay its existing rolls.
+      if(typeof api.showForRoll==="function"){
+        const recipients=message.whisper.length?[...message.whisper]:null;
+        if(message.blind&&!recipients)return false;
+        if(recipients&&!message.blind&&message.author?.id&&!recipients.includes(message.author.id))
+          recipients.push(message.author.id);
+        return (await api.showForRoll(extraRoll,user,true,recipients,false))!==false;
+      }
+      return await api.animateRoll(extraRoll,message)===true;
+    }
     catch(error){try{onError(error);}catch{}return false;}
   };
 }

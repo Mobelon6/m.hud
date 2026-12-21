@@ -25,5 +25,14 @@ verified=true;assert.equal(await animate(args()),true);assert.equal(calls,2);
 fail=true;const e=args();assert.equal(await animate(e),false);assert.equal(await animate(e),false);assert.equal(calls,3);assert.equal(errors,1);
 provider={};assert.equal(await animate(args()),false);
 
+const shown=[];
+provider={showForRoll(...params){shown.push(params);return true;},animateRoll(){throw Error("double");}};
+message.blind=false;message.whisper=[];message.author=p;
+const single=args();assert.equal(await animate(single),true);assert.equal(await animate(single),false);
+assert.deepEqual(shown,[[single.extraRoll,g,true,null,false]]);
+message.whisper=["g"];assert.equal(await animate(args()),true);
+assert.deepEqual(shown[1][3],["g","p"]);assert.deepEqual(message.whisper,["g"]);
+message.blind=true;assert.equal(await animate(args()),true);assert.deepEqual(shown[2][3],["g"]);
+message.isContentVisible=false;assert.equal(await animate(args()),false);assert.equal(shown.length,3);
 console.log('PASS: revision animation uses exactly the extra die and verified audience');
 })().catch(error=>{console.error(error);process.exitCode=1;});

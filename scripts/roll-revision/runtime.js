@@ -32,8 +32,10 @@ export function createWorldRollRevision(host,{queueActor,readCounter,canWriteAct
     return !confirmed||game.settings.get(moduleId,"rollAfterConfirmation")!=="onlyGM";
   }
   const animate=createRevisionAnimation({currentUser,lookupMessage,dice3d:()=>game.dice3d,
-    verifyAudience:({message})=>message.blind===false&&message.whisper.length===0&&
-      message.isContentVisible===true&&message.isAuthor===true&&game.modules.get("dice-so-nice")?.active===true,
+    verifyAudience:({message,api})=>game.modules.get("dice-so-nice")?.active===true&&
+      (message.whisper.length===0?message.blind===false:
+        typeof api.showForRoll==="function"&&message.whisper.every(id=>typeof id==="string"&&id.length>0)&&
+        (!message.blind||message.whisper.includes(game.user.id))),
     onError:report});
   const service=createRollRevisionService({
     classes,currentUser,lookupMessage,listMessages:()=>game.messages.values(),systemVersion:()=>game.system.version,
@@ -52,7 +54,11 @@ export function createWorldRollRevision(host,{queueActor,readCounter,canWriteAct
   host.Hooks?.on("dnd5e.postDamageRollConfiguration",(rolls,config)=>{
     if(supported())try{rememberDamage(rolls,config);}catch(error){report(error);}
   });
-  host.Hooks?.on("updateChatMessage",(message,change)=>{
+  const flash=createResultFlash(host);
+  host.Hooks?.on("updateChatMessage",(message,change,options)=>{
+    const index=options?.dioNewD20;
+    if(Number.isSafeInteger(index)&&index>=0&&change?.rolls&&message.rolls?.[index]?.options?.dioRevisionPool===true)
+      flash.start(message);
     if(!change.flags?.[moduleId]?.confirmed?.save||game.user.isGM)return;
     for(const save of message.getAssociatedRolls?.("save")??[])service.refresh(save);
   });
@@ -78,8 +84,44 @@ export function createWorldRollRevision(host,{queueActor,readCounter,canWriteAct
         });
       }
     }
+    flash.render(message,root);
     service.renderChat(message,root);
     damage(message,root);
     confirmation.render(message,root);
   },forget(message){service.forget(message);confirmation.forget(message);}};
+}
+
+// Transient update option, never a persisted flag. Core may replace the card
+// after updateChatMessage, or show both the sidebar and a notification.
+export function createResultFlash({document,requestAnimationFrame}) {
+  const active=new WeakMap();
+  function render(message,root){
+    const live=active.get(message);
+    if(!live||!message.isContentVisible||message.visible===false||performance.now()>=live.until)return;
+    const attack=root.querySelector(".midi-attack-roll");
+    const target=attack?.querySelector(".dice-total, button.dice-roll")??
+      (!attack&&message.rolls.length===1&&root.querySelector("button.dice-roll, .dice-total"));
+    if(!target?.animate||live.seen.has(target)||!target.isConnected||!target.getClientRects().length)return;
+    live.seen.add(target);
+    const effect=target.animate([
+      {boxShadow:"inset 0 0 0 transparent",offset:0},
+      {boxShadow:"inset 0 0 16px #ffc44aaa, 0 0 7px #ffbd46bb",outline:"1px solid #ffdb86",offset:0.21},
+      {boxShadow:"inset 0 0 0 transparent",outline:"1px solid transparent",offset:1}
+    ],{duration:760,easing:"ease-out"});
+    live.playing.get(target)?.cancel();
+    live.playing.set(target,effect);
+  }
+  function start(message){
+    if(!message.isContentVisible||message.visible===false)return;
+    const live={until:performance.now()+900,seen:new WeakSet(),playing:active.get(message)?.playing??new WeakMap()};
+    active.set(message,live);
+    requestAnimationFrame(()=>{
+      if(active.get(message)!==live)return;
+      for(const root of document.querySelectorAll("[data-message-id]"))
+        if(root.dataset.messageId===message.id)render(message,root);
+    });
+  }
+  return {start,render(message,root){
+    if(active.has(message))requestAnimationFrame(()=>render(message,root));
+  }};
 }
