@@ -1,3 +1,4 @@
+import { changeSummary } from "./change-labels.js";
 import { createNativeInterfaceDock } from "./native-interface-dock.js";
 
 // Fixed HUD lives on body. Core offsets are already in viewport CSS pixels.
@@ -3155,6 +3156,7 @@ export function createMainHudSubsystem(deps) {
     const id = anchor.dataset.infoId;
     let title = anchor.getAttribute("aria-label") || localize("DIOHUD.Information");
     let rawDescription = "";
+    let isChangeSummary = false;
     let relativeTo = actor;
     let effect = null;
   
@@ -3189,14 +3191,13 @@ export function createMainHudSubsystem(deps) {
         } catch (_error) {}
       }
       if (!rawDescription && effect) {
-        rawDescription = collectionContents(effect.changes)
-          .map(change => `${change.key}: ${change.value}`)
-          .join("<br>");
+        rawDescription = await changeSummary(effect, collectionContents, escapeHTML);
+        isChangeSummary = true;
       }
     }
   
     let description = String(rawDescription ?? "");
-    if (description && kind !== "exhaustion") {
+    if (description && !isChangeSummary && kind !== "exhaustion") {
       try {
         const enrich = foundry.applications?.ux?.TextEditor?.implementation?.enrichHTML ?? globalThis.TextEditor?.enrichHTML;
         description = enrich ? await enrich(description, { async: true, secrets: actor.isOwner, relativeTo }) : escapeHTML(description);

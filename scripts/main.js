@@ -1,3 +1,4 @@
+import { installChatContrast } from "./chat-contrast.js";
 import { installWorldActivityRequests, requestPolicies, policyKey } from "./activity-execution/runtime.js";
 import { ACTIVITY_POLICY_DEFAULTS } from "./activity-execution/policy.js";
 import { createInfoCardsSubsystem, INFO_CARD_COLOR_LAYOUT_KEYS, INFO_CARD_LAYOUT_DEFAULTS, INFO_CARD_STRING_LAYOUT_KEYS } from "./info-cards/index.js";
@@ -11425,6 +11426,7 @@ Hooks.once("ready", async () => {
     ui.notifications?.error("Dio Combat HUD requires the dnd5e system.");
     return;
   }
+  installChatContrast();
   startWorldRollRevision();
   combatCarousel.ready();
   timedCastCompatibility.install();

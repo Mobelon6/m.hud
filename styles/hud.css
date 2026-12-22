@@ -6762,7 +6762,7 @@ button.dio-roll-confirm { width:100%; margin-top:3px; min-height:23px; font-size
   box-shadow: inset 0 0 0 2px #b58b3a;
 }
 .dio-inline-pool button.dio-revision-die:is([aria-pressed="true"],:hover,:focus-visible)::before {
-  background: #ffda81;
+  background: linear-gradient(#f9d17955, #f9d17955), #b7b7b7;
 }
 
 .dio-inspiration-offer {
@@ -6804,3 +6804,12 @@ button.dio-roll-confirm { width:100%; margin-top:3px; min-height:23px; font-size
 }
 .dio-inspiration-offer button:last-child { color:#ffa49c;background:#401d20; }
 .dio-inspiration-offer button:hover { filter:brightness(1.3); }
+
+.message-sender[data-dio-sender-ink],
+.message-sender [data-dio-sender-ink] {
+  color: var(--dio-sender-ink) !important;
+  text-shadow: none !important;
+  -webkit-text-fill-color: currentColor;
+}
+[data-dio-sender-ink="black"] { --dio-sender-ink: #000; }
+[data-dio-sender-ink="white"] { --dio-sender-ink: #fff; }
