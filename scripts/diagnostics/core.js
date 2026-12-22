@@ -108,7 +108,7 @@ export function createDiagnosticsCore(options = {}) {
     // Adapters must check relevance and visibility before supplying UUIDs.
     for (const key of ["actorUuid", "tokenUuid", "itemUuid", "effectUuid", "activityUuid", "documentUuid"]) {
       const value = read(input, key);
-      if (typeof value === "string" && value.length <= 256 && /^(?:Actor|Scene|Item|ActiveEffect|ChatMessage|Combat|Compendium)\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(value)) result[key] = value;
+      if (typeof value === "string" && value.length <= 256 && /^(?:Actor|Scene|Item|ActiveEffect|ChatMessage|Combat|JournalEntry|RollTable|Compendium)\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(value)) result[key] = value;
     }
     return result;
   }
@@ -146,6 +146,8 @@ export function createDiagnosticsCore(options = {}) {
     if (!identifier(name) || (read(metadata, "extendedOnly") === true && !extended)) return false;
     const record = { sequence: ++eventSequence, observedAt: iso(time()), event: name, ...identity,
       ...operationFields(metadata), context: context(read(metadata, "context")) };
+    if (extended && /^console\.(log|info|debug)$/.test(name) && typeof metadata.consoleText === "string")
+      record.consoleText = scrub(metadata.consoleText,512);
     const size = bytes(record);
     if (size > limits.eventBytes) { stats.droppedEvents++; return false; }
     while (events.size >= limits.events || eventBytes + size > limits.eventBytes) {
@@ -172,6 +174,12 @@ export function createDiagnosticsCore(options = {}) {
       recent.origins.push(origin); stats.duplicateObservations++; return recent.recordId;
     }
     const error = normalizeError(value), attribution = classify(error, metadata), ops = operationFields(metadata);
+    if (origin === "console") {
+      const prefix = scrub(read(metadata,"consolePrefix"),256);
+      const uuid = context(read(metadata,"context")).documentUuid;
+      if (prefix && prefix !== error.message) error.message = (prefix+" | "+error.message).slice(0,1024);
+      if (uuid && !error.message.includes(uuid)) error.message = (uuid+" | "+error.message).slice(0,1024);
+    }
     const path = codePath(read(metadata, "path"));
     if (path) ops.path = path;
     const severity = read(metadata, "severity") === "warning" ? "warning" : "error";
@@ -201,7 +209,17 @@ export function createDiagnosticsCore(options = {}) {
     entry.size = bytes(entry.record) + key.length * 3 + 256;
     if (entry.size > limits.errorBytes) { activeRecordIds.delete(entry.record.recordId); stats.droppedErrors += entry.record.count; return null; }
     while (groups.size >= limits.groups || errorBytes + entry.size > limits.errorBytes) {
-      const oldest = groups.keys().next().value, removed = groups.get(oldest);
+      let oldest;
+      for (const [candidate, group] of groups) {
+        if (group.record.severity === "warning") { oldest = candidate; break; }
+      }
+      if (oldest === undefined && severity === "warning") {
+        activeRecordIds.delete(entry.record.recordId);
+        stats.droppedErrors += entry.record.count;
+        return null;
+      }
+      oldest ??= groups.keys().next().value;
+      const removed = groups.get(oldest);
       groups.delete(oldest); activeRecordIds.delete(removed.record.recordId); errorBytes -= removed.size; stats.evictedGroups++; stats.evictedOccurrences += removed.record.count;
     }
     groups.set(key, entry); activeRecordIds.add(entry.record.recordId); errorBytes += entry.size;

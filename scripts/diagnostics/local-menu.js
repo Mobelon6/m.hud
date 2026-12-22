@@ -60,10 +60,18 @@ export function registerLocalDiagnostics(diagnostics, host = globalThis, storage
         box.checked = chosen.has(user.id); inputs.push(box);
         add("span", user.name, label);
       }
+      const consoleLabel = add("label", "", modeGroup);
+      const details = add("input", "", consoleLabel);
+      details.type = "checkbox";
+      details.checked = (selectedMode ?? current).consoleDetails === true;
+      details.disabled = mode.value === "off";
+      add("span", t("ConsoleDetails"), consoleLabel);
       const remember = () => {
-        selectedMode = {mode:mode.value, userIds:inputs.filter(x=>x.checked).map(x=>x.value)};
+        details.disabled = mode.value === "off";
+        selectedMode = {mode:mode.value, consoleDetails:details.checked && !details.disabled, userIds:inputs.filter(x=>x.checked).map(x=>x.value)};
         userList.hidden = mode.value !== "selected";
       };
+      details.addEventListener("change", remember);
       mode.addEventListener("change", remember);
       inputs.forEach(box=>box.addEventListener("change", remember));
       userList.hidden = mode.value !== "selected";
@@ -194,9 +202,10 @@ export function registerLocalDiagnostics(diagnostics, host = globalThis, storage
       if (!rows.length) add("p",t("Empty"),list);
       for (const {record,unread} of rows) {
         const item=add("details","",list);
-        const summary=add("summary",(unread?t("New"):t("Seen"))+" · "+record.source+" · ×"+record.count+" · "+record.error.message.slice(0,120),item);
+        const summary=add("summary",(unread?t("New"):t("Seen"))+" · "+(record.operation?.startsWith("console.") ? record.operation+" · " : "")+record.source+" · ×"+record.count+" · "+record.error.message.slice(0,120),item);
         summary.style.fontWeight=unread?"bold":"normal";
         add("p",record.lastObservedAt+" · "+(record.userId??snapshot.identity?.userId??"unknown")+" / "+record.clientId,item);
+        if (record.location) add("p",record.location,item);
         add("p",record.error.message,item).style.overflowWrap="anywhere";
         add("pre",record.error.stack,item).style.whiteSpace="pre-wrap";
         if(unread)button(item,"Acknowledge",()=>{

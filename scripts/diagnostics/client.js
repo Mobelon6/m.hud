@@ -13,10 +13,11 @@ export function installDiagnostics(host = globalThis, createCore = createDiagnos
   const freshId = () => host.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const core = createCore({ sessionId: freshId(), clientId: freshId() });
   const consoleObject = host.console;
-  const originalError = consoleObject?.error;
+  let consoleDetails = false;
   const originalWarn = consoleObject?.warn;
   const disposers = [];
   const errorListeners = new Set();
+  const consoleListeners = new Set();
   let notificationPending = false;
   let active = true, busy = false, warned = false, initialized = false, ready = false, registered = false, extended = false;
 
@@ -56,6 +57,7 @@ export function installDiagnostics(host = globalThis, createCore = createDiagnos
     const ids = read(value, "userIds");
     extended = mode === "all" || (mode === "selected" && typeof userId === "string" &&
       Array.isArray(ids) && ids.includes(userId));
+    consoleDetails = extended && read(value, "consoleDetails") === true;
     core.setExtended(extended);
   }
   function refreshMode() {
@@ -74,6 +76,7 @@ export function installDiagnostics(host = globalThis, createCore = createDiagnos
         default: { mode: "off", userIds: [] }, onChange: value => guard(() => applyMode(value))
       });
       registered = true;
+      refreshMode();
     });
   }
   function onReady() {
@@ -123,28 +126,62 @@ export function installDiagnostics(host = globalThis, createCore = createDiagnos
     }
     return id;
   }
-  function consoleValue(args) {
-    // Prefer the actual Error identity across channels. Do not copy arbitrary
-    // objects/argument arrays, format strings, or invoke their toString().
-    let fallback;
-    for (let i = 0; i < Math.min(args.length, 8); i++) {
-      const value = args[i];
-      if (typeof value === "string" && fallback === undefined) fallback = value;
-      if (value !== null && (typeof value === "object" || typeof value === "function")) {
-        if (typeof read(value, "stack") === "string" || typeof read(value, "message") === "string") return value;
+  // Keep the original error for cross-channel deduplication. Never enumerate
+  // logged objects, read DOM contents or call user-supplied formatters.
+  function consoleEntry(level, args) {
+    const serious = level === "error" || level === "warn";
+    let message = "", error, uuid, cell;
+    const documentId = /\b(?:JournalEntry\.[\w-]+(?:\.JournalEntryPage\.[\w-]+)?|RollTable\.[\w-]+)\b/;
+    for (let i=0; i<Math.min(args.length,8); i++) {
+      const arg = args[i];
+      if (typeof arg === "string") {
+        const part = arg.slice(0,2048);
+        if (!message && !/^\s*(?:color|background|font-weight)\s*:/i.test(part)) message = part;
+        uuid ??= part.match(documentId)?.[0];
+      } else if (arg && typeof arg === "object") {
+        const field = key => Object.getOwnPropertyDescriptor(arg,key)?.value;
+        const nested = field("error") ?? field("err");
+        if (nested && typeof read(nested,"message") === "string") error ??= nested;
+        if (!error && (arg instanceof Error || typeof field("message") === "string" || typeof field("stack") === "string")) error = arg;
+        const link = field("relevantUuid") ?? field("documentUuid");
+        if (typeof link === "string") uuid ??= link.slice(0,256).match(documentId)?.[0];
+        const id = field("cellId");
+        if (typeof id === "string" && /^#?gm-screen-[\w-]{1,90}-cell-\d{1,6}$/.test(id)) cell = id.replace(/^#/,"");
       }
     }
-    return fallback ?? (args.length ? args[0] : "console.error");
-  }
-  guard(() => {
-    if (typeof originalError !== "function") return;
-    function wrappedError(...args) {
-      // Preserve receiver, arguments, return value and exceptions of console.
-      try { return Reflect.apply(originalError, this, args); }
-      finally { if (active && !busy) capture(guard(() => consoleValue(args)), { origin: "console" }); }
+    const meta = {origin:"console",operation:"console."+level,context:{documentUuid:uuid}};
+    if (cell) meta.location = cell;
+    if (level === "warn") meta.severity = "warning";
+    if (!serious && !error) {
+      if (message && core.recordEvent(meta.operation, {...meta, extendedOnly:true, consoleText:message})) {
+        for (const listener of consoleListeners) listener();
+      }
+      return;
     }
-    consoleObject.error = wrappedError;
-    disposers.push(() => { if (consoleObject.error === wrappedError) consoleObject.error = originalError; });
+    if (error) {
+      if (message) meta.consolePrefix = message;
+      return {value:error,meta};
+    }
+    // A warning logged as text has no native Error stack. Retain the caller.
+    const trace = new Error();
+    const stack = typeof trace.stack === "string" ? trace.stack.split("\n").slice(1)
+      .filter(line=>!line.includes("diagnostics/client.js") && !/\b(consoleEntry|wrappedConsole|guard)\b/.test(line)).join("\n") : "";
+    return {value:{name:"Console",message:message || meta.operation,stack},meta};
+  }
+  for (const level of ["error","warn","log","info","debug"]) guard(() => {
+    const original = consoleObject?.[level];
+    if (typeof original !== "function") return;
+    function wrappedConsole(...args) {
+      try { return Reflect.apply(original, this, args); }
+      finally {
+        if (active && !busy && (level === "error" || level === "warn" || consoleDetails)) {
+          const entry = guard(()=>consoleEntry(level,args));
+          if (entry) capture(entry.value,entry.meta);
+        }
+      }
+    }
+    consoleObject[level] = wrappedConsole;
+    disposers.push(()=>{ if (consoleObject[level] === wrappedConsole) consoleObject[level] = original; });
   });
   listen("error", event => capture(read(event, "error") ?? read(event, "message") ?? "Browser error (details unavailable)",
     { origin: "browser", path: read(event, "filename") }));
@@ -173,6 +210,11 @@ export function installDiagnostics(host = globalThis, createCore = createDiagnos
     recordEvent: (name, metadata) => guard(() => core.recordEvent(name, metadata)),
     measure: (name, durationMs) => guard(() => core.measure(name, durationMs)),
     snapshot: () => guard(() => core.snapshot()),
+    subscribeConsole(listener) {
+      if (!active || typeof listener !== "function") return () => {};
+      consoleListeners.add(listener);
+      return () => consoleListeners.delete(listener);
+    },
     subscribeErrors(listener) {
       if (!active || typeof listener !== "function") return () => {};
       errorListeners.add(listener);
@@ -182,6 +224,7 @@ export function installDiagnostics(host = globalThis, createCore = createDiagnos
       if (!active) return;
       active = false;
       errorListeners.clear();
+      consoleListeners.clear();
       for (const dispose of disposers.reverse()) {
         try { dispose(); } catch { /* Other modules may own the current wrapper. */ }
       }

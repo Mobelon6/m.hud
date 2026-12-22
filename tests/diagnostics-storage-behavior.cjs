@@ -96,6 +96,16 @@ async function exerciseStorage(createDiagnosticStorage, createDiagnosticsCore, c
   disk.set(nextPath,"malformed");nextGM.error("after corruption");await nextGM.service.flush();
   eq(disk.get(nextPath),"malformed","invalid existing report not overwritten");eq(nextGM.service.status().queue.pending,1);
   disk.set(nextPath,beforeBroken);nextGM.callbacks.get("userConnected")();await nextGM.service.flush();eq(nextGM.service.status().queue.pending,0);
+  nextGM.core.setExtended(true);
+  nextGM.core.recordEvent("console.info",{consoleText:"loading JournalEntry.sample"});
+  nextGM.core.capture("missing RollTable.sample",{origin:"console",severity:"warning",
+    location:"gm-screen-demo-cell-4",context:{documentUuid:"RollTable.sample"}});
+  nextGM.callbacks.get("userConnected")();
+  await nextGM.service.flush();
+  const savedText=disk.get(nextPath);
+  ok(savedText.includes("gm-screen-cell-4") && savedText.includes("consoleText"));
+  ok(!savedText.includes("RollTable.sample") && !savedText.includes("JournalEntry.sample"));
+  ok(JSON.stringify(nextGM.core.snapshot()).includes("RollTable.sample"));
   nextGM.service.dispose();
   gm.service.dispose();restored.service.dispose();
   return checks;

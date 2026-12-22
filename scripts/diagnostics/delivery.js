@@ -20,7 +20,7 @@ export function createDeliveryProtocol() {
   };
   const idFields = { userId: technical, worldId: technical, sceneId: technical, role: v => count(v) && v <= 4 };
   const opFields = { operation: technical, subsystem: technical, stage: technical, correlationId: technical, location: technical };
-  const uuid = v => typeof v === "string" && v.length <= 256 && /^(?:Actor|Scene|Item|ActiveEffect|ChatMessage|Combat|Compendium)\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(v);
+  const uuid = v => typeof v === "string" && v.length <= 256 && /^(?:Actor|Scene|Item|ActiveEffect|ChatMessage|Combat|JournalEntry|RollTable|Compendium)\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(v);
   const context = v => object(v, {}, {
     count: number, targetCount: number, itemCount: number, durationMs: number, attempt: number,
     retryable: bool, partial: bool, success: bool, status: oneOf("started", "pending", "completed", "failed", "cancelled", "denied", "skipped"),
@@ -35,7 +35,7 @@ export function createDeliveryProtocol() {
     observedAt: iso, firstObservedAt: iso, lastObservedAt: iso, count: positive, firstEventSequence: count,
     lastEventSequence: count, error, context
   }, { ...idFields, ...opFields, path: text(1024), lastContext: context, lastOrigin: origin, lastSceneId: optional(technical) });
-  const validEvent = v => object(v, { sequence: positive, observedAt: iso, event: technical, context }, { ...idFields, ...opFields });
+  const validEvent = v => object(v, { sequence: positive, observedAt: iso, event: technical, context }, { ...idFields, ...opFields, consoleText: text(512) });
   const environment = v => object(v, { partial: bool, packages: array(1024, p => object(p, { id: technical, version: technical })), omittedPackages: count },
     { moduleVersion: technical, buildId: technical, foundryVersion: technical, systemId: technical, systemVersion: technical });
   const stats = v => object(v, Object.fromEntries(["observations", "occurrences", "duplicateObservations", "evictedGroups", "evictedOccurrences",

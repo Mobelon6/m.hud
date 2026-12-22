@@ -35,6 +35,14 @@ export function createDiagnosticStorage(host, diagnostics, protocol = createDeli
     const copy = JSON.parse(JSON.stringify(snapshot));
     const strip = row => {
       delete row.sceneId; delete row.lastSceneId;
+      const clean = text => text.replace(/\b(JournalEntryPage|JournalEntry|RollTable)\.[\w-]+/g,"$1.[id]")
+        .replace(/gm-screen-[\w-]+-cell-(\d+)/g,"gm-screen-cell-$1");
+      if (row.error) {
+        row.error.message = clean(row.error.message);
+        row.error.stack = clean(row.error.stack);
+      }
+      if (row.location) row.location = clean(row.location);
+      if (row.consoleText) row.consoleText = clean(row.consoleText);
       for (const ctx of [row.context, row.lastContext]) if (ctx) for (const key of Object.keys(ctx)) if (key.endsWith("Uuid")) delete ctx[key];
     };
     strip(copy.identity);
@@ -339,6 +347,7 @@ export function createDiagnosticStorage(host, diagnostics, protocol = createDeli
     started=true; registerQuery(); prepare();
     if (activeGM()) session();
     disposers.push(diagnostics.subscribeErrors(mark));
+    if (diagnostics.subscribeConsole) disposers.push(diagnostics.subscribeConsole(mark));
     for (const event of ["canvasReady","createCombat","deleteCombat"]) {
       const id=host.Hooks.on(event,mark); disposers.push(()=>host.Hooks.off?.(event,id));
     }
